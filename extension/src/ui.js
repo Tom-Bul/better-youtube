@@ -45,7 +45,12 @@
     const guess = v.quick ? "?" : "";
     const tick = v.deep ? " ✓" : "";
     if (k === "music") return "🎵";
-    if (k) return `${KIND_LOOK[k].icon} ${KIND_LOOK[k].name}${guess}${tick}`;
+    // Tom wants the number too, for now: "📚 learning · 7".
+    if (k) {
+      // A guess shows as "~7".
+      const n = typeof v.score === "number" ? ` · ${v.quick ? "~" : ""}${v.score}` : guess;
+      return `${KIND_LOOK[k].icon} ${KIND_LOOK[k].name}${n}${tick}`;
+    }
     if (v.quick === "words" && v.score >= 6) return "✨ worth it?";
     if (v.quick) return `~${v.score}`;
     return `${v.score}/10${tick}`;
@@ -54,7 +59,7 @@
   // Name used in sentences ("Filtered · junk").
   function kindName(v) {
     const k = kindOf(v);
-    return k ? KIND_LOOK[k].name : `${v.score}/10`;
+    return k ? `${KIND_LOOK[k].name} (${v.score}/10)` : `${v.score}/10`;
   }
 
   // Plain-language reason, used in the badge tooltip and on blurred cards.
