@@ -47,7 +47,8 @@ function start({ local = {}, sync = {}, slow, kind = "light" } = {}) {
       const deep = /full check of one video/.test(body.messages[0].content);
       await step(deep ? "model" : `card:${body.model}`);
       const keys = Object.keys(body.format.properties);
-      const content = JSON.stringify(Object.fromEntries(keys.map((k) => [k, kind])));
+      const answer = (k) => (k === "themes" ? ["Roman History", "roman history", "Guitar!"] : kind);
+      const content = JSON.stringify(Object.fromEntries(keys.map((k) => [k, answer(k)])));
       return { ok: true, json: async () => ({ message: { content } }) };
     }
     if (url.includes("timedtext")) {
@@ -74,11 +75,11 @@ function start({ local = {}, sync = {}, slow, kind = "light" } = {}) {
       tabs: { sendMessage: async () => {} },
     },
   });
-  for (const f of ["filter.js", "quick.js", "background.js"]) {
+  for (const f of ["filter.js", "library.js", "quick.js", "background.js"]) {
     vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
   }
   const send = (type, ...videos) => listener({ type, videos }, { tab: { id: 1 } });
-  return { send, calls, local, sync };
+  return { send, calls, local, sync, listener: (...a) => listener(...a) };
 }
 
 const video = (id) => ({ id, title: `Thing ${id}`, channel: `Channel ${id}` });
@@ -116,7 +117,7 @@ test("scores from another model show at once but are scored again", async () => 
   assert.strictEqual(answer.verdicts.new.score, 9);
 
   const again = await app.send("classify", video("old"), video("voted"), video("new"));
-  assert.deepStrictEqual(app.calls, ["card:gemma4:x"]);
+  assert.deepStrictEqual(app.calls.filter((c) => c.startsWith("card")), ["card:gemma4:x"]); // full checks may run too
   assert.strictEqual(again.verdicts.old.score, 1);
   assert.strictEqual(again.verdicts.old.kind, "junk");
   assert.strictEqual(local["s6:old"].model, "gemma4:x");
@@ -145,4 +146,45 @@ test("a channel's average only counts for the model that gave it", async () => {
   assert.strictEqual((await same.send("lookup", video("a"))).verdicts.a.fromChannel, true);
   const other = start({ local: { "ch7:channel a": stats }, sync: { model: "gemma4:x" } });
   assert.strictEqual((await other.send("lookup", video("a"))).verdicts.a, undefined);
+});
+
+test("the library remembers what was seen and watched", async () => {
+  const app = start({ kind: "deep" });
+  const card = { ...video("a"), duration: "12:30", meta: "1.2M views, 3 days ago" };
+  await app.send("classify", card);
+  await app.listener({ type: "lookup", videos: [card] }, { tab: { id: 1 }, url: "https://www.youtube.com/" });
+  await app.listener({ type: "lookup", videos: [card] }, { tab: { id: 1 }, url: "https://www.youtube.com/watch?v=x" });
+  await app.listener({ type: "watch", report: { id: "a", opened: true, pos: 700, duration: 750, played: 690, title: "Thing a" } }, {});
+  await app.listener({ type: "watch", report: { id: "z", opened: true, pos: 10, duration: 600, played: 10, title: "Direct", channel: "C", durationText: "10:00" } }, {});
+  const all = await app.listener({ type: "library" }, {});
+  const rec = app.local["lib:a"];
+  assert.strictEqual(rec.durationSec, 750);
+  assert.strictEqual(rec.views, 1200000);
+  assert.strictEqual(JSON.stringify(rec.where), JSON.stringify({ home: 1, sidebar: 1 }));
+  assert.strictEqual(app.local["watch:a"].done, true);
+  assert.strictEqual(app.local["lib:z"].lastWhere, "direct");
+  assert.strictEqual(all.total, 2);
+  assert.strictEqual(all.items[0].id, "a"); // scored deep, so first
+  assert.strictEqual(all.items[0].verdict.kind, "deep");
+  const unwatched = await app.listener({ type: "library", unwatchedOnly: true }, {});
+  assert.strictEqual(unwatched.items.map((v) => v.id).join(), "z");
+});
+
+test("full checks save themes, and good videos rank them into goals", async () => {
+  const app = start({ kind: "deep:high" });
+  for (const id of ["a", "b"]) {
+    const card = { ...video(id), duration: "20:00" };
+    await app.send("lookup", card);
+    await app.send("classify", card);
+  }
+  await until(() => app.local["s6:a"] && app.local["s6:a"].themes && app.local["s6:b"] && app.local["s6:b"].themes);
+  assert.strictEqual(app.local["s6:a"].themes.join("|"), "roman history|guitar");
+  await app.listener({ type: "watch", report: { id: "a", opened: true, pos: 1190, duration: 1200, played: 1190 } }, {});
+  await app.listener({ type: "feedback", video: video("b"), vote: "good" }, {});
+  assert.strictEqual(app.local["s6:b"].themes.length, 2); // a 👍 keeps the themes
+  const { themes } = await app.listener({ type: "themes" }, {});
+  assert.strictEqual(themes[0].theme, "roman history");
+  assert.strictEqual(themes[0].videos, 2);
+  assert.strictEqual(themes[0].weight, 4 + 3); // watched (1+1+2) + liked (1+2)
+  assert.strictEqual(app.local["lib:a"].category !== undefined, true);
 });

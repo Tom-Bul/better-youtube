@@ -70,9 +70,12 @@ Reply with JSON only, one answer per video id, like {"v0": "gaming:mid", "v1": "
   // A schema keeps the answer compact ({"v0":"learn",...}, a few tokens per
   // video) and limits it to the known kinds. Without it the model wrapped
   // its answer in markdown, writing three times as many tokens.
-  function responseSchema(n) {
+  function responseSchema(n, opts = {}) {
     const properties = {};
     for (let i = 0; i < n; i++) properties[key(i)] = { type: "string", enum: ANSWERS };
+    // A full check also names the video's themes, which become the
+    // suggested goals on the home page.
+    if (opts.themes) properties.themes = { type: "array", items: { type: "string" }, maxItems: 3 };
     return { type: "object", properties, required: Object.keys(properties) };
   }
 
@@ -96,7 +99,8 @@ Reply with JSON only, one answer per video id, like {"v0": "gaming:mid", "v1": "
   // own thumbs up/down, shown to the model as examples of their taste.
   // A full check: one video with its page, transcript and thumbnail.
   const DEEP_NOTE = `
-This is a full check of one video. Besides the card you get what its page says (description, tags, YouTube category), the start of its transcript when there is one, and its thumbnail image. The transcript shows what the video really is, so trust it over the title. A thumbnail with a shocked face, red arrows or huge text is a clickbait sign, but a calm topic in a loud thumbnail is still judged by the topic.`;
+This is a full check of one video. Besides the card you get what its page says (description, tags, YouTube category), the start of its transcript when there is one, and its thumbnail image. The transcript shows what the video really is, so trust it over the title. A thumbnail with a shocked face, red arrows or huge text is a clickbait sign, but a calm topic in a loud thumbnail is still judged by the topic.
+Also give "themes": 1 to 3 short lowercase topics the video teaches or is about, general enough to be shared by other videos, such as "roman history", "guitar", "strength training", "personal finance". Not the channel, not the format.`;
 
   function buildRequest(videos, model, corrections, opts = {}) {
     const lines = videos.map((v, i) => {
@@ -120,7 +124,7 @@ This is a full check of one video. Besides the card you get what its page says (
       model: model || DEFAULT_MODEL,
       stream: false,
       think: false,
-      format: responseSchema(videos.length),
+      format: responseSchema(videos.length, { themes: !!opts.deep }),
       keep_alive: "30m",
       // Cap the answer length: some models never stop when forced into JSON.
       options: { temperature: 0, num_predict: 200 },
@@ -149,7 +153,25 @@ This is a full check of one video. Besides the card you get what its page says (
       const verdict = verdictFor(value);
       if (verdict) out[video.id] = verdict;
     }
+    const themes = parseThemes(content);
+    if (themes.length && videos.length === 1 && out[videos[0].id] && !out[videos[0].id].music) out[videos[0].id].themes = themes;
     return out;
+  }
+
+  // Themes: lowercase, trimmed, at most 3, each under 40 characters.
+  function normalTheme(t) {
+    return String(t || "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}&+' -]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 40);
+  }
+  function parseThemes(content) {
+    const m = String(content || "").match(/"themes"\s*:\s*\[([^\]]*)\]/);
+    if (!m) return [];
+    const found = [...m[1].matchAll(/"([^"]*)"/g)].map(([, t]) => normalTheme(t)).filter((t) => t.length >= 3);
+    return [...new Set(found)].slice(0, 3);
   }
 
   // Music isn't rated (it's fine as background, never "growth"): it gets a
@@ -342,6 +364,8 @@ This is a full check of one video. Besides the card you get what its page says (
     SCORE_VERSION,
     KINDS,
     scoreKey,
+    normalTheme,
+    parseThemes,
     parseWatchPage,
     parseTranscript,
     pickCaptionUrl,

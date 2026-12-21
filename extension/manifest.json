@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Better YouTube",
-  "version": "0.9.3",
+  "version": "0.10.0",
   "description": "Makes YouTube serve your growth: a local AI hides junk recommendations, and Shorts, autoplay and other attention traps go away.",
   "icons": {
     "48": "icons/icon.svg",
@@ -26,9 +26,11 @@
       "js": [
         "src/settings.js",
         "src/filter.js",
+        "src/library.js",
         "src/content.js",
         "src/ui.js",
-        "src/ai-content.js"
+        "src/ai-content.js",
+        "src/watch.js"
       ],
       "css": [
         "src/hide.css"
@@ -61,6 +63,7 @@
     "scripts": [
       "src/filter.js",
       "src/quick.js",
+      "src/library.js",
       "src/background.js",
       "src/onboarding.js"
     ]

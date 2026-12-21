@@ -184,3 +184,14 @@ test("quality picks the score inside a kind's band, and the bands keep strictnes
   assert.deepStrictEqual(hidden("strict"), ["gaming:low", "gaming:high", "news:high", "junk:high", "music"]);
   assert.strictEqual(F.buildRequest([{ id: "a", title: "t" }]).format.properties.v0.enum.includes("learn:high"), true);
 });
+
+test("full checks ask for themes and read them back", () => {
+  const F = require("../extension/src/filter.js");
+  const v = [{ id: "x", title: "How Rome fell", channel: "History" }];
+  const req = F.buildRequest(v, "m", [], { deep: true });
+  assert.ok(req.format.properties.themes);
+  assert.ok(!F.buildRequest(v, "m", []).format.properties.themes);
+  const out = F.parseResponse(v, { message: { content: '{"v0":"learn:high","themes":["Roman History"," the fall of rome ","x"]}' } });
+  assert.strictEqual(out.x.kind, "learn");
+  assert.strictEqual(out.x.themes.join("|"), "roman history|the fall of rome");
+});

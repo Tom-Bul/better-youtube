@@ -1,12 +1,14 @@
-/* global BYT_FILTER, BYT_QUICK, browser */
+/* global BYT_FILTER, BYT_QUICK, BYT_LIBRARY, browser */
 // Talks to Ollama on this computer. Content scripts send batches of videos,
 // we answer with a score for each, and remember scores so a video is only
 // ever rated once.
 
 const F = BYT_FILTER;
+const L = BYT_LIBRARY;
 const BATCH = 12;
 const TIMEOUT_MS = 90000;
-const CACHE_LIMIT = 5000;
+// Room for the home page's library: about 30,000 videos, a few MB.
+const CACHE_LIMIT = 30000;
 const SCORE_VERSION = F.SCORE_VERSION;
 const cacheKey = F.scoreKey;
 const isScoreKey = (k) => /^(v|s\d+|ch\d*):/.test(k);
@@ -138,6 +140,94 @@ async function writeCache(verdicts) {
   await browser.storage.local.set(entries);
 }
 
+// ---------- Library ----------
+// Remembers every video YouTube shows you (title, channel, length, views,
+// age, where you saw it) and how much of each you watch, for the home
+// page. It all stays in this browser on your Mac. Writes are queued so
+// sightings arriving together don't overwrite each other.
+let libraryWrites = Promise.resolve();
+function libraryWrite(job) {
+  libraryWrites = libraryWrites.then(job).catch((e) => console.warn("library", e));
+  return libraryWrites;
+}
+
+function rememberSeen(videos, where) {
+  const named = videos.filter((v) => v && v.id && v.title);
+  if (!named.length) return Promise.resolve();
+  return libraryWrite(async () => {
+    const keys = named.map((v) => L.libKey(v.id));
+    const saved = await browser.storage.local.get(keys);
+    const now = Date.now();
+    const out = {};
+    for (const v of named) {
+      const k = L.libKey(v.id);
+      out[k] = L.mergeSeen(out[k] || saved[k], v, where, now);
+    }
+    await browser.storage.local.set(out);
+  });
+}
+
+function rememberWatch(report) {
+  if (!report || !report.id) return Promise.resolve({ ok: false });
+  return libraryWrite(async () => {
+    const k = L.watchKey(report.id);
+    const saved = (await browser.storage.local.get([k]))[k];
+    const record = L.mergeWatch(saved, report);
+    await browser.storage.local.set({ [k]: record });
+    // A video opened straight from a link was never seen on a card.
+    if (report.title) {
+      const lk = L.libKey(report.id);
+      const seen = (await browser.storage.local.get([lk]))[lk];
+      const card = { id: report.id, title: report.title, channel: report.channel, duration: report.durationText };
+      if (!seen) await browser.storage.local.set({ [lk]: L.mergeSeen(null, card, "direct") });
+    }
+  }).then(() => ({ ok: true }));
+}
+
+// YouTube's own tags and category, from a full check's page fetch.
+function rememberPage(id, page) {
+  return libraryWrite(async () => {
+    const k = L.libKey(id);
+    const rec = (await browser.storage.local.get([k]))[k];
+    if (!rec) return;
+    await browser.storage.local.set({
+      [k]: { ...rec, category: page.category || rec.category, tags: (page.tags || []).slice(0, 12) },
+    });
+  });
+}
+
+// Suggested goals: themes of the good videos (score 6+ or your 👍), most
+// shared first. Each video counts 1, more if you opened it (+1), watched
+// it (+2) or liked it (+2), so what you actually choose outweighs what
+// YouTube happens to show. Every theme is kept and returned.
+async function themes() {
+  const { items } = await library({});
+  return { themes: L.rankThemes(items) };
+}
+
+// The home page's data: remembered videos joined with their score and
+// watch record. opts: see BYT_LIBRARY.query.
+async function library(opts = {}) {
+  await libraryWrites;
+  const all = await browser.storage.local.get(null);
+  const items = [];
+  for (const [k, rec] of Object.entries(all)) {
+    if (!k.startsWith(L.LIB)) continue;
+    const verdict = all[cacheKey(rec.id)] || null;
+    const watch = all[L.watchKey(rec.id)] || null;
+    items.push({ ...rec, verdict, watch, watchedFraction: L.watchedFraction(watch) });
+  }
+  return L.query(items, opts);
+}
+
+const whereFrom = (url) => {
+  try {
+    return L.whereFromPath(new URL(url).pathname);
+  } catch (e) {
+    return "other";
+  }
+};
+
 // ---------- Channel shortcut ----------
 // Many recommendations come from channels you've seen before. Once a
 // channel has 5+ AI scores that barely differ, new videos from it get the
@@ -199,7 +289,14 @@ async function trimCache() {
   // Drop scores from older prompt versions, then the oldest beyond the limit.
   const stale = Object.keys(all).filter((k) => isScoreKey(k) && !isCurrentKey(k));
   if (stale.length) await browser.storage.local.remove(stale);
-  const keys = Object.keys(all).filter((k) => k.startsWith(`s${SCORE_VERSION}:`));
+  const seen = Object.keys(all).filter((k) => k.startsWith(L.LIB));
+  if (seen.length > CACHE_LIMIT) {
+    // Forget the videos seen longest ago, never ones you opened.
+    seen.sort((a, b) => (all[a].lastSeen || 0) - (all[b].lastSeen || 0));
+    const old = seen.slice(0, seen.length - CACHE_LIMIT).filter((k) => !all[L.watchKey(all[k].id)]);
+    await browser.storage.local.remove(old);
+  }
+  const keys = Object.keys(all).filter((k) => k.startsWith(`s${SCORE_VERSION}:`) && !(all[k] && all[k].user));
   if (keys.length <= CACHE_LIMIT) return;
   keys.sort((a, b) => (all[a].t || 0) - (all[b].t || 0));
   const dropped = keys.slice(0, keys.length - CACHE_LIMIT);
@@ -459,9 +556,13 @@ async function fetchThumbnail(id, signal) {
 // Which saved scores get a full check: the uncertain middle (1-7), where a
 // wrong call hides something good or shows junk. Clear 0s and 8+, music,
 // your own votes and final rules are left alone.
+// Full checks: uncertain videos (1-7) to settle the score, and good ones
+// (8+) to learn their themes for the home page's goals.
 function wantsDeep(v) {
-  return !!v && !v.deep && !v.music && !v.user && !v.rule && !v.quick && v.score >= 1 && v.score <= 7;
+  if (v && v.user === "good" && !v.themes) return true; // 👍: learn its themes
+  return !!v && !v.deep && !v.music && !v.user && !v.rule && !v.quick && v.score >= 1;
 }
+const uncertain = (v) => !v.user && v.score <= 7;
 
 const DEEP_LIMIT = 80;
 const deepQueue = new Map(); // id -> { video, tabId, verdict, at }
@@ -479,13 +580,14 @@ function queueDeep(videos, verdicts, tabId) {
 }
 
 // Next full check: videos that are about to be hidden first (a wrong hide
-// is the worse mistake), then the newest.
+// is the worse mistake), then other uncertain ones, then good ones (for
+// their themes), newest first within each.
 async function pickDeep() {
   const strictness = await getStrictness();
   let best = null;
   for (const item of deepQueue.values()) {
     const hides = F.shouldHide(item.verdict, strictness);
-    const rank = (hides ? 1e15 : 0) + item.at;
+    const rank = (hides ? 2e15 : uncertain(item.verdict) ? 1e15 : 0) + item.at;
     if (!best || rank > best.rank) best = { item, rank };
   }
   return best && best.item;
@@ -566,8 +668,15 @@ async function deepCheck({ video, tabId, verdict }, signal) {
   result.model = model;
   // A vote you gave while the check ran wins.
   const current = (await readCache([video.id]))[video.id];
-  if (current && current.user) return;
+  if (current && current.user) {
+    const kept = result.themes ? { ...current, themes: result.themes } : current;
+    if (result.themes) await writeCache({ [video.id]: kept });
+    if (page) rememberPage(video.id, page);
+    notifyTab(tabId, { [video.id]: kept });
+    return;
+  }
   await writeCache({ [video.id]: result });
+  if (page) rememberPage(video.id, page);
   if (!result.music) learn([video], { [video.id]: result });
   notifyTab(tabId, { [video.id]: result });
 }
@@ -800,7 +909,11 @@ const USER_SCORE = { good: 8, junk: 1 };
 
 async function feedback(video, vote, aiScore) {
   if (!video || !video.id || !(vote in USER_SCORE)) return { error: "bad feedback" };
+  const before = (await readCache([video.id]))[video.id] || {};
   const verdict = { score: USER_SCORE[vote], user: vote, aiScore };
+  // Keep what the AI learned about the video: its kind and themes.
+  if (before.kind) verdict.kind = before.kind;
+  if (before.themes) verdict.themes = before.themes;
   await writeCache({ [video.id]: verdict });
   await browser.storage.local.set({
     [`fb:${video.id}`]: { ...video, vote, aiScore, at: new Date().toISOString() },
@@ -828,7 +941,13 @@ async function status() {
 
 browser.runtime.onMessage.addListener((msg, sender) => {
   const tabId = sender && sender.tab ? sender.tab.id : null;
-  if (msg && msg.type === "lookup") return lookup(msg.videos || [], tabId);
+  if (msg && msg.type === "lookup") {
+    rememberSeen(msg.videos || [], msg.where || whereFrom(sender && (sender.url || (sender.tab && sender.tab.url))));
+    return lookup(msg.videos || [], tabId);
+  }
+  if (msg && msg.type === "watch") return rememberWatch(msg.report);
+  if (msg && msg.type === "library") return library(msg);
+  if (msg && msg.type === "themes") return themes();
   if (msg && msg.type === "classify") return classify(msg.videos || [], tabId);
   if (msg && msg.type === "status") return status();
   if (msg && msg.type === "clearCache") {
