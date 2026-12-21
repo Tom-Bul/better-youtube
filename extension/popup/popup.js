@@ -108,6 +108,9 @@ browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
     showStatus(settings);
   });
 
+  $("myHome").checked = settings.myHome;
+  $("myHome").addEventListener("change", (e) => save("myHome", e.target.checked));
+
   $("showScores").checked = settings.showScores;
   $("showScores").addEventListener("change", (e) => save("showScores", e.target.checked));
 

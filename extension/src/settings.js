@@ -55,6 +55,7 @@
     filterMode: "hide", // hide | blur
     model: "gemma4:e2b-it-qat",
     showScores: true, // small score badge on each card and a status chip
+    myHome: false, // youtube.com home shows your shelves and library (home.js)
   };
 
   const DEFAULTS = {

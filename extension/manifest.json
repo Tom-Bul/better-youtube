@@ -28,10 +28,12 @@
         "src/filter.js",
         "src/content.js",
         "src/ui.js",
-        "src/ai-content.js"
+        "src/ai-content.js",
+        "src/home.js"
       ],
       "css": [
-        "src/hide.css"
+        "src/hide.css",
+        "src/home.css"
       ],
       "run_at": "document_start"
     }
