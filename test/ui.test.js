@@ -22,7 +22,7 @@ test("reasons read as sentences", () => {
   assert.strictEqual(UI.why({ score: 1, quick: "rule", reason: "rage-bait title" }), "Rage-bait title.");
   assert.strictEqual(UI.why({ score: 1, rule: "under a minute" }), "Under a minute.");
   assert.match(UI.why({ score: 8, fromChannel: true }), /channel/);
-  assert.match(UI.filteredText({ score: 2 }), /^Filtered · junk\n.*\nClick to show$/);
+  assert.match(UI.filteredText({ score: 2 }), /^Filtered · junk \(2\/10\)\n.*\nClick to show$/);
 });
 
 test("spots a page left over from an old version", () => {
@@ -36,11 +36,11 @@ test("fully checked videos get a tick", () => {
 });
 
 test("kinds show as an icon and a word", () => {
-  assert.strictEqual(UI.label({ score: 7, kind: "learn" }), "📚 learning");
-  assert.strictEqual(UI.label({ score: 9, kind: "deep", deep: true }), "🎓 deep dive ✓");
-  assert.strictEqual(UI.label({ score: 4, kind: "gaming", quick: "words" }), "🎮 gaming?");
-  assert.strictEqual(UI.label({ score: 1, quick: "rule", reason: "rage-bait title" }), "🚫 junk?");
+  assert.strictEqual(UI.label({ score: 7, kind: "learn" }), "📚 learning · 7");
+  assert.strictEqual(UI.label({ score: 9, kind: "deep", deep: true }), "🎓 deep dive · 9 ✓");
+  assert.strictEqual(UI.label({ score: 4, kind: "gaming", quick: "words" }), "🎮 gaming · ~4");
+  assert.strictEqual(UI.label({ score: 1, quick: "rule", reason: "rage-bait title" }), "🚫 junk · ~1");
   assert.strictEqual(UI.band({ score: 5, kind: "news" }), "neutral");
   assert.strictEqual(UI.band({ score: 7, kind: "learn" }), "good");
-  assert.match(UI.filteredText({ score: 4, kind: "light" }), /^Filtered · fun\n/);
+  assert.match(UI.filteredText({ score: 4, kind: "light" }), /^Filtered · fun \(4\/10\)\n/);
 });

@@ -88,7 +88,7 @@ a { color: var(--accent); }
 .legend li { display: flex; align-items: center; gap: 12px; }
 .badge {
   flex: none;
-  min-width: 110px;
+  min-width: 130px;
   text-align: center;
   padding: 3px 9px;
   border-radius: 11px;
