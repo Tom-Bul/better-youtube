@@ -252,7 +252,9 @@ This is a full check of one video. Besides the card you get what its page says (
 
   // Compares scores with the hand-labelled benchmark (bench/benchmark.json).
   // scores: { [index]: number }.
-  function summarizeBenchmark(videos, scores, strictness) {
+  // kinds: { [index]: kind } as the model (or a rule) sorted them; compared
+  // with each video's expected kind, overall and per expected kind.
+  function summarizeBenchmark(videos, scores, strictness, kinds = {}) {
     let correct = 0;
     let junkCaught = 0;
     let junkTotal = 0;
@@ -271,15 +273,35 @@ This is a full check of one video. Besides the card you get what its page says (
       }
       answered++;
       errorSum += Math.abs(score - v.target);
-      const hidden = shouldHide({ score }, strictness);
+      const kind = kinds[i];
+      const hidden = shouldHide(kind === "music" ? { ...MUSIC } : { score }, strictness);
       const right = (v.label === "junk") === hidden;
       if (right) correct++;
-      else misses.push({ title: v.title, label: v.label, target: v.target, score });
+      else misses.push({ title: v.title, label: v.label, target: v.target, score, kind, want: v.kind });
       if (v.label === "junk" && hidden) junkCaught++;
       if (v.label !== "junk" && !hidden) keepKept++;
     });
     const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
+    // Kind accuracy, for videos with an expected kind.
+    const byKind = {};
+    let kindRight = 0;
+    let kindTotal = 0;
+    const kindMisses = [];
+    videos.forEach((v, i) => {
+      if (!v.kind) return;
+      const k = (byKind[v.kind] ||= { right: 0, total: 0 });
+      k.total++;
+      kindTotal++;
+      if (kinds[i] === v.kind) {
+        k.right++;
+        kindRight++;
+      } else kindMisses.push({ title: v.title, want: v.kind, got: kinds[i] || null });
+    });
+    for (const k of Object.values(byKind)) k.pct = pct(k.right, k.total);
     return {
+      kindAccuracy: pct(kindRight, kindTotal),
+      byKind,
+      kindMisses,
       accuracy: pct(correct, videos.length),
       junkCaught: pct(junkCaught, junkTotal),
       keepKept: pct(keepKept, keepTotal),

@@ -157,3 +157,17 @@ test("switching models back makes old scores final again", () => {
   assert.strictEqual(switched.quick, F.OLD_MODEL);
   assert.deepStrictEqual(F.forModel(switched, "a"), saved);
 });
+
+test("benchmark summary reports kind accuracy per expected kind", () => {
+  const F = require("../extension/src/filter.js");
+  const vids = [
+    { title: "a", label: "junk", target: 1, kind: "junk" },
+    { title: "b", label: "keep", target: 7, kind: "learn" },
+    { title: "c", label: "keep", target: 5, kind: "music" },
+  ];
+  const s = F.summarizeBenchmark(vids, { 0: 1, 1: 4, 2: 5 }, "balanced", { 0: "junk", 1: "gaming", 2: "music" });
+  assert.strictEqual(s.accuracy, 100);
+  assert.strictEqual(s.kindAccuracy, 67);
+  assert.deepStrictEqual(s.byKind.learn, { right: 0, total: 1, pct: 0 });
+  assert.deepStrictEqual(s.kindMisses, [{ title: "b", want: "learn", got: "gaming" }]);
+});

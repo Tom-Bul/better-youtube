@@ -21,13 +21,25 @@ function renderBench() {
   rows.textContent = "";
   for (const e of current.entries.filter((x) => x.type === "benchmark").reverse()) {
     const tr = document.createElement("tr");
-    const wrong = (e.misses || [])
-      .map((m) => `${m.score == null ? "?" : m.score} (want ${m.label} ~${m.target})  ${m.title}`)
+    const kindLine = e.byKind
+      ? "Kinds right: " +
+        Object.entries(e.byKind)
+          .map(([k, v]) => `${k} ${v.right}/${v.total}`)
+          .join(", ")
+      : "";
+    const wrong = [
+      ...(e.misses || []).map(
+        (m) => `${m.score == null ? "?" : m.score}${m.kind ? ` ${m.kind}` : ""} (want ${m.label} ~${m.target})  ${m.title}`
+      ),
+      kindLine,
+      ...(e.kindMisses || []).map((m) => `kind ${m.got || "?"}, want ${m.want}:  ${m.title}`),
+    ]
+      .filter(Boolean)
       .join("\n");
     tr.append(
       td(new Date(e.at).toLocaleTimeString()),
       td(e.byRule ? `${e.model} (+ ${e.byRule} by rules)` : e.model),
-      td(e.error ? `failed: ${e.error}` : `${e.accuracy}%`),
+      td(e.error ? `failed: ${e.error}` : `${e.accuracy}%${e.kindAccuracy != null ? ` · kinds ${e.kindAccuracy}%` : ""}`),
       td(e.junkCaught != null ? `${e.junkCaught}%` : ""),
       td(e.keepKept != null ? `${e.keepKept}%` : ""),
       td(e.averageError),

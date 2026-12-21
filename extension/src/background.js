@@ -747,10 +747,12 @@ async function benchmark(models, strictness) {
       // Same pipeline as on the page: rules first (not the word model,
       // which was seeded from these very videos), then the AI for the rest.
       let byRule = 0;
+      const kinds = {};
       items.forEach((v, i) => {
         const q = Q.quickVerdict(null, v);
         if (q) {
           scores[i] = q.score;
+          kinds[i] = q.music ? "music" : q.score <= 2 ? "junk" : undefined;
           byRule++;
         }
       });
@@ -760,14 +762,16 @@ async function benchmark(models, strictness) {
         try {
           const verdicts = await scoreBatch(batch, model, Date.now(), true);
           batch.forEach((v) => {
-            if (verdicts[v.id]) scores[v.index] = verdicts[v.id].score;
+            if (!verdicts[v.id]) return;
+            scores[v.index] = verdicts[v.id].score;
+            kinds[v.index] = verdicts[v.id].music ? "music" : verdicts[v.id].kind;
           });
         } catch (e) {
           failure = String(e.message || e);
           break;
         }
       }
-      const summary = F.summarizeBenchmark(videos, scores, strictness);
+      const summary = F.summarizeBenchmark(videos, scores, strictness, kinds);
       const entry = {
         type: "benchmark",
         model,
