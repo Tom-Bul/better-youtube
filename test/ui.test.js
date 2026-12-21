@@ -1,0 +1,25 @@
+const test = require("node:test");
+const assert = require("node:assert");
+const UI = require("../extension/src/ui.js");
+
+test("badge text", () => {
+  assert.strictEqual(UI.label({ score: 7 }), "7/10");
+  assert.strictEqual(UI.label({ score: 7, quick: "words" }), "~7");
+  assert.strictEqual(UI.label({ score: 5, music: true }), "🎵");
+  assert.strictEqual(UI.label({ score: 2, user: "good" }), "👍 kept");
+});
+
+test("colour bands", () => {
+  assert.strictEqual(UI.band({ score: 8 }), "good");
+  assert.strictEqual(UI.band({ score: 4 }), "neutral");
+  assert.strictEqual(UI.band({ score: 3 }), "junk");
+  assert.strictEqual(UI.band({ score: 5, music: true }), "music");
+  assert.strictEqual(UI.band({ score: 9, user: "junk" }), "junk");
+});
+
+test("reasons read as sentences", () => {
+  assert.strictEqual(UI.why({ score: 1, quick: "rule", reason: "rage-bait title" }), "Rage-bait title.");
+  assert.strictEqual(UI.why({ score: 1, rule: "under a minute" }), "Under a minute.");
+  assert.match(UI.why({ score: 8, fromChannel: true }), /channel/);
+  assert.match(UI.filteredText({ score: 2 }), /^Filtered · 2\/10\n.*\nClick to show$/);
+});

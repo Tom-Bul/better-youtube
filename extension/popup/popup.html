@@ -6,55 +6,76 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <header>
-    <h1>Better YouTube</h1>
-    <p>Changes apply straight away. <a href="log.html" target="_blank">Open log</a></p>
+  <header class="top">
+    <img src="../icons/icon.svg" alt="" width="28" height="28">
+    <div class="title">
+      <h1>Better YouTube</h1>
+      <p id="status" class="status" data-state="checking"><span class="dot"></span><span id="statusText">Checking your local AI…</span></p>
+    </div>
+    <label class="switch" title="Filter recommendations with your local AI">
+      <input type="checkbox" id="aiFilter" role="switch" aria-label="Filter recommendations">
+      <span></span>
+    </label>
   </header>
 
-  <section>
-    <h2>AI filter</h2>
-    <p id="status" class="status">Checking the local AI…</p>
-    <ul>
+  <div id="problem" class="problem" hidden>
+    <p id="problemText"></p>
+    <div id="problemCommand" class="command" hidden>
+      <code id="problemCode"></code>
+      <button type="button" id="copyCommand">Copy</button>
+    </div>
+    <a href="welcome.html" target="_blank">Step-by-step setup guide</a>
+  </div>
+
+  <section id="filterSection">
+    <h2>How picky?</h2>
+    <div class="segmented" id="strictness" role="radiogroup" aria-label="Strictness"></div>
+    <p class="hint" id="strictnessHint"></p>
+
+    <h2>Filtered videos</h2>
+    <div class="segmented" id="filterMode" role="radiogroup" aria-label="Filtered videos">
+      <button type="button" data-value="hide" role="radio">Hide</button>
+      <button type="button" data-value="blur" role="radio">Blur</button>
+    </div>
+    <p class="hint" id="filterModeHint"></p>
+
+    <ul class="toggles">
       <li>
         <label>
-          <input type="checkbox" id="aiFilter">
-          <span><strong>Filter recommendations</strong>
-            <small>A model on your computer scores each video; nothing leaves your machine.</small></span>
-        </label>
-      </li>
-      <li>
-        <label>
-          <input type="checkbox" id="showScores">
           <span><strong>Show scores</strong>
-            <small>A badge with the AI's score on each video, and a status chip in the corner.</small></span>
+            <small>A score on each video and a counter in the corner. Point at a video to 👍/👎 it.</small></span>
+          <span class="switch small"><input type="checkbox" id="showScores" role="switch"><span></span></span>
         </label>
-      </li>
-      <li class="row">
-        <span><strong>Strictness</strong></span>
-        <select id="strictness"></select>
-      </li>
-      <li class="row">
-        <span><strong>Filtered videos</strong></span>
-        <select id="filterMode">
-          <option value="hide">Hide them</option>
-          <option value="blur">Blur them (click to show)</option>
-        </select>
-      </li>
-      <li class="row">
-        <span><strong>Model</strong></span>
-        <input type="text" id="model" spellcheck="false">
-      </li>
-      <li class="row">
-        <span><small>Changed the model or strictness and want everything re-scored?</small></span>
-        <button id="clearCache" type="button">Re-score all</button>
       </li>
     </ul>
   </section>
 
   <section>
     <h2>Attention traps</h2>
-    <ul id="features"></ul>
+    <ul class="toggles" id="features"></ul>
   </section>
+
+  <details class="advanced">
+    <summary>Advanced</summary>
+    <ul class="toggles">
+      <li class="row">
+        <span><strong>AI model</strong><small>Any model you have in Ollama.</small></span>
+        <input type="text" id="model" spellcheck="false">
+      </li>
+      <li class="row">
+        <span><strong>Re-score everything</strong><small>After changing the model.</small></span>
+        <button id="clearCache" type="button">Re-score</button>
+      </li>
+      <li class="row">
+        <span><strong>Log and benchmark</strong><small>Every AI request, timings, model tests.</small></span>
+        <a class="button" href="log.html" target="_blank">Open log</a>
+      </li>
+      <li class="row">
+        <span><strong>Setup guide</strong><small>How the AI part is installed.</small></span>
+        <a class="button" href="welcome.html" target="_blank">Open</a>
+      </li>
+    </ul>
+  </details>
 
   <script src="../src/settings.js"></script>
   <script src="../src/filter.js"></script>

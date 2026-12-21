@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Welcome to Better YouTube</title>
+  <link rel="stylesheet" href="welcome.css">
+</head>
+<body>
+  <main>
+    <header>
+      <img src="../icons/icon.svg" alt="" width="56" height="56">
+      <h1>YouTube that wants the best for you</h1>
+      <p class="lead">Better YouTube removes the attention traps and quietly filters out rage-bait, drama and empty time-fillers, so what's left helps you grow. Everything runs on your own Mac. Nothing is sent anywhere.</p>
+    </header>
+
+    <section>
+      <h2>What changes</h2>
+      <div class="cards">
+        <div class="card">
+          <span class="emoji">🚫</span>
+          <h3>Traps removed</h3>
+          <p>No Shorts, no autoplay, no end-screen video walls, no red notification count. Works straight away.</p>
+        </div>
+        <div class="card">
+          <span class="emoji">🧭</span>
+          <h3>Junk filtered</h3>
+          <p>Every recommendation is scored 0 to 10. Fast rules catch obvious junk instantly; a small local AI judges the rest.</p>
+        </div>
+        <div class="card">
+          <span class="emoji">👍</span>
+          <h3>You stay in charge</h3>
+          <p>Point at any video to mark it 👍 or 👎. It learns from you, and you can always peek at what was filtered.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Reading the badges</h2>
+      <ul class="legend">
+        <li><span class="badge good">8/10</span> Worth your time: teaches, explains or goes deep.</li>
+        <li><span class="badge neutral">5/10</span> Fine: entertainment, games, light hobbies.</li>
+        <li><span class="badge junk">2/10</span> Junk: filtered out (hidden or blurred, your choice).</li>
+        <li><span class="badge good quick">~7</span> Quick guess. The AI will confirm it in a moment.</li>
+        <li><span class="badge music">🎵</span> Music. Never scored, never filtered.</li>
+        <li><span class="badge good">👍 kept</span> Your own call. It always wins.</li>
+      </ul>
+      <p class="note">Point at a badge to see why a video got its score. The counter in the bottom-right corner shows how many were filtered; click it to peek at them.</p>
+    </section>
+
+    <section>
+      <h2>Set up the local AI <span id="overall" class="pill">checking…</span></h2>
+      <p class="note">The traps are removed without this. The AI is what judges each video. It takes about five minutes, once.</p>
+      <ol class="steps">
+        <li data-step="install">
+          <div>
+            <h3>Install Ollama</h3>
+            <p>Free app that runs AI models on your Mac. <a href="https://ollama.com/download" target="_blank" rel="noopener">Download Ollama</a>, open it, and leave it running in the menu bar.</p>
+          </div>
+        </li>
+        <li data-step="origin">
+          <div>
+            <h3>Let the extension talk to it</h3>
+            <p>Paste this in Terminal, then quit and reopen Ollama:</p>
+            <div class="command"><code>launchctl setenv OLLAMA_ORIGINS "moz-extension://*"</code><button type="button" class="copy">Copy</button></div>
+          </div>
+        </li>
+        <li data-step="model">
+          <div>
+            <h3>Download the model</h3>
+            <p>About 3 GB. Paste this in Terminal:</p>
+            <div class="command"><code id="pullCommand">ollama pull gemma3:4b</code><button type="button" class="copy">Copy</button></div>
+          </div>
+        </li>
+      </ol>
+      <p><button type="button" id="check" class="primary">Check again</button> <span id="checkResult" class="note"></span></p>
+    </section>
+
+    <section>
+      <h2>Then</h2>
+      <p>Open YouTube. Settings live behind the Better YouTube button in your toolbar: how picky the filter is, hide or blur, and each attention trap on or off.</p>
+      <p><a class="button primary" href="https://www.youtube.com/">Go to YouTube</a></p>
+    </section>
+  </main>
+  <script src="welcome.js"></script>
+</body>
+</html>

@@ -1,74 +1,280 @@
 :root {
   color-scheme: light dark;
-  font: 14px/1.4 system-ui, sans-serif;
+  --bg: #fbfbfa;
+  --card: #ffffff;
+  --text: #1d1f21;
+  --muted: #6b7075;
+  --line: rgba(0, 0, 0, 0.08);
+  --accent: #2e7d5b;
+  --accent-soft: rgba(46, 125, 91, 0.12);
+  --bad: #b0413e;
+  --bad-soft: rgba(176, 65, 62, 0.1);
+  --warn: #c99a2e;
+  font: 13px/1.4 system-ui, -apple-system, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1d1f;
+    --card: #26282b;
+    --text: #ececec;
+    --muted: #9a9fa5;
+    --line: rgba(255, 255, 255, 0.08);
+    --accent: #4fbf8b;
+    --accent-soft: rgba(79, 191, 139, 0.15);
+    --bad: #e5605b;
+    --bad-soft: rgba(229, 96, 91, 0.14);
+  }
+  .segmented button.on {
+    background: #3a3d41;
+  }
+}
+* {
+  box-sizing: border-box;
 }
 body {
   margin: 0;
-  padding: 16px;
-  min-width: 320px;
-  max-width: 520px;
+  padding: 14px 16px 16px;
+  width: 360px;
+  background: var(--bg);
+  color: var(--text);
 }
-header h1 {
-  font-size: 17px;
-  margin: 0;
+/* Opened as a full tab (options page): centre it. */
+@media (min-width: 600px) {
+  body {
+    margin: 24px auto;
+  }
 }
-header p {
-  margin: 2px 0 12px;
-  opacity: 0.7;
-}
-ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-li + li {
-  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
-}
-label {
+
+/* Header: logo, name, status, master switch. */
+.top {
   display: flex;
+  align-items: center;
   gap: 10px;
-  padding: 10px 0;
+}
+.top .title {
+  flex: 1;
+  min-width: 0;
+}
+h1 {
+  font-size: 15px;
+  margin: 0;
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 1px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.status[data-state="ok"] .dot { background: var(--accent); }
+.status[data-state="bad"] .dot { background: var(--bad); }
+.status[data-state="checking"] .dot { background: var(--warn); }
+
+.problem {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bad-soft);
+}
+.problem p {
+  margin: 0 0 8px;
+}
+.command {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.command code {
+  flex: 1;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--card);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+a {
+  color: var(--accent);
+}
+
+h2 {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 16px 0 6px;
+}
+section.off {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.hint {
+  margin: 6px 2px 0;
+  color: var(--muted);
+  font-size: 12px;
+  min-height: 2.8em;
+}
+
+/* Segmented control (strictness, hide/blur). */
+.segmented {
+  display: flex;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--line);
+}
+.segmented button {
+  flex: 1;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
   cursor: pointer;
 }
-input {
-  margin-top: 3px;
-  flex: none;
+.segmented button.on {
+  background: var(--card);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+  color: var(--accent);
+}
+
+/* Lists of switches. */
+ul.toggles {
+  list-style: none;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+section > ul.toggles:not(:first-child) {
+  margin-top: 4px;
+}
+ul.toggles li + li {
+  border-top: 1px solid var(--line);
+}
+ul.toggles label,
+ul.toggles .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  cursor: pointer;
+}
+ul.toggles .row {
+  cursor: default;
 }
 strong,
 small {
   display: block;
 }
+strong {
+  font-weight: 500;
+}
 small {
-  opacity: 0.7;
-  margin-top: 2px;
+  color: var(--muted);
+  margin-top: 1px;
+  font-size: 11.5px;
 }
-h2 {
+
+/* Toggle switch built from a checkbox. */
+.switch {
+  position: relative;
+  flex: none;
+  --w: 38px;
+  --h: 22px;
+  width: var(--w);
+  height: var(--h);
+  cursor: pointer;
+}
+.switch.small {
+  --w: 32px;
+  --h: 18px;
+}
+.switch input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.switch span {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  transition: background 0.15s;
+  pointer-events: none;
+}
+.switch span::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(var(--h) - 4px);
+  height: calc(var(--h) - 4px);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s;
+}
+.switch input:checked + span {
+  background: var(--accent);
+}
+.switch input:checked + span::after {
+  transform: translateX(calc(var(--w) - var(--h)));
+}
+.switch input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Advanced settings, folded away. */
+.advanced {
+  margin-top: 14px;
+}
+.advanced summary {
+  cursor: pointer;
+  color: var(--muted);
   font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  opacity: 0.6;
-  margin: 16px 0 4px;
+  padding: 4px 0;
 }
-.row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 0;
+.advanced ul.toggles {
+  margin-top: 6px;
 }
 .row input[type="text"] {
-  width: 150px;
-  margin: 0;
-}
-.status {
-  margin: 4px 0 6px;
-  padding: 8px 10px;
+  width: 120px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: color-mix(in srgb, currentColor 8%, transparent);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
 }
-.status.ok {
-  background: color-mix(in srgb, #2e7d5b 20%, transparent);
+button,
+a.button {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
 }
-.status.bad {
-  background: color-mix(in srgb, #c0392b 18%, transparent);
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
