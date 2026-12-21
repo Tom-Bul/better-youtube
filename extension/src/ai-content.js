@@ -138,7 +138,9 @@
       badge.append(label, up, down);
       card.append(badge);
     }
-    badge.firstChild.textContent = v.user
+    badge.firstChild.textContent = v.music && !v.user
+      ? "🎵 music"
+      : v.user
       ? `you: ${v.user === "good" ? "keep" : "junk"}`
       : v.quick === "rule"
       ? `${v.score}/10 · ${v.reason}`

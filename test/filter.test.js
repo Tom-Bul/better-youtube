@@ -95,3 +95,12 @@ test("buildRequest adds the viewer's corrections to the prompt", () => {
   assert.match(req.messages[0].content, /"Funny fails" \(Y\): junk/);
   assert.doesNotMatch(F.buildRequest(videos).messages[0].content, /viewer's own verdicts/);
 });
+
+test("-1 means music: never hidden, even when strict", () => {
+  const F = require("../extension/src/filter.js");
+  const videos = [{ id: "a" }, { id: "b" }];
+  const out = F.parseResponse(videos, { message: { content: '{"v0": -1, "v1": 2}' } });
+  assert.strictEqual(out.a.music, true);
+  assert.strictEqual(F.shouldHide(out.a, "strict"), false);
+  assert.strictEqual(F.shouldHide(out.b, "balanced"), true);
+});

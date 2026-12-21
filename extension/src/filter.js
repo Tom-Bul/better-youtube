@@ -16,12 +16,13 @@
   // Kept short: on a laptop every prompt token costs time on each request.
   const SYSTEM_PROMPT = `You rate YouTube videos for someone who wants to grow, not to be hooked. Judge what the title promises.
 0-2 junk: rage-bait, outrage/"DESTROYED"/"DISMANTLES" debates, drama, gossip, clickbait, pranks, memes, compilations, reaction videos, shouting titles.
-3-5 neutral: entertainment, gaming, trailers, light hobbies. Music, albums, jazz/lo-fi/ambient/study playlists are 5: fine as background, not junk.
+3-5 neutral: entertainment, gaming, trailers, light hobbies.
+-1 music: songs, albums, DJ mixes, jazz/lo-fi/ambient/study playlists, concerts. Music is not scored, answer -1. (A documentary or lesson ABOUT music is scored normally.)
 6-10 growth: teaches a skill, explains science/history/ideas, serious craft or art, thoughtful long conversations, health done properly.
 Use the length too: a clip under 2 minutes is rarely growth; a long lecture, interview or documentary often is. A description, when given, says more than the title.
 Judge the substance, not the volume: a loud word ("INSANE", "MASSIVE", "Must Die") on a useful topic (tools, science, craft, a long video essay) is still 5-7; junk is when the hook IS the content.
 Examples: "Pro-Choice Student DESTROYED by Logic!" 1. "I Played 100% of Some Game" 3. "Movie Reaction! First Time Watching" 2. "How Index Funds Work" 8. "The Making of Outer Wilds - Documentary" 7.
-Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7}.`;
+Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7, "v2": -1}.`;
 
   // Scores are keyed by video id ("v0", "v1", ...) so a skipped or extra
   // item can't shift every score onto the wrong video.
@@ -32,7 +33,7 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7}.`;
   // newlines, writing three times as many tokens at the same speed.
   function responseSchema(n) {
     const properties = {};
-    for (let i = 0; i < n; i++) properties[key(i)] = { type: "integer", minimum: 0, maximum: 10 };
+    for (let i = 0; i < n; i++) properties[key(i)] = { type: "integer", minimum: -1, maximum: 10 };
     return { type: "object", properties, required: Object.keys(properties) };
   }
 
@@ -91,7 +92,7 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7}.`;
       const video = videos[Number(index)];
       const score = Number(value);
       if (!video || !Number.isFinite(score) || out[video.id]) continue;
-      out[video.id] = { score: Math.max(0, Math.min(10, Math.round(score))) };
+      out[video.id] = verdictFor(score);
     }
     if (Object.keys(out).length) return out;
     // Fallback: a bare list of scores, in order.
@@ -100,15 +101,23 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7}.`;
       list[1].split(",").forEach((raw, i) => {
         const score = Number(raw.trim());
         if (videos[i] && raw.trim() !== "" && Number.isFinite(score)) {
-          out[videos[i].id] = { score: Math.max(0, Math.min(10, Math.round(score))) };
+          out[videos[i].id] = verdictFor(score);
         }
       });
     }
     return out;
   }
 
+  // Music isn't rated (it's fine as background, never "growth"): it gets a
+  // 🎵 badge and is never filtered.
+  const MUSIC = { score: 5, music: true };
+  function verdictFor(score) {
+    if (score < 0) return { ...MUSIC };
+    return { score: Math.min(10, Math.round(score)) };
+  }
+
   function shouldHide(verdict, strictness) {
-    if (!verdict) return false;
+    if (!verdict || verdict.music) return false;
     const level = STRICTNESS[strictness] || STRICTNESS.balanced;
     return verdict.score < level.threshold;
   }
@@ -157,6 +166,7 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7}.`;
     DEFAULT_MODEL,
     OLLAMA_URL,
     STRICTNESS,
+    MUSIC,
     SYSTEM_PROMPT,
     buildRequest,
     parseResponse,

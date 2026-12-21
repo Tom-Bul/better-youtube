@@ -15,9 +15,10 @@ test("rules catch obvious junk instantly", () => {
   assert.strictEqual(Q.quickVerdict(null, { title: "Linear algebra, lecture 3", duration: "48:00" }), null);
 });
 
-test("music mixes get a final neutral score without the AI", () => {
-  const q = Q.quickVerdict(null, { title: "Mix - Chet Baker - Almost blue" });
-  assert.deepStrictEqual(q, { score: 5, rule: "music mix" });
+test("music is recognised without the AI", () => {
+  assert.strictEqual(Q.quickVerdict(null, { title: "Mix - Chet Baker - Almost blue" }).music, true);
+  assert.strictEqual(Q.quickVerdict(null, { title: "B12 - Time Tourist (Full Album)" }).music, true);
+  assert.strictEqual(Q.quickVerdict(null, { title: "The History of Jazz, explained" }), null);
 });
 
 test("word model stays quiet until it has learned enough", () => {

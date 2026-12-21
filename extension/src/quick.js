@@ -8,10 +8,13 @@
 // score replaces the quick one.
 
 (function (root) {
+  // Titles that are almost always music, never anything else.
+  const MUSIC_WORDS =
+    /\b(full album|vinyl (mix|rip|set)|lo-?fi (beats|hip hop|mix)|jazz (mix|playlist|radio)|dj mix|official (music )?video|official audio|ambient music|music for (study|studying|work|sleep|focus))\b/i;
   // score: what the rule gives. Junk rules hide at once; "music mix" just
   // saves the AI a question (mixes are fine as background, never growth).
   const RULES = [
-    { test: (v) => /^Mix - /.test(v.title || ""), rule: "music mix", score: 5, final: true },
+    { test: (v) => /^Mix - /.test(v.title || "") || MUSIC_WORDS.test(v.title || ""), rule: "music", music: true, final: true },
     { test: (v) => seconds(v.duration) > 0 && seconds(v.duration) < 60, rule: "under a minute", score: 1 },
     {
       test: (v) =>
@@ -80,7 +83,7 @@
 
   // What an AI score teaches the word model: clear scores only.
   function labelForScore(score) {
-    if (typeof score !== "number") return null;
+    if (typeof score !== "number" || score < 0) return null;
     if (score >= 7) return "good";
     if (score <= 2) return "junk";
     return null;
@@ -109,6 +112,7 @@
     for (const r of RULES) {
       if (!r.test(v)) continue;
       // A final rule answer is never sent to the AI; the others are checked.
+      if (r.music) return { score: 5, music: true, rule: r.rule };
       return r.final ? { score: r.score, rule: r.rule } : { score: r.score, quick: "rule", reason: r.rule };
     }
     const p = model ? probabilityGood(model, v) : null;

@@ -47,6 +47,10 @@ Scoring runs in two phases:
    first, using title, channel, length, views, age and description, plus
    your latest 👍/👎 as examples. Its score replaces any quick guess.
 
+Music (songs, albums, mixes, jazz/lo-fi playlists) isn't scored: it gets a
+🎵 badge and is never filtered. Obvious music titles are recognised
+instantly; the AI answers -1 for the rest.
+
 Each video gets a score badge with 👍/👎 buttons: a vote overrides the score
 and is kept as labelled data. Channels whose videos score consistently (5+
 scores within 1 point) are scored from their history without the model.

@@ -8,7 +8,7 @@ const BATCH = 12;
 const TIMEOUT_MS = 90000;
 const CACHE_LIMIT = 5000;
 // Bump when the prompt or answer format changes, so old scores are redone.
-const SCORE_VERSION = 5;
+const SCORE_VERSION = 6;
 const cacheKey = (id) => `s${SCORE_VERSION}:${id}`;
 const isScoreKey = (k) => /^(v|s\d+|ch\d*):/.test(k);
 const isCurrentKey = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k.startsWith(`ch${SCORE_VERSION}:`);
@@ -112,7 +112,7 @@ async function channelGuesses(videos) {
 async function recordChannelScores(videos, verdicts) {
   const byChannel = {};
   for (const v of videos) {
-    if (!v.channel || !v.channel.trim() || !verdicts[v.id]) continue;
+    if (!v.channel || !v.channel.trim() || !verdicts[v.id] || verdicts[v.id].music) continue;
     (byChannel[channelKey(v.channel)] ||= []).push(verdicts[v.id].score);
   }
   const keys = Object.keys(byChannel);
@@ -206,7 +206,7 @@ async function askOllama(videos, model, queuedAt = Date.now(), corrections = nul
         channel: v.channel,
         duration: v.duration,
         meta: v.meta,
-        score: verdicts[v.id] ? verdicts[v.id].score : null,
+        score: verdicts[v.id] ? (verdicts[v.id].music ? "🎵" : verdicts[v.id].score) : null,
       })),
     });
     if (!Object.keys(verdicts).length) {
@@ -269,7 +269,7 @@ async function scoreBatch(batch, model, strictness, queuedAt = Date.now()) {
   const level = F.STRICTNESS[strictness] || F.STRICTNESS.balanced;
   for (const v of batch) {
     const a = first[v.id];
-    if (!a || a.score >= level.threshold) continue;
+    if (!a || a.music || a.score >= level.threshold) continue;
     try {
       const solo = await enqueue(() => askOllama([v], model, Date.now(), null, "second-opinion"));
       if (solo[v.id]) {
@@ -325,7 +325,7 @@ async function learn(videos, verdicts, weight = 1) {
   await quickLoaded;
   for (const v of videos) {
     const verdict = verdicts[v.id];
-    const label = verdict && (verdict.user || Q.labelForScore(verdict.score));
+    const label = verdict && !verdict.music && (verdict.user || Q.labelForScore(verdict.score));
     if (label) Q.train(quickModel, v, label, weight);
   }
   saveQuick();
@@ -368,7 +368,7 @@ async function lookup(videos) {
         .filter((v) => quick[v.id] || (known[v.id] && known[v.id].rule))
         .map((v) => {
           const q = quick[v.id] || known[v.id];
-          return { title: v.title, channel: v.channel, duration: v.duration, score: q.score, why: q.reason || q.rule };
+          return { title: v.title, channel: v.channel, duration: v.duration, score: q.music ? "🎵" : q.score, why: q.reason || q.rule };
         }),
     });
   }
