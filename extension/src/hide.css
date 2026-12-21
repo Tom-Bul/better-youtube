@@ -87,11 +87,6 @@ html.byt-comments ytd-engagement-panel-section-list-renderer[target-id="engageme
 }
 
 /* ---------- AI filter (step 2) ---------- */
-/* Waiting for a score: fade so junk doesn't grab attention, keep the layout. */
-[data-byt-verdict="pending"] {
-  opacity: 0.35;
-  transition: opacity 0.2s;
-}
 html.byt-ai-hide [data-byt-verdict="junk"] {
   display: none !important;
 }

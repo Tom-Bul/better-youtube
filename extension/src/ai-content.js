@@ -16,6 +16,7 @@
   const verdicts = new Map(); // videoId -> { score, reason }
   let pending = new Map(); // videoId -> { id, title, channel }
   let timer = null;
+  let pausedUntil = 0; // after an error, wait before asking the model again
 
   function text(el) {
     return el ? (el.getAttribute("title") || el.textContent || "").trim() : "";
@@ -50,7 +51,8 @@
     }
     const v = verdicts.get(id);
     if (!v) {
-      card.dataset.bytVerdict = "pending";
+      // Not scored yet: leave it untouched until the model answers.
+      delete card.dataset.bytVerdict;
       return;
     }
     if (card.dataset.bytVerdict === "revealed" && card.dataset.bytId === id) return;
@@ -75,31 +77,30 @@
       apply(card, info.id);
       if (!verdicts.has(info.id)) pending.set(info.id, info);
     }
-    if (pending.size && !timer) timer = setTimeout(flush, 250);
+    if (pending.size && !timer && Date.now() >= pausedUntil) {
+      timer = setTimeout(flush, 250);
+    }
   }
 
   async function flush() {
     timer = null;
     const batch = [...pending.values()];
     pending = new Map();
+    if (Date.now() < pausedUntil) return;
     if (!batch.length) return;
     let answer;
     try {
       answer = await browser.runtime.sendMessage({ type: "classify", videos: batch });
     } catch (e) {
+      pausedUntil = Date.now() + 60000;
       return;
     }
     for (const [id, v] of Object.entries((answer && answer.verdicts) || {})) {
       verdicts.set(id, v);
     }
-    // If Ollama is unreachable, stop marking cards as pending so nothing
-    // stays dimmed; we try again on the next page change.
-    if (answer && answer.error) {
-      for (const card of document.querySelectorAll('[data-byt-verdict="pending"]')) {
-        delete card.dataset.bytVerdict;
-      }
-      return;
-    }
+    // If the model is unreachable, leave the page alone for a minute
+    // instead of asking again on every scroll.
+    if (answer && answer.error) pausedUntil = Date.now() + 60000;
     refresh();
   }
 
