@@ -1,6 +1,6 @@
 {
   "name": "better-youtube",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "private": true,
   "description": "Browser extension that strips attention traps out of YouTube.",
   "scripts": {

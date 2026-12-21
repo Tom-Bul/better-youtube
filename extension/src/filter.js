@@ -25,6 +25,15 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7}.`;
   // item can't shift every score onto the wrong video.
   const key = (i) => `v${i}`;
 
+  // A schema keeps the answer compact ({"v0":1,"v1":7,...}, ~5 tokens per
+  // video). Without it the model wrapped its answer in markdown and
+  // newlines, writing three times as many tokens at the same speed.
+  function responseSchema(n) {
+    const properties = {};
+    for (let i = 0; i < n; i++) properties[key(i)] = { type: "integer", minimum: 0, maximum: 10 };
+    return { type: "object", properties, required: Object.keys(properties) };
+  }
+
   function clean(text, max) {
     return String(text || "")
       .replace(/\s+/g, " ")
@@ -41,12 +50,10 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7}.`;
       model: model || DEFAULT_MODEL,
       stream: false,
       think: false,
-      // No "format" schema: Ollama's grammar-constrained sampling slowed
-      // output to ~11 tokens/s on an M3. The parser below copes with
-      // whatever shape comes back.
+      format: responseSchema(videos.length),
       keep_alive: "30m",
       // Cap the answer length: some models never stop when forced into JSON.
-      options: { temperature: 0, num_predict: 8 * videos.length + 20 },
+      options: { temperature: 0, num_predict: 160 },
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: lines.join("\n") },

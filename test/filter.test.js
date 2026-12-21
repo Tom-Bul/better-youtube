@@ -33,8 +33,8 @@ test("parseResponse survives junk and missing keys", () => {
   assert.deepStrictEqual(F.parseResponse(videos, list), { aaa111: { score: 2 }, bbb222: { score: 9 } });
 });
 
-test("buildRequest does not force a schema (it slowed the model down)", () => {
-  assert.strictEqual(F.buildRequest(videos).format, undefined);
+test("the answer schema asks for one score per video id", () => {
+  assert.deepStrictEqual(F.buildRequest(videos).format.required, ["v0", "v1"]);
 });
 
 test("parseResponse reads pairs out of messy answers", () => {
