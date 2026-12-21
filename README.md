@@ -37,6 +37,16 @@ Setup on a Mac:
 If the panel says Ollama is blocking the extension, run
 `launchctl setenv OLLAMA_ORIGINS "moz-extension://*"` and restart Ollama.
 
+Scoring runs in two phases:
+1. **Instant, for every card on the page:** saved scores, the channel's
+   record, rules for obvious junk (clips under a minute, pranks, "gone
+   wrong"...) and a small word model (`src/quick.js`) that learns from every
+   AI score and every 👍/👎. It only answers when it is confident. Its
+   guesses show as an italic "~7/10 quick" badge.
+2. **Then the AI model** scores what has no final score, on-screen videos
+   first, using title, channel, length, views, age and description, plus
+   your latest 👍/👎 as examples. Its score replaces any quick guess.
+
 Each video gets a score badge with 👍/👎 buttons: a vote overrides the score
 and is kept as labelled data. Channels whose videos score consistently (5+
 scores within 1 point) are scored from their history without the model.

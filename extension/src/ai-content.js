@@ -1,7 +1,11 @@
 /* global BYT, BYT_FILTER, browser */
 // Finds the video cards on the page (home feed, "up next", search, channel
-// pages), asks the background script to score them with the local model,
-// and hides or blurs the ones that fall below the chosen strictness.
+// pages) and scores them in two phases:
+//  1. instantly: saved scores, the channel's record, and the quick pass
+//     (rules and a word model), for every card on the page;
+//  2. then the local AI model, for videos near the screen that have no
+//     final score yet. Its score replaces any quick one.
+// Cards below the chosen strictness are hidden or blurred.
 
 (function () {
   const CARD = [
@@ -13,7 +17,10 @@
   ].join(",");
 
   let settings = BYT.withDefaults({});
-  const verdicts = new Map(); // videoId -> { score }
+  const verdicts = new Map(); // videoId -> { score, quick? }
+  const lookedUp = new Set(); // videos phase 1 has answered for
+  const toLookUp = new Map(); // videoId -> card info, waiting for phase 1
+  let lookupTimer = null;
   let pending = new Map(); // videoId -> { id, title, channel }
   let timer = null;
   let pausedUntil = 0; // after an error, wait before asking the model again
@@ -132,7 +139,12 @@
     }
     badge.firstChild.textContent = v.user
       ? `you: ${v.user === "good" ? "keep" : "junk"}`
+      : v.quick === "rule"
+      ? `${v.score}/10 · ${v.reason}`
+      : v.quick
+      ? `~${v.score}/10 quick`
       : `${v.score}/10${v.fromChannel ? " (channel)" : ""}`;
+    badge.dataset.quick = v.quick ? "1" : "";
     badge.dataset.user = v.user || "";
   }
 
@@ -188,14 +200,45 @@
         if (card.dataset.bytVerdict === "revealed") delete card.dataset.bytVerdict;
       }
       apply(card, info.id);
-      // Only score what is on screen or just below it; the rest waits until
-      // you scroll near it.
-      if (!verdicts.has(info.id) && nearViewport(card)) pending.set(info.id, info);
+      if (!lookedUp.has(info.id)) {
+        toLookUp.set(info.id, info);
+        continue;
+      }
+      // Phase 2: the AI checks what has no final score. Unscored videos go
+      // only when on screen or just below it; quick-pass junk is checked
+      // too even though it's hidden, so a wrong guess gets corrected.
+      const v = verdicts.get(info.id);
+      const final = v && !v.quick;
+      if (!final && (nearViewport(card) || (v && card.dataset.bytVerdict === "junk"))) {
+        pending.set(info.id, info);
+      }
     }
+    if (toLookUp.size && !lookupTimer) lookupTimer = setTimeout(lookup, 30);
     if (pending.size && !timer && !flushing && Date.now() >= pausedUntil) {
       timer = setTimeout(flush, 250);
     }
     renderStatus();
+  }
+
+  async function lookup() {
+    lookupTimer = null;
+    const batch = [...toLookUp.values()].slice(0, 200);
+    for (const v of batch) toLookUp.delete(v.id);
+    let answer = null;
+    try {
+      answer = await browser.runtime.sendMessage({ type: "lookup", videos: batch });
+    } catch (e) {
+      answer = null;
+    }
+    for (const v of batch) lookedUp.add(v.id);
+    if (answer) {
+      for (const [id, q] of Object.entries(answer.quick || {})) {
+        if (!verdicts.has(id)) verdicts.set(id, q);
+      }
+      for (const [id, v] of Object.entries(answer.verdicts || {})) verdicts.set(id, v);
+    }
+    refresh();
+    scan(); // queue phase 2 for what's left
   }
 
   // Send a few videos at a time, top of the page first, so scores start
@@ -206,7 +249,12 @@
   async function flush() {
     timer = null;
     if (flushing || Date.now() < pausedUntil) return;
-    const batch = [...pending.values()].slice(0, CHUNK);
+    // Videos with no score at all first, then quick guesses to confirm.
+    const all = [...pending.values()];
+    const batch = [
+      ...all.filter((v) => !verdicts.has(v.id)),
+      ...all.filter((v) => verdicts.has(v.id)),
+    ].slice(0, CHUNK);
     if (!batch.length) return;
     for (const v of batch) pending.delete(v.id);
     flushing = true;
@@ -236,7 +284,7 @@
 
   // A small chip in the corner that says what the filter is doing, so
   // problems are visible without opening developer tools.
-  let stats = { scored: 0, hidden: 0, error: null };
+  let stats = { scored: 0, quick: 0, hidden: 0, error: null };
   let waitingSince = 0;
   setInterval(() => {
     if (waitingSince) renderStatus();
@@ -257,7 +305,9 @@
       chip.dataset.state = "error";
     } else {
       const wait = waitingSince ? Math.round((Date.now() - waitingSince) / 1000) : 0;
-      chip.textContent = `Better YouTube AI: ${stats.scored} scored, ${stats.hidden} filtered${
+      chip.textContent = `Better YouTube AI: ${stats.scored} scored${
+        stats.quick ? ` (${stats.quick} quick)` : ""
+      }, ${stats.hidden} filtered${
         waitingSince ? ` · waiting for the model ${wait}s` : pending.size || timer ? " · scoring…" : ""
       }`;
       chip.dataset.state = "ok";
@@ -270,6 +320,7 @@
     }
     stats.scored = document.querySelectorAll("[data-byt-score]").length;
     stats.hidden = document.querySelectorAll('[data-byt-verdict="junk"]').length;
+    stats.quick = document.querySelectorAll('.byt-badge[data-quick="1"]').length;
     renderStatus();
   }
 

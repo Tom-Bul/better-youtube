@@ -1,4 +1,4 @@
-/* global BYT_FILTER, browser */
+/* global BYT_FILTER, BYT_QUICK, browser */
 // Talks to Ollama on this computer. Content scripts send batches of videos,
 // we answer with a score for each, and remember scores so a video is only
 // ever rated once.
@@ -131,7 +131,12 @@ async function recordChannelScores(videos, verdicts) {
   await browser.storage.local.set(updated);
 }
 
+let lastTrim = 0;
 async function trimCache() {
+  // Reading every stored key is slow with thousands of scores: do it at
+  // most every 10 minutes, not on every request.
+  if (Date.now() - lastTrim < 10 * 60 * 1000) return;
+  lastTrim = Date.now();
   const all = await browser.storage.local.get(null);
   // Drop scores from older prompt versions, then the oldest beyond the limit.
   const stale = Object.keys(all).filter((k) => isScoreKey(k) && !isCurrentKey(k));
@@ -145,7 +150,12 @@ async function trimCache() {
 // Up to 10 of the viewer's latest corrections, balanced between keep and
 // junk, go into the prompt as examples.
 const MAX_EXAMPLES = 10;
+let correctionsMemo = null;
 async function recentCorrections() {
+  if (!correctionsMemo) correctionsMemo = loadCorrections();
+  return correctionsMemo;
+}
+async function loadCorrections() {
   const all = await browser.storage.local.get(null);
   const items = Object.keys(all)
     .filter((k) => k.startsWith("fb:"))
@@ -249,6 +259,83 @@ async function pump() {
 
 let lastError = null;
 
+// ---------- Quick first pass ----------
+// Rules plus a word model that learns from every AI score and correction.
+// See quick.js. Its answers are shown at once and replaced by the AI later.
+const Q = BYT_QUICK;
+let quickModel = null;
+let quickSaveTimer = null;
+const quickLoaded = browser.storage.local.get({ quick: null }).then(async ({ quick }) => {
+  if (quick && quick.docs) {
+    quickModel = quick;
+    return;
+  }
+  // First run: start from the hand-labelled benchmark videos.
+  quickModel = Q.emptyModel();
+  try {
+    const res = await fetch(browser.runtime.getURL("bench/benchmark.json"));
+    const { videos } = await res.json();
+    for (const v of videos) Q.train(quickModel, v, v.label === "keep" ? "good" : "junk");
+  } catch (e) {
+    console.warn("Better YouTube: no seed data for the quick model", e);
+  }
+  saveQuick();
+});
+
+function saveQuick() {
+  if (quickSaveTimer) return;
+  quickSaveTimer = setTimeout(() => {
+    quickSaveTimer = null;
+    Q.prune(quickModel);
+    browser.storage.local.set({ quick: quickModel });
+  }, 5000);
+}
+
+async function learn(videos, verdicts, weight = 1) {
+  await quickLoaded;
+  for (const v of videos) {
+    const verdict = verdicts[v.id];
+    const label = verdict && (verdict.user || Q.labelForScore(verdict.score));
+    if (label) Q.train(quickModel, v, label, weight);
+  }
+  saveQuick();
+}
+
+// Instant answers for a page's videos: saved scores, the channel shortcut,
+// then the quick pass. Never waits for the AI model.
+async function lookup(videos) {
+  const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
+  const known = await readCache(unique.map((v) => v.id));
+  let rest = unique.filter((v) => !known[v.id]);
+  const guessed = await channelGuesses(rest);
+  if (Object.keys(guessed).length) {
+    Object.assign(known, guessed);
+    await writeCache(guessed);
+    rest = rest.filter((v) => !guessed[v.id]);
+  }
+  await quickLoaded;
+  const quick = {};
+  for (const v of rest) {
+    const q = Q.quickVerdict(quickModel, v);
+    if (q) quick[v.id] = q;
+  }
+  const counts = { rule: 0, words: 0 };
+  for (const q of Object.values(quick)) counts[q.quick]++;
+  if (counts.rule || counts.words) {
+    log({
+      type: "quick",
+      videos: unique.length,
+      saved: unique.length - rest.length,
+      rule: counts.rule,
+      words: counts.words,
+      results: rest
+        .filter((v) => quick[v.id])
+        .map((v) => ({ title: v.title, channel: v.channel, score: quick[v.id].score, why: quick[v.id].reason })),
+    });
+  }
+  return { verdicts: known, quick };
+}
+
 async function classify(videos) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
   const known = await readCache(unique.map((v) => v.id));
@@ -272,6 +359,7 @@ async function classify(videos) {
       Object.assign(known, fresh);
       await writeCache(fresh);
       await recordChannelScores(batch, fresh);
+      learn(batch, fresh);
       lastError = null;
     } catch (e) {
       lastError = String(e.message || e);
@@ -346,6 +434,8 @@ async function feedback(video, vote, aiScore) {
   await browser.storage.local.set({
     [`fb:${video.id}`]: { ...video, vote, aiScore, at: new Date().toISOString() },
   });
+  correctionsMemo = null;
+  learn([video], { [video.id]: verdict }, 5);
   log({ type: "feedback", vote, aiScore, title: video.title, channel: video.channel });
   return { verdict };
 }
@@ -366,6 +456,7 @@ async function status() {
 }
 
 browser.runtime.onMessage.addListener((msg) => {
+  if (msg && msg.type === "lookup") return lookup(msg.videos || []);
   if (msg && msg.type === "classify") return classify(msg.videos || []);
   if (msg && msg.type === "status") return status();
   if (msg && msg.type === "clearCache") {

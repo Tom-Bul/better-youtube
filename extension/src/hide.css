@@ -142,6 +142,11 @@ html.byt-show-scores [data-byt-verdict="junk"] > .byt-badge {
 .byt-badge[data-user="junk"] {
   outline: 2px solid #fff;
 }
+/* Quick-pass guesses, waiting for the AI to confirm them. */
+.byt-badge[data-quick="1"] {
+  font-style: italic;
+  outline: 1px dashed rgba(255, 255, 255, 0.7);
+}
 .byt-badge button {
   border: 0;
   background: transparent;
