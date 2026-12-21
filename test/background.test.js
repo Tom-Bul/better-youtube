@@ -52,7 +52,8 @@ function start({ local = {}, sync = {}, slow, score = 4 } = {}) {
     }
     if (url.includes("timedtext")) {
       await step("transcript");
-      return { ok: true, json: async () => ({ events: [] }) };
+      const body = JSON.stringify({ events: [] });
+      return { ok: true, text: async () => body, json: async () => JSON.parse(body) };
     }
     if (url.includes("/watch?v=")) {
       await step("page");

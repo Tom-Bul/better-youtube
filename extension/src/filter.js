@@ -186,13 +186,7 @@ This is a full check of one video. Besides the card you get what its page says (
   // tags, YouTube's category, and where its captions are (manual captions
   // in English first, then any language, then auto-generated).
   function parseWatchPage(html) {
-    const tracks = jsonAfter(html, "captionTracks");
-    let captionUrl = "";
-    if (Array.isArray(tracks) && tracks.length) {
-      const rank = (t) => (t.kind === "asr" ? 2 : 0) + (/^en/.test(t.languageCode || "") ? 0 : 1);
-      const best = tracks.filter((t) => t && t.baseUrl).sort((a, b) => rank(a) - rank(b))[0];
-      captionUrl = best ? best.baseUrl : "";
-    }
+    const captionUrl = pickCaptionUrl(jsonAfter(html, "captionTracks"));
     const tags = jsonAfter(html, "keywords");
     const description = jsonAfter(html, "shortDescription");
     const category = jsonAfter(html, "category");
@@ -202,6 +196,15 @@ This is a full check of one video. Besides the card you get what its page says (
       tags: Array.isArray(tags) ? tags.filter((t) => typeof t === "string") : [],
       captionUrl,
     };
+  }
+
+  // Best caption track: manual English, then manual any language, then
+  // auto-generated English, then anything.
+  function pickCaptionUrl(tracks) {
+    if (!Array.isArray(tracks) || !tracks.length) return "";
+    const rank = (t) => (t.kind === "asr" ? 2 : 0) + (/^en/.test(t.languageCode || "") ? 0 : 1);
+    const best = tracks.filter((t) => t && t.baseUrl).sort((a, b) => rank(a) - rank(b))[0];
+    return best ? best.baseUrl : "";
   }
 
   // Caption text from YouTube's json3 caption format.
@@ -281,6 +284,7 @@ This is a full check of one video. Besides the card you get what its page says (
     scoreKey,
     parseWatchPage,
     parseTranscript,
+    pickCaptionUrl,
     jsonAfter,
     SYSTEM_PROMPT,
     buildRequest,

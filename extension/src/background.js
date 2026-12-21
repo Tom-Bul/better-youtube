@@ -39,11 +39,13 @@ const ms = (ns) => (typeof ns === "number" ? Math.round(ns / 1e6) : null);
 // Ollama refuses requests whose Origin it does not know, and a Firefox
 // extension's origin is a random moz-extension:// address. Dropping the
 // header for requests to Ollama avoids having to configure Ollama.
+// YouTube's Android app identity, used only for the transcript fallback.
+const ANDROID_CLIENT = { clientName: "ANDROID", clientVersion: "20.10.38", androidSdkVersion: 30, hl: "en", gl: "US" };
 async function installOriginRule() {
   if (!browser.declarativeNetRequest) return;
   try {
     await browser.declarativeNetRequest.updateSessionRules({
-      removeRuleIds: [1],
+      removeRuleIds: [1, 2],
       addRules: [
         {
           id: 1,
@@ -54,6 +56,28 @@ async function installOriginRule() {
           },
           condition: {
             requestDomains: ["localhost", "127.0.0.1"],
+            resourceTypes: ["xmlhttprequest"],
+          },
+        },
+        // Transcript fallback (see fetchTranscript): only the extension's
+        // own requests (tabIds -1), never YouTube's.
+        {
+          id: 2,
+          priority: 1,
+          action: {
+            type: "modifyHeaders",
+            requestHeaders: [
+              { header: "origin", operation: "set", value: "https://www.youtube.com" },
+              {
+                header: "user-agent",
+                operation: "set",
+                value: `com.google.android.youtube/${ANDROID_CLIENT.clientVersion} (Linux; U; Android 14) gzip`,
+              },
+            ],
+          },
+          condition: {
+            urlFilter: "||www.youtube.com/youtubei/v1/player",
+            tabIds: [-1],
             resourceTypes: ["xmlhttprequest"],
           },
         },
@@ -250,9 +274,13 @@ async function askOllama(videos, model, opts = {}) {
         meta: v.meta,
         category: v.category,
         why: opts.deep
-          ? `full check: ${[v.category, v.transcript && "transcript", opts.images && opts.images.length && "thumbnail"]
+          ? `full check: ${[
+              v.category,
+              v.transcript ? `transcript (${v.transcriptStatus})` : `no transcript: ${v.transcriptStatus || "?"}`,
+              opts.images && opts.images.length && "thumbnail",
+            ]
               .filter(Boolean)
-              .join(", ") || "no page data"}`
+              .join(", ")}`
           : undefined,
         score: verdicts[v.id] ? (verdicts[v.id].music ? "🎵" : verdicts[v.id].score) : null,
       })),
@@ -344,15 +372,69 @@ async function fetchVideoPage(id, signal) {
   return details.description || details.category || details.tags.length ? details : null;
 }
 
-async function fetchTranscript(captionUrl, signal) {
-  if (!captionUrl || !/^https:\/\/www\.youtube\.com\/api\/timedtext/.test(captionUrl)) return "";
-  const res = await fetchWithTimeout(`${captionUrl}&fmt=json3`, { credentials: "include", signal });
-  if (!res) return "";
+// Transcripts. The caption link on the web page now usually needs a
+// "proof of origin" token that only YouTube's own player can make, and
+// without it YouTube answers with an empty body. So when that happens we
+// ask YouTube's API the way the Android app does, whose caption links
+// don't need the token. Returns { text, status } so the log can say which
+// way worked and why a transcript is missing.
+let webCaptionsEmpty = 0; // after a few empty answers, go straight to the Android way
+
+async function readCaptions(url, signal, init = {}) {
+  if (!url || !/^https:\/\/www\.youtube\.com\/api\/timedtext/.test(url)) return null;
+  const res = await fetchWithTimeout(`${url}&fmt=json3`, { ...init, signal });
+  if (!res) return null;
+  let body = "";
   try {
-    return F.parseTranscript(await res.json()).slice(0, 1500);
+    body = await res.text();
   } catch (e) {
-    return ""; // YouTube sometimes answers with an empty body
+    body = "";
   }
+  if (!body.trim()) return "";
+  try {
+    return F.parseTranscript(JSON.parse(body)).slice(0, 1500);
+  } catch (e) {
+    return "";
+  }
+}
+
+async function androidCaptionUrl(id, signal) {
+  const res = await fetchWithTimeout("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
+    method: "POST",
+    credentials: "omit",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ context: { client: ANDROID_CLIENT }, videoId: id }),
+    signal,
+  });
+  if (!res) return null;
+  try {
+    const data = await res.json();
+    const tracks = data && data.captions && data.captions.playerCaptionsTracklistRenderer
+      ? data.captions.playerCaptionsTracklistRenderer.captionTracks
+      : null;
+    return F.pickCaptionUrl(tracks);
+  } catch (e) {
+    return null;
+  }
+}
+
+async function fetchTranscript(id, webUrl, signal) {
+  if (!webUrl) return { text: "", status: "no captions" };
+  if (webCaptionsEmpty < 3) {
+    const web = await readCaptions(webUrl, signal, { credentials: "include" });
+    if (web) {
+      webCaptionsEmpty = 0;
+      return { text: web, status: "web" };
+    }
+    if (web === "") webCaptionsEmpty++;
+  }
+  if (signal && signal.aborted) return { text: "", status: "cancelled" };
+  const url = await androidCaptionUrl(id, signal);
+  if (url === null) return { text: "", status: "web empty, android request failed" };
+  if (!url) return { text: "", status: "web empty, android has no captions" };
+  const text = await readCaptions(url, signal, { credentials: "omit" });
+  if (text) return { text, status: "android" };
+  return { text: "", status: text === "" ? "web and android empty (token needed?)" : "android caption request failed" };
 }
 
 let visionWorks = true; // set false if the model refuses images
@@ -437,7 +519,9 @@ async function deepCheck({ video, tabId, verdict }, signal) {
   if (page && page.category === "Music") {
     result = { ...F.MUSIC, deep: true, category: "Music" };
   } else {
-    const transcript = page ? await fetchTranscript(page.captionUrl, signal) : "";
+    const { text: transcript, status: transcriptStatus } = page
+      ? await fetchTranscript(video.id, page.captionUrl, signal)
+      : { text: "", status: "no page" };
     if (signal.aborted) throw new Error("cancelled");
     const full = {
       ...video,
@@ -445,6 +529,7 @@ async function deepCheck({ video, tabId, verdict }, signal) {
       category: page && page.category,
       tags: page && page.tags,
       transcript,
+      transcriptStatus,
     };
     let answer;
     try {
