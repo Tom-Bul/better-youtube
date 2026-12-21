@@ -7,6 +7,10 @@ const F = BYT_FILTER;
 const BATCH = 12;
 const TIMEOUT_MS = 90000;
 const CACHE_LIMIT = 5000;
+// Bump when the prompt or answer format changes, so old scores are redone.
+const SCORE_VERSION = 2;
+const cacheKey = (id) => `s${SCORE_VERSION}:${id}`;
+const isScoreKey = (k) => /^(v|s\d+):/.test(k);
 const LOG_LIMIT = 300;
 
 // ---------- Log ----------
@@ -67,23 +71,26 @@ async function getModel() {
 }
 
 async function readCache(ids) {
-  const keys = ids.map((id) => `v:${id}`);
+  const keys = ids.map(cacheKey);
   const found = await browser.storage.local.get(keys);
   const out = {};
-  for (const id of ids) if (found[`v:${id}`]) out[id] = found[`v:${id}`];
+  for (const id of ids) if (found[cacheKey(id)]) out[id] = found[cacheKey(id)];
   return out;
 }
 
 async function writeCache(verdicts) {
   const entries = {};
   const now = Date.now();
-  for (const [id, v] of Object.entries(verdicts)) entries[`v:${id}`] = { ...v, t: now };
+  for (const [id, v] of Object.entries(verdicts)) entries[cacheKey(id)] = { ...v, t: now };
   await browser.storage.local.set(entries);
 }
 
 async function trimCache() {
   const all = await browser.storage.local.get(null);
-  const keys = Object.keys(all).filter((k) => k.startsWith("v:"));
+  // Drop scores from older prompt versions, then the oldest beyond the limit.
+  const stale = Object.keys(all).filter((k) => isScoreKey(k) && !k.startsWith(`s${SCORE_VERSION}:`));
+  if (stale.length) await browser.storage.local.remove(stale);
+  const keys = Object.keys(all).filter((k) => k.startsWith(`s${SCORE_VERSION}:`));
   if (keys.length <= CACHE_LIMIT) return;
   keys.sort((a, b) => (all[a].t || 0) - (all[b].t || 0));
   await browser.storage.local.remove(keys.slice(0, keys.length - CACHE_LIMIT));
@@ -152,11 +159,30 @@ async function askOllama(videos, model, queuedAt = Date.now()) {
 
 // One request to Ollama at a time: a laptop runs one model call fastest
 // when it isn't competing with others.
-let queue = Promise.resolve();
+// One request to Ollama at a time (a laptop runs one model call fastest
+// when it isn't competing), newest first: the videos you are looking at
+// now matter more than the ones you scrolled past.
+const waiting = [];
+let running = false;
 function enqueue(task) {
-  const run = queue.then(task, task);
-  queue = run.catch(() => {});
-  return run;
+  return new Promise((resolve, reject) => {
+    waiting.push({ task, resolve, reject });
+    pump();
+  });
+}
+async function pump() {
+  if (running) return;
+  const next = waiting.pop();
+  if (!next) return;
+  running = true;
+  try {
+    next.resolve(await next.task());
+  } catch (e) {
+    next.reject(e);
+  } finally {
+    running = false;
+    pump();
+  }
 }
 
 let lastError = null;
@@ -206,7 +232,7 @@ browser.runtime.onMessage.addListener((msg) => {
   if (msg && msg.type === "status") return status();
   if (msg && msg.type === "clearCache") {
     return browser.storage.local.get(null).then(async (all) => {
-      await browser.storage.local.remove(Object.keys(all).filter((k) => k.startsWith("v:")));
+      await browser.storage.local.remove(Object.keys(all).filter(isScoreKey));
       log({ type: "cache-cleared" });
       return { ok: true };
     });

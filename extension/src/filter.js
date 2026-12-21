@@ -13,35 +13,22 @@
     strict: { label: "Strict: only clearly worthwhile videos", threshold: 6 },
   };
 
-  const SYSTEM_PROMPT = `You review YouTube videos for one person who wants YouTube to help them grow, not to keep them hooked.
-Think of a wise mentor who wants the best for them: not only what is comfortable, but what makes their life better.
+  // Kept short: on a laptop every prompt token costs time on each request.
+  const SYSTEM_PROMPT = `You rate YouTube videos for someone who wants to grow, not to be hooked. Judge what the title promises.
+0-2 junk: rage-bait, outrage/"DESTROYED"/"DISMANTLES" debates, drama, gossip, clickbait, pranks, memes, compilations, reaction videos, shouting titles.
+3-5 neutral: entertainment, gaming, music, trailers, light hobbies.
+6-10 growth: teaches a skill, explains science/history/ideas, serious craft or art, thoughtful long conversations, health done properly.
+Examples: "Pro-Choice Student DESTROYED by Logic!" 1. "I Played 100% of Some Game" 3. "Movie Reaction! First Time Watching" 2. "How Index Funds Work" 8. "The Making of Outer Wilds - Documentary" 7.
+Reply with JSON only: a score for each video id.`;
 
-For each video you get its title and channel. Give it a score from 0 to 10:
-- 0-2 junk: brainrot, rage-bait, outrage politics, drama and gossip, clickbait, pranks, mindless compilations, "reacts", gambling, sensationalism, content built only to be addictive.
-- 3-5 neutral: harmless entertainment, music, news without outrage, light hobby content.
-- 6-10 growth: teaches a skill, deepens understanding, serious craft, health and fitness done properly, thoughtful long-form conversation, philosophy, science, history, meaningful art.
+  // The answer is keyed by video id ("v0", "v1", ...) so a skipped or extra
+  // item can't shift every score onto the wrong video.
+  const key = (i) => `v${i}`;
 
-Judge the substance the title promises, not the topic alone. A video about money can be junk ("I made $10k in 1 day!!") or growth ("How index funds work").
-Shouting capitals, emoji storms, "you won't believe", "destroyed", "exposed" usually signal junk.
-If you cannot tell, score 4.
-
-Reply with JSON only: {"scores": [...]}, one integer per video, in the same order as the list.`;
-
-  // Only numbers come back: every token the model writes costs time on a
-  // laptop, so no explanations.
   function responseSchema(n) {
-    return {
-      type: "object",
-      properties: {
-        scores: {
-          type: "array",
-          items: { type: "integer", minimum: 0, maximum: 10 },
-          minItems: n,
-          maxItems: n,
-        },
-      },
-      required: ["scores"],
-    };
+    const properties = {};
+    for (let i = 0; i < n; i++) properties[key(i)] = { type: "integer", minimum: 0, maximum: 10 };
+    return { type: "object", properties, required: Object.keys(properties) };
   }
 
   function clean(text, max) {
@@ -54,7 +41,7 @@ Reply with JSON only: {"scores": [...]}, one integer per video, in the same orde
   // videos: [{ id, title, channel }]
   function buildRequest(videos, model) {
     const lines = videos.map(
-      (v, i) => `${i}. "${clean(v.title, 200)}" by ${clean(v.channel, 60) || "unknown channel"}`
+      (v, i) => `${key(i)}: "${clean(v.title, 150)}" (${clean(v.channel, 40) || "unknown channel"})`
     );
     return {
       model: model || DEFAULT_MODEL,
@@ -63,10 +50,10 @@ Reply with JSON only: {"scores": [...]}, one integer per video, in the same orde
       format: responseSchema(videos.length),
       keep_alive: "30m",
       // Cap the answer length: some models never stop when forced into JSON.
-      options: { temperature: 0, num_predict: 6 * videos.length + 40 },
+      options: { temperature: 0, num_predict: 8 * videos.length + 20 },
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: `Score these ${videos.length} videos:\n${lines.join("\n")}` },
+        { role: "user", content: lines.join("\n") },
       ],
     };
   }
@@ -87,13 +74,15 @@ Reply with JSON only: {"scores": [...]}, one integer per video, in the same orde
         return {};
       }
     }
-    const scores = Array.isArray(data) ? data : data && data.scores;
     const out = {};
-    if (!Array.isArray(scores)) return out;
-    scores.forEach((raw, i) => {
-      const score = Number(raw);
-      if (!videos[i] || !Number.isFinite(score)) return;
-      out[videos[i].id] = { score: Math.max(0, Math.min(10, Math.round(score))) };
+    if (!data || typeof data !== "object") return out;
+    // Older answer shape, kept for safety: {"scores": [...]}.
+    const list = Array.isArray(data.scores) ? data.scores : null;
+    videos.forEach((video, i) => {
+      const score = Number(list ? list[i] : data[key(i)]);
+      if (data[key(i)] == null && !list) return;
+      if (!Number.isFinite(score)) return;
+      out[video.id] = { score: Math.max(0, Math.min(10, Math.round(score))) };
     });
     return out;
   }

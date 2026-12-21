@@ -39,7 +39,8 @@
     const channel =
       text(card.querySelector("ytd-channel-name #text, ytd-channel-name a")) ||
       text(card.querySelector('a[href^="/@"]')) ||
-      text(card.querySelector(".yt-content-metadata-view-model__metadata-text"));
+      text(card.querySelector(".yt-content-metadata-view-model__metadata-text")) ||
+      text(card.querySelector('[class*="MetadataText"], [class*="metadata-text"]'));
     if (!title) return null;
     return { id, title, channel };
   }
@@ -63,6 +64,12 @@
     card.dataset.bytReason = junk ? `Filtered (${v.score}/10), click to show` : "";
   }
 
+  function nearViewport(el) {
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) return false; // hidden, e.g. inactive tab panels
+    return r.bottom > -200 && r.top < window.innerHeight * 2;
+  }
+
   function scan() {
     if (!settings.aiFilter) return;
     for (const card of document.querySelectorAll(CARD)) {
@@ -76,7 +83,9 @@
         if (card.dataset.bytVerdict === "revealed") delete card.dataset.bytVerdict;
       }
       apply(card, info.id);
-      if (!verdicts.has(info.id)) pending.set(info.id, info);
+      // Only score what is on screen or just below it; the rest waits until
+      // you scroll near it.
+      if (!verdicts.has(info.id) && nearViewport(card)) pending.set(info.id, info);
     }
     if (pending.size && !timer && !flushing && Date.now() >= pausedUntil) {
       timer = setTimeout(flush, 250);
@@ -207,6 +216,7 @@
       subtree: true,
     });
     document.addEventListener("yt-navigate-finish", schedule);
+    window.addEventListener("scroll", schedule, { passive: true });
     scan();
   });
 })();

@@ -12,29 +12,30 @@ test("buildRequest lists every video and turns thinking off", () => {
   assert.strictEqual(req.model, "gemma3:4b");
   assert.strictEqual(req.think, false);
   assert.strictEqual(req.stream, false);
-  assert.match(req.messages[1].content, /0\. "How index funds work" by Ben Felix/);
-  assert.match(req.messages[1].content, /1\. "I TROLLED/);
+  assert.match(req.messages[1].content, /v0: "How index funds work" \(Ben Felix\)/);
+  assert.match(req.messages[1].content, /v1: "I TROLLED/);
 });
 
-test("parseResponse maps scores back to video ids in order", () => {
-  const body = { message: { content: JSON.stringify({ scores: [8, 1, 3] }) } };
+test("parseResponse maps scores back to video ids by key", () => {
+  const body = { message: { content: JSON.stringify({ v1: 1, v0: 8, v7: 3 }) } };
   assert.deepStrictEqual(F.parseResponse(videos, body), {
     aaa111: { score: 8 },
     bbb222: { score: 1 },
   });
 });
 
-test("parseResponse survives junk", () => {
+test("parseResponse survives junk and missing keys", () => {
   assert.deepStrictEqual(F.parseResponse(videos, {}), {});
   assert.deepStrictEqual(F.parseResponse(videos, { message: { content: "nope" } }), {});
-  const wrapped = { message: { content: 'Sure! {"scores":[15,"x"]}' } };
+  const wrapped = { message: { content: 'Sure! {"v0": 15, "v1": "x"}' } };
   assert.deepStrictEqual(F.parseResponse(videos, wrapped), { aaa111: { score: 10 } });
+  const list = { message: { content: '{"scores": [2, 9]}' } };
+  assert.deepStrictEqual(F.parseResponse(videos, list), { aaa111: { score: 2 }, bbb222: { score: 9 } });
 });
 
-test("the answer schema asks for exactly one score per video", () => {
+test("the answer schema asks for one score per video id", () => {
   const req = F.buildRequest(videos);
-  assert.strictEqual(req.format.properties.scores.minItems, 2);
-  assert.strictEqual(req.format.properties.scores.maxItems, 2);
+  assert.deepStrictEqual(req.format.required, ["v0", "v1"]);
 });
 
 test("shouldHide follows the strictness threshold", () => {
