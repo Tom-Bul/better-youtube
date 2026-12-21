@@ -357,6 +357,18 @@
     );
   }
 
+  // YouTube's fixed top bar (and the frosted strip under it, where the
+  // feed's chips sit) would cover our title and tabs: start below them.
+  function clearTopBar(el) {
+    const bars = [...document.querySelectorAll("ytd-masthead, #masthead-container, #frosted-glass")]
+      .map((b) => b.getBoundingClientRect())
+      .filter((r) => r.height > 0 && r.top <= 1);
+    if (!bars.length) return;
+    const coverBottom = Math.max(...bars.map((r) => r.bottom));
+    const top = el.getBoundingClientRect().top + window.scrollY; // where we start on the page
+    el.style.paddingTop = `${Math.max(24, Math.round(coverBottom - top + 20))}px`;
+  }
+
   function onHome() {
     return location.pathname === "/" && settings.myHome;
   }
@@ -390,6 +402,7 @@
     );
     if (root) root.replaceWith(fresh);
     else browse.prepend(fresh);
+    clearTopBar(fresh);
     window.scrollTo(0, scrollY);
     ensureButton();
   }
