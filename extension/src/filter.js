@@ -20,35 +20,52 @@
     strict: { label: "Strict: only clearly worthwhile videos", threshold: 6 },
   };
 
+  // The model sorts each video into a kind instead of picking a number:
+  // small models asked for 0-10 hedged at 6 for almost everything, while a
+  // kind is a clearer question. Each kind has a fixed score, so the
+  // strictness levels mean something: Lenient hides junk, Balanced also
+  // hides nothing else, Growth only keeps just "learn" and "deep".
+  const KINDS = {
+    junk: { score: 1, label: "junk" },
+    light: { score: 4, label: "entertainment" },
+    gaming: { score: 4, label: "gaming" },
+    news: { score: 5, label: "news & commentary" },
+    learn: { score: 7, label: "learning" },
+    deep: { score: 9, label: "deep dive" },
+    music: { score: 5, label: "music" },
+  };
+  const KIND_NAMES = Object.keys(KINDS);
+
   // Kept short: on a laptop every prompt token costs time on each request.
-  const SYSTEM_PROMPT = `You rate YouTube videos for someone who wants to grow, not to be hooked. Judge what the title promises.
-0-2 junk: rage-bait, outrage/"DESTROYED"/"DISMANTLES" debates, drama, gossip, clickbait, pranks, memes, compilations, reaction videos, shouting titles.
-3-5 neutral: entertainment, gaming, trailers, light hobbies.
--1 music: songs, albums, DJ mixes, jazz/lo-fi/ambient/study playlists, concerts. Music is not scored, answer -1. (A documentary or lesson ABOUT music is scored normally.)
-6-10 growth: teaches a skill, explains science/history/ideas, serious craft or art, thoughtful long conversations, health done properly.
-Use the length too: a clip under 2 minutes is rarely growth; a long lecture, interview or documentary often is. A description, when given, says more than the title.
-Also junk (0-2): conspiracy and fear hooks ("They hid...", "turned down $X to warn you", "nobody is telling you"); streamer and YouTuber drama (rage quits, feuds, "X fails to understand Y"); arrests and outrage stories; manifestation, "frequency healing", astrology and other pseudo-science; meme and slang origins, sound effects; AI hype titles ("EVERYTHING changes now", "X just made Y look ridiculous") with no specific subject.
-Judge the substance, not the volume: a loud word ("INSANE", "MASSIVE", "Must Die") on a useful topic (tools, science, craft, a long video essay) is still 5-7; junk is when the hook IS the content.
-Examples: "Pro-Choice Student DESTROYED by Logic!" 1. "I Played 100% of Some Game" 3. "Movie Reaction! First Time Watching" 2. "How Index Funds Work" 8. "The Making of Outer Wilds - Documentary" 7.
-Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7, "v2": -1}.`;
+  const SYSTEM_PROMPT = `You sort YouTube videos for someone who wants to grow, not to be hooked. For each video pick ONE kind:
+junk: rage-bait, outrage/"DESTROYED"/"DISMANTLES" debates, drama, gossip, clickbait, pranks, memes, compilations, reaction videos, shouting titles; conspiracy and fear hooks ("They hid...", "nobody is telling you"); streamer and YouTuber drama; pseudo-science (manifestation, frequency healing, astrology); meme and slang origins; vague AI hype ("EVERYTHING changes now").
+light: entertainment, comedy, vlogs, film/TV/product reviews and recaps, trailers, challenges, sports highlights.
+gaming: let's plays, game reviews, speedruns, "I played 100% of...", game lore.
+news: news, tech/AI news, opinion and commentary, interviews about current events.
+learn: teaches a skill or explains science, history, maths, engineering, ideas; serious how-to; making-of and craft.
+deep: lectures, documentaries, long thoughtful conversations, in-depth video essays.
+music: songs, albums, DJ mixes, jazz/lo-fi/ambient/study playlists, concerts. (A documentary or lesson ABOUT music is learn or deep.)
+Judge the substance, not the volume: a loud word ("INSANE", "MASSIVE") on a real topic is still learn or news; junk is when the hook IS the content. Use the length: a clip under 2 minutes is rarely learn or deep. A description, when given, says more than the title.
+Examples: "Pro-Choice Student DESTROYED by Logic!" junk. "I Played 100% of Some Game" gaming. "Movie Reaction! First Time Watching" junk. "Dune Part Three review" light. "How Index Funds Work" learn. "The Making of Outer Wilds - Documentary" deep.
+Reply with JSON only, one kind per video id, like {"v0": "gaming", "v1": "learn"}.`;
 
   // Scores are keyed by video id ("v0", "v1", ...) so a skipped or extra
   // item can't shift every score onto the wrong video.
   const key = (i) => `v${i}`;
 
-  // A schema keeps the answer compact ({"v0":1,"v1":7,...}, ~5 tokens per
-  // video). Without it the model wrapped its answer in markdown and
-  // newlines, writing three times as many tokens at the same speed.
+  // A schema keeps the answer compact ({"v0":"learn",...}, a few tokens per
+  // video) and limits it to the known kinds. Without it the model wrapped
+  // its answer in markdown, writing three times as many tokens.
   function responseSchema(n) {
     const properties = {};
-    for (let i = 0; i < n; i++) properties[key(i)] = { type: "integer", minimum: -1, maximum: 10 };
+    for (let i = 0; i < n; i++) properties[key(i)] = { type: "string", enum: KIND_NAMES };
     return { type: "object", properties, required: Object.keys(properties) };
   }
 
   function correctionsText(corrections) {
     if (!corrections || !corrections.length) return "";
     const lines = corrections.map(
-      (c) => `"${clean(c.title, 100)}" (${clean(c.channel, 40) || "?"}): ${c.vote === "good" ? "keep, score 7+" : "junk, score 0-2"}`
+      (c) => `"${clean(c.title, 100)}" (${clean(c.channel, 40) || "?"}): ${c.vote === "good" ? "worth keeping" : "junk"}`
     );
     return `\nThis viewer's own verdicts on similar videos (follow their taste):\n${lines.join("\n")}`;
   }
@@ -92,7 +109,7 @@ This is a full check of one video. Besides the card you get what its page says (
       format: responseSchema(videos.length),
       keep_alive: "30m",
       // Cap the answer length: some models never stop when forced into JSON.
-      options: { temperature: 0, num_predict: 160 },
+      options: { temperature: 0, num_predict: 200 },
       messages: [
         { role: "system", content: SYSTEM_PROMPT + (opts.deep ? DEEP_NOTE : "") + correctionsText(corrections) },
         {
@@ -111,33 +128,26 @@ This is a full check of one video. Besides the card you get what its page says (
     const content = body && body.message && body.message.content;
     if (typeof content !== "string") return {};
     const out = {};
-    const pairs = content.matchAll(/"?v(\d+)"?\s*[:=]\s*"?(-?\d+(?:\.\d+)?)/g);
+    const pairs = content.matchAll(/"?v(\d+)"?\s*[:=]\s*"?([a-z]+|-?\d+(?:\.\d+)?)/g);
     for (const [, index, value] of pairs) {
       const video = videos[Number(index)];
-      const score = Number(value);
-      if (!video || !Number.isFinite(score) || out[video.id]) continue;
-      out[video.id] = verdictFor(score);
-    }
-    if (Object.keys(out).length) return out;
-    // Fallback: a bare list of scores, in order.
-    const list = content.match(/\[([\d\s,.]+)\]/);
-    if (list) {
-      list[1].split(",").forEach((raw, i) => {
-        const score = Number(raw.trim());
-        if (videos[i] && raw.trim() !== "" && Number.isFinite(score)) {
-          out[videos[i].id] = verdictFor(score);
-        }
-      });
+      if (!video || out[video.id]) continue;
+      const verdict = verdictFor(value);
+      if (verdict) out[video.id] = verdict;
     }
     return out;
   }
 
   // Music isn't rated (it's fine as background, never "growth"): it gets a
   // 🎵 badge and is never filtered.
-  const MUSIC = { score: 5, music: true };
-  function verdictFor(score) {
-    if (score < 0) return { ...MUSIC };
-    return { score: Math.min(10, Math.round(score)) };
+  const MUSIC = { score: 5, music: true, kind: "music" };
+  // A kind ("learn") or, from older answers, a number.
+  function verdictFor(value) {
+    if (value in KINDS) return value === "music" ? { ...MUSIC } : { score: KINDS[value].score, kind: value };
+    const n = Number(value);
+    if (!Number.isFinite(n)) return null;
+    if (n < 0) return { ...MUSIC };
+    return { score: Math.max(0, Math.min(10, Math.round(n))) };
   }
 
   // Reads one JSON value that follows "key": in a page, by matching
@@ -220,15 +230,22 @@ This is a full check of one video. Besides the card you get what its page says (
   // A saved score as it counts for the model in use now: one that another
   // model gave becomes provisional ("quick"), so it still shows at once but
   // gets scored again. Your votes and rule answers don't depend on a model.
+  // Scores from before kinds (0.9.0) count the same way: shown at once,
+  // then sorted again.
   function forModel(verdict, model) {
     if (!verdict || verdict.user || verdict.rule) return verdict;
     if (verdict.quick && verdict.quick !== OLD_MODEL) return verdict;
     const { quick, ...rest } = verdict;
-    return (rest.model || LEGACY_MODEL) === (model || DEFAULT_MODEL) ? rest : { ...rest, quick: OLD_MODEL };
+    const sameModel = (rest.model || LEGACY_MODEL) === (model || DEFAULT_MODEL);
+    const current = rest.kind || rest.music || rest.fromChannel;
+    return sameModel && current ? rest : { ...rest, quick: OLD_MODEL };
   }
 
+  // Music is never filtered, except in "Growth only", which keeps only
+  // learning and deep dives.
   function shouldHide(verdict, strictness) {
-    if (!verdict || verdict.music) return false;
+    if (!verdict) return false;
+    if (verdict.music) return strictness === "strict" && !verdict.user;
     const level = STRICTNESS[strictness] || STRICTNESS.balanced;
     return verdict.score < level.threshold;
   }
@@ -281,6 +298,7 @@ This is a full check of one video. Besides the card you get what its page says (
     STRICTNESS,
     MUSIC,
     SCORE_VERSION,
+    KINDS,
     scoreKey,
     parseWatchPage,
     parseTranscript,

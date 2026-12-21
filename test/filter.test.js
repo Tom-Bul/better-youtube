@@ -27,10 +27,10 @@ test("parseResponse maps scores back to video ids by key", () => {
 test("parseResponse survives junk and missing keys", () => {
   assert.deepStrictEqual(F.parseResponse(videos, {}), {});
   assert.deepStrictEqual(F.parseResponse(videos, { message: { content: "nope" } }), {});
-  const wrapped = { message: { content: 'Sure! {"v0": 15, "v1": "x"}' } };
-  assert.deepStrictEqual(F.parseResponse(videos, wrapped), { aaa111: { score: 10 } });
-  const list = { message: { content: '{"scores": [2, 9]}' } };
-  assert.deepStrictEqual(F.parseResponse(videos, list), { aaa111: { score: 2 }, bbb222: { score: 9 } });
+  const wrapped = { message: { content: 'Sure! {"v0": "learn", "v1": "nonsense"}' } };
+  assert.deepStrictEqual(F.parseResponse(videos, wrapped), { aaa111: { score: 7, kind: "learn" } });
+  const numbers = { message: { content: '{"v0": 15, "v1": 2}' } };
+  assert.deepStrictEqual(F.parseResponse(videos, numbers), { aaa111: { score: 10 }, bbb222: { score: 2 } });
 });
 
 test("the answer schema asks for one score per video id", () => {
@@ -38,8 +38,11 @@ test("the answer schema asks for one score per video id", () => {
 });
 
 test("parseResponse reads pairs out of messy answers", () => {
-  const fenced = { message: { content: '```json\n{"v0": 7,\n "v1": 2\n```' } };
-  assert.deepStrictEqual(F.parseResponse(videos, fenced), { aaa111: { score: 7 }, bbb222: { score: 2 } });
+  const fenced = { message: { content: '```json\n{"v0": "deep",\n "v1": "junk"\n```' } };
+  assert.deepStrictEqual(F.parseResponse(videos, fenced), {
+    aaa111: { score: 9, kind: "deep" },
+    bbb222: { score: 1, kind: "junk" },
+  });
 });
 
 test("shouldHide follows the strictness threshold", () => {
@@ -91,18 +94,21 @@ test("buildRequest adds the viewer's corrections to the prompt", () => {
     { title: "Chess endgames explained", channel: "X", vote: "good" },
     { title: "Funny fails", channel: "Y", vote: "junk" },
   ]);
-  assert.match(req.messages[0].content, /"Chess endgames explained" \(X\): keep/);
+  assert.match(req.messages[0].content, /"Chess endgames explained" \(X\): worth keeping/);
   assert.match(req.messages[0].content, /"Funny fails" \(Y\): junk/);
   assert.doesNotMatch(F.buildRequest(videos).messages[0].content, /viewer's own verdicts/);
 });
 
-test("-1 means music: never hidden, even when strict", () => {
+test("kinds and strictness: Growth only keeps just learning and deep dives", () => {
   const F = require("../extension/src/filter.js");
-  const videos = [{ id: "a" }, { id: "b" }];
-  const out = F.parseResponse(videos, { message: { content: '{"v0": -1, "v1": 2}' } });
-  assert.strictEqual(out.a.music, true);
-  assert.strictEqual(F.shouldHide(out.a, "strict"), false);
-  assert.strictEqual(F.shouldHide(out.b, "balanced"), true);
+  const ids = ["junk", "light", "gaming", "news", "learn", "deep", "music"];
+  const videos = ids.map((id) => ({ id }));
+  const out = F.parseResponse(videos, { message: { content: JSON.stringify(Object.fromEntries(ids.map((k, i) => [`v${i}`, k]))) } });
+  const hidden = (level) => ids.filter((id) => F.shouldHide(out[id], level));
+  assert.deepStrictEqual(hidden("lenient"), ["junk"]);
+  assert.deepStrictEqual(hidden("balanced"), ["junk"]);
+  assert.deepStrictEqual(hidden("strict"), ["junk", "light", "gaming", "news", "music"]);
+  assert.strictEqual(F.shouldHide({ ...out.music, user: "good" }, "strict"), false);
 });
 
 test("parseWatchPage reads description, category and tags", () => {
@@ -146,7 +152,7 @@ test("deep requests carry the thumbnail and transcript", () => {
 });
 
 test("switching models back makes old scores final again", () => {
-  const saved = { score: 7, model: "a" };
+  const saved = { score: 7, kind: "learn", model: "a" };
   const switched = F.forModel(saved, "b");
   assert.strictEqual(switched.quick, F.OLD_MODEL);
   assert.deepStrictEqual(F.forModel(switched, "a"), saved);

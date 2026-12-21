@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Better YouTube",
-  "version": "0.8.3",
+  "version": "0.9.0",
   "description": "Makes YouTube serve your growth: a local AI hides junk recommendations, and Shorts, autoplay and other attention traps go away.",
   "icons": {
     "48": "icons/icon.svg",

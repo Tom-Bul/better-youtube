@@ -33,7 +33,7 @@ function area(store) {
 }
 
 // slow: which step of the full check takes long ("page", "transcript", "model").
-function start({ local = {}, sync = {}, slow, score = 4 } = {}) {
+function start({ local = {}, sync = {}, slow, kind = "light" } = {}) {
   const calls = [];
   let listener;
   const fetch = async (url, init = {}) => {
@@ -47,7 +47,7 @@ function start({ local = {}, sync = {}, slow, score = 4 } = {}) {
       const deep = /full check of one video/.test(body.messages[0].content);
       await step(deep ? "model" : `card:${body.model}`);
       const keys = Object.keys(body.format.properties);
-      const content = JSON.stringify(Object.fromEntries(keys.map((k) => [k, score])));
+      const content = JSON.stringify(Object.fromEntries(keys.map((k) => [k, kind])));
       return { ok: true, json: async () => ({ message: { content } }) };
     }
     if (url.includes("timedtext")) {
@@ -106,9 +106,9 @@ test("scores from another model show at once but are scored again", async () => 
   const local = {
     "s6:old": { score: 8, t: 1 }, // saved before scores named their model
     "s6:voted": { score: 1, user: "junk", t: 1 },
-    "s6:new": { score: 9, model: "gemma4:x", t: 1 },
+    "s6:new": { score: 9, kind: "deep", model: "gemma4:x", t: 1 },
   };
-  const app = start({ local, sync: { model: "gemma4:x" }, score: 0 });
+  const app = start({ local, sync: { model: "gemma4:x" }, kind: "junk" });
   const answer = await app.send("lookup", video("old"), video("voted"), video("new"));
   assert.strictEqual(answer.quick.old.score, 8);
   assert.strictEqual(answer.verdicts.old, undefined);
@@ -117,22 +117,32 @@ test("scores from another model show at once but are scored again", async () => 
 
   const again = await app.send("classify", video("old"), video("voted"), video("new"));
   assert.deepStrictEqual(app.calls, ["card:gemma4:x"]);
-  assert.strictEqual(again.verdicts.old.score, 0);
+  assert.strictEqual(again.verdicts.old.score, 1);
+  assert.strictEqual(again.verdicts.old.kind, "junk");
   assert.strictEqual(local["s6:old"].model, "gemma4:x");
   assert.strictEqual(local["s6:voted"].score, 1);
 });
 
-test("scores from before 0.8.1 stay final on the original model", async () => {
-  const app = start({ local: { "s6:old": { score: 8, t: 1 } } });
+test("scores sorted into a kind stay final on their model", async () => {
+  const app = start({ local: { "s6:old": { score: 9, kind: "deep", t: 1 } } });
   const { verdicts } = await app.send("classify", video("old"));
-  assert.strictEqual(verdicts.old.score, 8);
+  assert.strictEqual(verdicts.old.score, 9);
   assert.deepStrictEqual(app.calls, []);
+});
+
+test("number scores from before kinds show at once, then get a kind", async () => {
+  const app = start({ local: { "s6:old": { score: 6, t: 1 } }, kind: "gaming" });
+  const looked = await app.send("lookup", video("old"));
+  assert.strictEqual(looked.quick.old.score, 6);
+  const { verdicts } = await app.send("classify", video("old"));
+  assert.strictEqual(verdicts.old.kind, "gaming");
+  assert.strictEqual(verdicts.old.score, 4);
 });
 
 test("a channel's average only counts for the model that gave it", async () => {
   const stats = { n: 6, sum: 48, sumSq: 384 };
-  const same = start({ local: { "ch6:channel a": stats } });
+  const same = start({ local: { "ch7:channel a": stats } });
   assert.strictEqual((await same.send("lookup", video("a"))).verdicts.a.fromChannel, true);
-  const other = start({ local: { "ch6:channel a": stats }, sync: { model: "gemma4:x" } });
+  const other = start({ local: { "ch7:channel a": stats }, sync: { model: "gemma4:x" } });
   assert.strictEqual((await other.send("lookup", video("a"))).verdicts.a, undefined);
 });

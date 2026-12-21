@@ -10,7 +10,7 @@ const CACHE_LIMIT = 5000;
 const SCORE_VERSION = F.SCORE_VERSION;
 const cacheKey = F.scoreKey;
 const isScoreKey = (k) => /^(v|s\d+|ch\d*):/.test(k);
-const isCurrentKey = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k.startsWith(`ch${SCORE_VERSION}:`);
+const isCurrentKey = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k.startsWith(`ch${CHANNEL_VERSION}:`);
 const LOG_LIMIT = 300;
 
 // ---------- Log ----------
@@ -146,8 +146,11 @@ const CHANNEL_MIN = 5;
 const CHANNEL_MAX_SPREAD = 1;
 // Averages are kept per model. The original model's keys carry no model
 // name, so the history from before 0.8.1 still counts.
+// Channel averages restarted with kinds (0.9.0): numbers from the old 0-10
+// answers don't mean the same thing.
+const CHANNEL_VERSION = 7;
 const channelKey = (name, model) =>
-  `ch${SCORE_VERSION}:${model === F.LEGACY_MODEL ? "" : `${model}|`}${name.trim().toLowerCase()}`;
+  `ch${CHANNEL_VERSION}:${model === F.LEGACY_MODEL ? "" : `${model}|`}${name.trim().toLowerCase()}`;
 
 async function channelGuesses(videos, model) {
   const named = videos.filter((v) => v.channel && v.channel.trim());
@@ -283,6 +286,7 @@ async function askOllama(videos, model, opts = {}) {
               .join(", ")}`
           : undefined,
         score: verdicts[v.id] ? (verdicts[v.id].music ? "🎵" : verdicts[v.id].score) : null,
+        kind: verdicts[v.id] ? verdicts[v.id].kind : undefined,
       })),
     });
     if (!Object.keys(verdicts).length) {
@@ -545,15 +549,15 @@ async function deepCheck({ video, tabId, verdict }, signal) {
     }
     const a = answer[video.id];
     if (!a) throw new Error("no score in the full check");
-    // The full check knows much more, so it counts twice as much as the
+    // The full check knows much more, so its kind replaces the one from the
     // quick look at the card.
     result = a.music
       ? { ...F.MUSIC, deep: true }
       : {
-          score: Math.round((2 * a.score + verdict.score) / 3),
+          ...a,
           deep: true,
-          fast: verdict.score,
-          full: a.score,
+          fast: verdict.kind || verdict.score,
+          full: a.kind || a.score,
           page: !!page,
           transcript: !!full.transcript,
           thumbnail: !!image,
@@ -585,7 +589,7 @@ async function scoreBatch(batch, model, queuedAt = Date.now(), recheck = false) 
     try {
       const solo = await enqueue(() => askOllama([v], model, { kind: "full-check", deep: true }));
       const b = solo[v.id];
-      if (b) first[v.id] = b.music ? { ...F.MUSIC } : { score: Math.round((2 * b.score + a.score) / 3) };
+      if (b) first[v.id] = b;
     } catch (e) {
       break;
     }

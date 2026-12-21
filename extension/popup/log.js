@@ -46,7 +46,7 @@ function details(e) {
   if (e.type === "unreadable") return `answer: ${e.raw}`;
   if (e.results) {
     const lines = e.results.map(
-      (r) => `${r.score == null ? "?" : r.score}  ${r.title}${r.why ? `  (${r.why})` : ""}`
+      (r) => `${r.score == null ? "?" : r.score}${r.kind && r.kind !== "music" ? ` ${r.kind}` : ""}  ${r.title}${r.why ? `  (${r.why})` : ""}`
     );
     if (e.type === "second-opinion") lines[0] = `alone: ${lines[0]} (averaged with the batch score)`;
     return lines.join("\n");

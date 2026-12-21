@@ -20,7 +20,7 @@ Each switch can be turned on or off from the toolbar button:
 ## Step 2: local AI filter
 
 Every video card YouTube shows you (home feed, "up next", search, channel
-pages) is scored 0–10 by a small model running on your own computer through
+pages) is sorted into a kind by a small model running on your own computer through
 [Ollama](https://ollama.com). Nothing leaves your machine. Cards below the
 threshold for your chosen strictness are hidden (or blurred, if you prefer).
 Scores are remembered, so each video is only rated once.
@@ -58,6 +58,12 @@ Scoring runs in two phases:
 Saved scores remember which model gave them. After switching models, the
 old scores still show at once, as provisional ("~7"), until the new model
 has scored those videos again.
+
+Kinds and their scores: junk 1, entertainment 4, gaming 4, news & commentary 5,
+learning 7, deep dive 9, music (🎵). Lenient and Balanced hide junk; "Growth
+only" keeps just learning and deep dives (music too is hidden there).
+Small models asked for a 0–10 number put almost everything at 6, which is
+why the model now picks a kind instead.
 
 Music (songs, albums, mixes, jazz/lo-fi playlists) isn't scored: it gets a
 🎵 badge and is never filtered. Obvious music titles are recognised
