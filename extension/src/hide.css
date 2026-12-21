@@ -264,6 +264,9 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"][data-band="
 #byt-status[data-state="error"] {
   opacity: 1;
 }
+#byt-status[data-stale="1"] {
+  cursor: pointer;
+}
 #byt-status[data-mode="hide"] {
   cursor: pointer;
 }

@@ -34,6 +34,18 @@
     return v.score < 4 ? "Rated low by your local AI." : "Rated by your local AI.";
   }
 
+  // True when this content script outlived its extension (updated or
+  // reloaded in about:debugging) and can no longer reach the background.
+  function isStale(error) {
+    let gone = false;
+    try {
+      gone = typeof browser !== "undefined" && !browser.runtime.id;
+    } catch (e) {
+      gone = true;
+    }
+    return gone || /receiving end does not exist|can't reach the extension's background|extension context invalidated/i.test(String(error));
+  }
+
   const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 
   function tooltip(v) {
@@ -104,6 +116,7 @@
       chip.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (chip.dataset.stale === "1") return location.reload();
         if (chip.dataset.mode !== "hide" || chip.dataset.state === "error") return;
         document.documentElement.classList.toggle("byt-peek");
         root.BYT_UI.lastStatus && renderStatus(root.BYT_UI.lastStatus);
@@ -113,6 +126,16 @@
     root.BYT_UI.lastStatus = { enabled, stats, waitingSince, busy, filterMode };
     const [main, more] = chip.children;
     chip.dataset.mode = filterMode;
+    if (stats.error && isStale(stats.error)) {
+      // This page still runs an extension version that was replaced or
+      // removed; only a reload connects it to the current one.
+      chip.dataset.state = "error";
+      chip.dataset.stale = "1";
+      main.textContent = "Better YouTube was updated";
+      more.textContent = "Click to reload this page.";
+      return;
+    }
+    chip.dataset.stale = "";
     if (stats.error) {
       chip.dataset.state = "error";
       main.textContent = "AI offline";
@@ -132,7 +155,7 @@
     chip.dataset.peek = peeking ? "1" : "";
   }
 
-  const api = { band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
+  const api = { isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_UI = api;
 })(globalThis);

@@ -23,3 +23,8 @@ test("reasons read as sentences", () => {
   assert.match(UI.why({ score: 8, fromChannel: true }), /channel/);
   assert.match(UI.filteredText({ score: 2 }), /^Filtered · 2\/10\n.*\nClick to show$/);
 });
+
+test("spots a page left over from an old version", () => {
+  assert.ok(UI.isStale("can't reach the extension's background (Could not establish connection. Receiving end does not exist.)"));
+  assert.ok(!UI.isStale("Ollama isn't running"));
+});
