@@ -132,41 +132,21 @@
     return (r.width || r.height) && r.bottom > 0 && r.top < window.innerHeight;
   }
 
-  // Score badge with 👍/👎 to correct the AI (drawn by ui.js). Corrections
-  // override the score straight away and are saved for tuning.
+  // Score badge with −/+ and a menu to correct the AI (drawn by ui.js).
   function renderBadge(card, v) {
     BYT_UI.renderBadge(card, v);
   }
 
-  document.addEventListener(
-    "click",
-    async (e) => {
-      const button = e.target.closest && e.target.closest(".byt-badge button");
-      if (!button) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const card = button.closest("[data-byt-id]");
-      if (!card) return;
-      const video = {
-        id: card.dataset.bytId,
-        title: card.dataset.bytTitle || "",
-        channel: card.dataset.bytChannel || "",
-      };
-      const previous = verdicts.get(video.id);
-      const answer = await browser.runtime.sendMessage({
-        type: "feedback",
-        video,
-        vote: button.dataset.vote,
-        aiScore: previous ? previous.aiScore ?? previous.score : null,
-      });
-      if (answer && answer.verdict) {
-        verdicts.set(video.id, answer.verdict);
-        if (card.dataset.bytVerdict === "revealed") delete card.dataset.bytVerdict;
-        refresh();
-      }
-    },
-    true
-  );
+  // −/+ and the ⋯ menu live in ui.js; it tells us the new verdict.
+  document.addEventListener("byt-verdict", (e) => {
+    const { id, verdict } = e.detail || {};
+    if (!id || !verdict) return;
+    verdicts.set(id, verdict);
+    for (const card of document.querySelectorAll(`[data-byt-id="${CSS.escape(id)}"]`)) {
+      if (card.dataset.bytVerdict === "revealed") delete card.dataset.bytVerdict;
+    }
+    refresh();
+  });
 
   function nearViewport(el) {
     const r = el.getBoundingClientRect();
@@ -333,7 +313,7 @@
   document.addEventListener(
     "click",
     (e) => {
-      if (e.target.closest && e.target.closest(".byt-badge")) return;
+      if (e.target.closest && e.target.closest(".byt-badge, .byt-menu")) return;
       const card = e.target.closest && e.target.closest('[data-byt-verdict="junk"]');
       const peeking = document.documentElement.classList.contains("byt-peek");
       if (!card || (settings.filterMode !== "blur" && !peeking && card.dataset.bytSoft !== "1")) return;

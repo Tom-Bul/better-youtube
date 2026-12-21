@@ -26,10 +26,21 @@
     return null;
   }
 
+  // What the person did to a video (verdict.user). "good"/"junk" are
+  // the old 👍/👎 votes, kept as they were.
+  const USER_WHY = {
+    up: "You raised this score.",
+    down: "You lowered this score.",
+    kind: "You set the category.",
+    hide: "You hid this video.",
+    good: "You liked this video.",
+    junk: "You hid this video.",
+  };
+  const isHidden = (v) => v.user === "hide" || v.user === "junk";
+
   // Colour band, shared with hide.css through data-band.
   function band(v) {
-    if (v.user === "good") return "good";
-    if (v.user === "junk") return "junk";
+    if (isHidden(v)) return "junk";
     const k = kindOf(v);
     if (k) return KIND_LOOK[k].band;
     if (v.score >= 6) return "good";
@@ -40,7 +51,7 @@
   // Short text on the badge: an icon and a word, not a number.
   // A trailing "?" marks a guess the AI hasn't confirmed yet.
   function label(v) {
-    if (v.user) return v.user === "good" ? "👍 kept" : "👎 junk";
+    if (isHidden(v)) return "🚫 hidden";
     const k = kindOf(v);
     const guess = v.quick ? "?" : "";
     const tick = v.deep ? " ✓" : "";
@@ -64,7 +75,7 @@
 
   // Plain-language reason, used in the badge tooltip and on blurred cards.
   function why(v) {
-    if (v.user) return v.user === "good" ? "You marked this worth watching." : "You marked this as junk.";
+    if (v.user && USER_WHY[v.user]) return USER_WHY[v.user];
     if (v.music) return "Music. Only filtered on Growth only.";
     const reason = v.quick === "rule" || v.rule ? v.reason || v.rule : "";
     if (reason) return cap(reason) + ".";
@@ -98,7 +109,7 @@
       : v.checking
       ? "\nFull check running…"
       : "";
-    return `${head}: ${why(v)}${depth}\n👍 / 👎 to correct it.`;
+    return `${head}: ${why(v)}${depth}\nPoint at it for − / + and more.`;
   }
 
   // Text on a filtered card when "Blur" is chosen (or while peeking).
@@ -121,13 +132,14 @@
       text.className = "byt-badge-score";
       const votes = document.createElement("span");
       votes.className = "byt-badge-votes";
-      for (const [vote, icon, title] of [
-        ["good", "👍", "Worth watching: keep videos like this"],
-        ["junk", "👎", "Junk: filter videos like this"],
+      for (const [act, icon, title] of [
+        ["down", "−", "Lower the score by 1"],
+        ["up", "+", "Raise the score by 1"],
+        ["more", "⋯", "Hide, change category, more"],
       ]) {
         const b = document.createElement("button");
         b.type = "button";
-        b.dataset.vote = vote;
+        b.dataset.act = act;
         b.title = title;
         b.setAttribute("aria-label", title);
         b.textContent = icon;
@@ -195,6 +207,7 @@
 
   function renderBadge(card, v) {
     const badge = ensureBadge(card);
+    badge.bytVerdict = v;
     if (badge.dataset.loading === "1") growFromPending(badge, label(v));
     else setLabel(badge, label(v));
     badge.title = tooltip(v);
@@ -202,6 +215,184 @@
     badge.dataset.quick = v.quick ? "1" : "";
     badge.dataset.user = v.user || "";
     badge.dataset.checking = v.checking && !v.deep ? "1" : "";
+  }
+
+  // ---------- Correcting a score ----------
+  // −/+ nudge the score, ⋯ opens a menu. Every action says what it did in
+  // a toast with Undo. The page that owns the card hears about the new
+  // verdict through a "byt-verdict" event on document.
+
+  const cardOf = (el) => el.closest("[data-byt-id], [data-byt-home-id]");
+  function videoOf(card) {
+    return {
+      id: card.dataset.bytId || card.dataset.bytHomeId,
+      title: card.dataset.bytTitle || "",
+      channel: card.dataset.bytChannel || "",
+    };
+  }
+  function verdictOf(card) {
+    const badge = card.querySelector(":scope > .byt-badge");
+    return (badge && badge.bytVerdict) || {};
+  }
+
+  async function send(message) {
+    try {
+      return await browser.runtime.sendMessage(message);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function publish(card, id, verdict) {
+    if (card && card.isConnected) renderBadge(card, verdict);
+    document.dispatchEvent(new CustomEvent("byt-verdict", { detail: { id, verdict } }));
+  }
+
+  const kindWord = (k) => (KIND_LOOK[k] ? `${KIND_LOOK[k].icon} ${KIND_LOOK[k].name}` : k);
+
+  async function act(card, action, extra = {}) {
+    closeMenu();
+    const video = videoOf(card);
+    const before = verdictOf(card);
+    const answer = await send({ type: "adjust", video, action, ...extra });
+    if (!answer || !answer.verdict) {
+      toast("That isn't available yet in this version.");
+      return;
+    }
+    const v = answer.verdict;
+    publish(card, video.id, v);
+    const who = video.channel || "this channel";
+    const text = {
+      up: `Raised to ${v.score}. Similar videos will rank a little higher.`,
+      down: `Lowered to ${v.score}. Similar videos will rank a little lower.`,
+      hide: "Hidden. Only this video; nothing else changes.",
+      hideChannel: `Hiding everything from ${who}. Other channels aren't affected.`,
+      kind: `Moved to ${kindWord(v.kind || extra.kind)}. Similar videos will be sorted better.`,
+      reset: "Back to the AI's score.",
+    }[action === "nudge" ? (extra.delta > 0 ? "up" : "down") : action];
+    toast(text, () => undo(card, video, action, before, extra));
+  }
+
+  async function undo(card, video, action, before, extra) {
+    const answer =
+      action === "hideChannel"
+        ? await send({ type: "adjust", video, action: "unhideChannel", channel: video.channel })
+        : await send({ type: "adjust", video, action: "restore", previous: before });
+    const v = (answer && answer.verdict) || before;
+    publish(card, video.id, v);
+    toast("Undone.");
+  }
+
+  // ⋯ menu, opened under the badge.
+  let openMenu = null;
+  function closeMenu() {
+    if (openMenu) openMenu.remove();
+    openMenu = null;
+  }
+  function showMenu(card) {
+    closeMenu();
+    const v = verdictOf(card);
+    const video = videoOf(card);
+    const menu = document.createElement("div");
+    menu.className = "byt-menu";
+    menu.setAttribute("role", "menu");
+    const item = (text, action, extra, cls) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `byt-menu-item${cls ? ` ${cls}` : ""}`;
+      b.textContent = text;
+      b.setAttribute("role", "menuitem");
+      b.bytAction = [action, extra];
+      return b;
+    };
+    menu.append(
+      item("Hide this video", "hide"),
+      item(video.channel ? `Hide all from ${video.channel}` : "Hide this channel", "hideChannel")
+    );
+    const head = document.createElement("div");
+    head.className = "byt-menu-head";
+    head.textContent = "Wrong category? It's really:";
+    menu.append(head);
+    const kinds = document.createElement("div");
+    kinds.className = "byt-menu-kinds";
+    for (const k of ["deep", "learn", "news", "light", "gaming", "music", "junk"]) {
+      const b = item(kindWord(k), "kind", { kind: k }, kindOf(v) === k ? "on" : "");
+      kinds.append(b);
+    }
+    menu.append(kinds);
+    if (v.user) menu.append(item("Back to the AI's score", "reset", {}, "quiet"));
+    card.append(menu);
+    openMenu = menu;
+  }
+
+  if (typeof document !== "undefined") {
+    document.addEventListener(
+      "click",
+      (e) => {
+        const target = e.target;
+        const entry = target.closest && target.closest(".byt-menu-item");
+        if (entry && entry.bytAction) {
+          e.preventDefault();
+          e.stopPropagation();
+          const card = cardOf(entry);
+          if (card) act(card, ...entry.bytAction);
+          return;
+        }
+        if (target.closest && target.closest(".byt-menu")) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        const button = target.closest && target.closest(".byt-badge [data-act]");
+        if (!button) {
+          if (openMenu && !(target.closest && target.closest(".byt-menu"))) closeMenu();
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        const card = cardOf(button);
+        if (!card) return;
+        if (button.dataset.act === "more") return openMenu && openMenu.parentElement === card ? closeMenu() : showMenu(card);
+        act(card, "nudge", { delta: button.dataset.act === "up" ? 1 : -1 });
+      },
+      true
+    );
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeMenu();
+    });
+  }
+
+  // Bottom-centre message with an optional Undo.
+  let toastTimer = null;
+  function toast(text, onUndo) {
+    let el = document.getElementById("byt-toast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "byt-toast";
+      el.setAttribute("role", "status");
+      (document.body || document.documentElement).append(el);
+    }
+    el.textContent = "";
+    const span = document.createElement("span");
+    span.textContent = text;
+    el.append(span);
+    if (onUndo) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "Undo";
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        el.classList.remove("on");
+        onUndo();
+      });
+      el.append(b);
+    }
+    el.classList.remove("on");
+    void el.offsetWidth; // restart the slide-in
+    el.classList.add("on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("on"), onUndo ? 7000 : 3000);
   }
 
   // Status chip in the bottom-right corner. Small by default; hover for
@@ -264,7 +455,7 @@
     chip.dataset.peek = peeking ? "1" : "";
   }
 
-  const api = { renderPending, KIND_LOOK, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
+  const api = { toast, act, renderPending, KIND_LOOK, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_UI = api;
 })(globalThis);

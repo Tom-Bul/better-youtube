@@ -272,37 +272,150 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-checking="1"] .byt-bad
   animation: byt-pulse 1.6s ease-in-out infinite;
 }
 
-/* 👍/👎 only show when you point at the video. */
+/* − + ⋯ only show when you point at the video (or its menu is open). */
 .byt-badge-votes {
   display: none;
   align-items: center;
+  gap: 1px;
   height: 100%;
-  padding-right: 3px;
+  padding: 0 3px 0 2px;
   border-left: 1px solid rgba(255, 255, 255, 0.3);
 }
 [data-byt-verdict]:hover > .byt-badge .byt-badge-votes,
+[data-byt-verdict]:has(> .byt-menu) > .byt-badge .byt-badge-votes,
 .byt-badge:focus-within .byt-badge-votes {
   display: flex;
 }
 .byt-badge button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
   border: 0;
+  border-radius: 9px;
   background: transparent;
+  color: #fff;
+  font: 600 1.4rem/1 "Roboto", "Arial", sans-serif;
   cursor: pointer;
-  font-size: 1.3rem;
-  line-height: 1;
-  padding: 2px 4px;
-  border-radius: 8px;
   opacity: 0.85;
 }
-.byt-badge button:hover {
-  opacity: 1;
-  background: rgba(255, 255, 255, 0.2);
-}
-.byt-badge[data-user] button[data-vote] { opacity: 0.5; }
-.byt-badge[data-user="good"] button[data-vote="good"],
-.byt-badge[data-user="junk"] button[data-vote="junk"] {
+.byt-badge button:hover,
+.byt-badge button:focus-visible {
   opacity: 1;
   background: rgba(255, 255, 255, 0.25);
+  outline: none;
+}
+/* You set this one: a thin white ring. */
+html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-user="down"], [data-user="kind"], [data-user="good"]) {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9), 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+/* ⋯ menu under the badge. */
+.byt-menu {
+  position: absolute;
+  top: 36px;
+  left: 8px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  max-width: 280px;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(28, 30, 33, 0.97);
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  font: 400 1.3rem/1.4 "Roboto", "Arial", sans-serif;
+  animation: byt-menu-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  cursor: default;
+}
+@keyframes byt-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+}
+.byt-menu-item {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.byt-menu-item:hover,
+.byt-menu-item:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+}
+.byt-menu-item.quiet {
+  margin-top: 4px;
+  color: rgba(255, 255, 255, 0.65);
+}
+.byt-menu-head {
+  margin: 6px 10px 4px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 1.2rem;
+  color: rgba(255, 255, 255, 0.6);
+}
+.byt-menu-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 4px 2px;
+}
+.byt-menu-kinds .byt-menu-item {
+  width: auto;
+  padding: 4px 9px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 1.2rem;
+}
+.byt-menu-kinds .byt-menu-item.on {
+  background: #2e7d5b;
+}
+
+/* Toast: what a click did, with Undo. */
+#byt-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 10px 10px 16px;
+  border-radius: 10px;
+  background: rgba(28, 30, 33, 0.96);
+  color: #fff;
+  font: 400 1.4rem/1.4 "Roboto", "Arial", sans-serif;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  transform: translate(-50%, 20px);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease;
+}
+#byt-toast.on {
+  transform: translate(-50%, 0);
+  opacity: 1;
+  pointer-events: auto;
+}
+#byt-toast button {
+  all: unset;
+  flex: none;
+  padding: 6px 12px;
+  border-radius: 16px;
+  color: #6fd3a2;
+  font-weight: 500;
+  cursor: pointer;
+}
+#byt-toast button:hover {
+  background: rgba(255, 255, 255, 0.1);
 }
 
 /* ---------- Status chip ---------- */

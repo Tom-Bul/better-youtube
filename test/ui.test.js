@@ -7,7 +7,8 @@ test("badge text", () => {
   assert.strictEqual(UI.label({ score: 7, quick: "words" }), "✨ worth it?");
   assert.strictEqual(UI.label({ score: 6, quick: "old model" }), "~6");
   assert.strictEqual(UI.label({ score: 5, music: true }), "🎵");
-  assert.strictEqual(UI.label({ score: 2, user: "good" }), "👍 kept");
+  assert.strictEqual(UI.label({ score: 1, user: "hide" }), "🚫 hidden");
+  assert.strictEqual(UI.label({ score: 8, kind: "learn", user: "up" }), "📚 learning · 8");
 });
 
 test("colour bands", () => {

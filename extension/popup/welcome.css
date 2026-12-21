@@ -100,6 +100,7 @@ a { color: var(--accent); }
 .badge.junk { background: var(--junk); }
 .badge.music { background: var(--music); }
 .badge.neutral { background: var(--neutral); }
+.badge.user { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9); }
 .badge.quick { background: #222; box-shadow: inset 0 0 0 2px var(--good); }
 
 .pill {

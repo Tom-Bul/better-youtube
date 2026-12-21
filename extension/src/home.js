@@ -10,7 +10,7 @@
   const SHELVES = [
     { key: "deep", title: "Deep dives", note: "Lectures, documentaries, long talks", test: (it) => kind(it) === "deep" },
     { key: "learn", title: "Learning", note: "Teaches a skill or explains something", test: (it) => kind(it) === "learn" },
-    { key: "liked", title: "You liked", note: "Your 👍, not watched yet", test: (it) => it.verdict && it.verdict.user === "good" },
+    { key: "liked", title: "You rated up", note: "Videos you liked or raised, not watched yet", test: (it) => it.verdict && (it.verdict.user === "good" || it.verdict.user === "up") },
     { key: "news", title: "News", note: "News and commentary", test: (it) => kind(it) === "news" },
     { key: "light", title: "Fun", note: "Entertainment, for when you want a break", test: (it) => kind(it) === "light" },
     { key: "gaming", title: "Gaming", note: "Games and game culture", test: (it) => kind(it) === "gaming" },
@@ -22,7 +22,7 @@
     { key: "news", label: "📰 News" },
     { key: "light", label: "🍿 Fun" },
     { key: "gaming", label: "🎮 Gaming" },
-    { key: "liked", label: "👍 Liked" },
+    { key: "liked", label: "⬆ Rated up" },
   ];
   const LENGTHS = [
     { key: "any", label: "Any length", test: () => true },
@@ -121,7 +121,13 @@
       "div",
       {
         className: "byt-home-card",
-        dataset: { bytHomeId: it.id, bytVerdict: "keep", bytScore: String(score(it)) },
+        dataset: {
+          bytHomeId: it.id,
+          bytTitle: it.title || "",
+          bytChannel: it.channel || "",
+          bytVerdict: "keep",
+          bytScore: String(score(it)),
+        },
       },
       thumb,
       h("a", { className: "byt-home-title", href, title: it.title || "" }, it.title || "Untitled video"),
@@ -131,31 +137,12 @@
     return el;
   }
 
-  // 👍/👎 on our own cards (ai-content.js handles YouTube's cards).
-  document.addEventListener(
-    "click",
-    async (e) => {
-      const button = e.target.closest && e.target.closest(".byt-home-card .byt-badge button");
-      if (!button) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const el = button.closest(".byt-home-card");
-      const it = items.find((x) => x.id === el.dataset.bytHomeId);
-      if (!it) return;
-      const previous = it.verdict || {};
-      const answer = await browser.runtime.sendMessage({
-        type: "feedback",
-        video: { id: it.id, title: it.title || "", channel: it.channel || "" },
-        vote: button.dataset.vote,
-        aiScore: previous.aiScore ?? previous.score ?? null,
-      });
-      if (answer && answer.verdict) {
-        it.verdict = { ...previous, ...answer.verdict };
-        BYT_UI.renderBadge(el, it.verdict);
-      }
-    },
-    true
-  );
+  // −/+ and the ⋯ menu (ui.js) changed a verdict: keep our copy current.
+  document.addEventListener("byt-verdict", (e) => {
+    const { id, verdict } = e.detail || {};
+    const it = items.find((x) => x.id === id);
+    if (it && verdict) it.verdict = verdict;
+  });
 
   // ---------- Home view: shelves ----------
   function byBest(a, b) {
