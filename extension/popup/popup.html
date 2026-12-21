@@ -10,8 +10,47 @@
     <h1>Better YouTube</h1>
     <p>Changes apply straight away.</p>
   </header>
-  <ul id="features"></ul>
+
+  <section>
+    <h2>AI filter</h2>
+    <p id="status" class="status">Checking the local AI…</p>
+    <ul>
+      <li>
+        <label>
+          <input type="checkbox" id="aiFilter">
+          <span><strong>Filter recommendations</strong>
+            <small>A model on your computer scores each video; nothing leaves your machine.</small></span>
+        </label>
+      </li>
+      <li class="row">
+        <span><strong>Strictness</strong></span>
+        <select id="strictness"></select>
+      </li>
+      <li class="row">
+        <span><strong>Filtered videos</strong></span>
+        <select id="filterMode">
+          <option value="hide">Hide them</option>
+          <option value="blur">Blur them (click to show)</option>
+        </select>
+      </li>
+      <li class="row">
+        <span><strong>Model</strong></span>
+        <input type="text" id="model" spellcheck="false">
+      </li>
+      <li class="row">
+        <span><small>Changed the model or strictness and want everything re-scored?</small></span>
+        <button id="clearCache" type="button">Re-score all</button>
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Attention traps</h2>
+    <ul id="features"></ul>
+  </section>
+
   <script src="../src/settings.js"></script>
+  <script src="../src/filter.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

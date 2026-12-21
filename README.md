@@ -17,21 +17,43 @@ Each switch can be turned on or off from the toolbar button:
 | Hide the notification count | on |
 | Hide comments | off |
 
-Coming next: a local AI model (via Ollama) that hides junk videos, then
-recommendations steered by your own goals.
+## Step 2: local AI filter
+
+Every video card YouTube shows you (home feed, "up next", search, channel
+pages) is scored 0–10 by a small model running on your own computer through
+[Ollama](https://ollama.com). Nothing leaves your machine. Cards below the
+threshold for your chosen strictness are hidden (or blurred, if you prefer).
+Scores are remembered, so each video is only rated once.
+
+Default model: `qwen3.5:4b` (about 3.5 GB, comfortable on a 16 GB Apple
+Silicon Mac). Any Ollama model can be set in the panel.
+
+Setup on a Mac:
+1. Install Ollama from https://ollama.com/download and open it.
+2. In Terminal: `ollama pull qwen3.5:4b`
+3. Open the extension's panel: it should say "Connected".
+
+If the panel says Ollama is blocking the extension, run
+`launchctl setenv OLLAMA_ORIGINS "moz-extension://*"` and restart Ollama.
+
+Coming next: recommendations steered by your own goals.
 
 ## Install in Zen / Firefox
 
 **Quick try (lasts until you restart the browser):**
 1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on…** and pick `better_youtube-0.1.1.zip`
+2. Click **Load Temporary Add-on…** and pick the `.zip` (or `extension/manifest.json`).
    (or `extension/manifest.json`).
 
-**Permanent install:** Zen only keeps extensions signed by Mozilla, so the
-extension is signed as a private, unlisted add-on (`npm run sign`, needs
-`WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` from
-https://addons.mozilla.org/developers/addon/api/key/). Open the signed `.xpi`
-in Zen to install it.
+**Permanent install with automatic updates:** every push to `main` runs
+`.github/workflows/release.yml`, which has Mozilla sign the extension as a
+private, unlisted add-on, publishes the signed `.xpi` under
+[Releases](../../releases), and updates `updates.json` on the `updates`
+branch. Install the latest `.xpi` from Releases once; after that Zen updates
+it by itself (about once a day, or right away via "Check for Updates" on its
+add-ons page). The workflow needs the repository secrets `AMO_JWT_ISSUER` and
+`AMO_JWT_SECRET` from https://addons.mozilla.org/developers/addon/api/key/,
+and the repository must be public so Zen can download updates.
 
 ## Development
 
@@ -42,5 +64,7 @@ npm run lint    # Mozilla's extension linter
 npm run build   # zip in dist/
 ```
 
-Layout: `extension/src/settings.js` lists the switches, `content.js` applies
-them on youtube.com, `hide.css` does the hiding, `popup/` is the settings panel.
+Layout: `extension/src/settings.js` lists the settings, `content.js` applies
+the switches on youtube.com, `hide.css` does the hiding, `filter.js` holds the
+AI prompt and scoring rules, `background.js` talks to Ollama, `ai-content.js`
+finds video cards and filters them, `popup/` is the settings panel.

@@ -24,6 +24,8 @@ test("withDefaults fills gaps and ignores junk", () => {
   assert.strictEqual(s.comments, true);
   assert.strictEqual(s.shorts, true);
   assert.ok(!("unknown" in s));
+  assert.strictEqual(BYT.withDefaults({ strictness: "strict" }).strictness, "strict");
+  assert.strictEqual(BYT.withDefaults({ strictness: 3 }).strictness, "balanced");
 });
 
 test("every feature has a CSS rule", () => {

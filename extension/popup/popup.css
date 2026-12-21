@@ -42,3 +42,33 @@ small {
   opacity: 0.7;
   margin-top: 2px;
 }
+h2 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.6;
+  margin: 16px 0 4px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+.row input[type="text"] {
+  width: 150px;
+  margin: 0;
+}
+.status {
+  margin: 4px 0 6px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.status.ok {
+  background: color-mix(in srgb, #2e7d5b 20%, transparent);
+}
+.status.bad {
+  background: color-mix(in srgb, #c0392b 18%, transparent);
+}

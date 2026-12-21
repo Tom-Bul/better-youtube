@@ -1,0 +1,109 @@
+# On every push to main: test, then have Mozilla sign the extension as a
+# private (unlisted) add-on, publish the signed file as a GitHub release, and
+# update updates.json so Zen/Firefox installs the new version by itself.
+name: Sign and release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+      AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+
+      - name: Check signing keys
+        id: keys
+        run: |
+          if [ -z "$AMO_JWT_ISSUER" ] || [ -z "$AMO_JWT_SECRET" ]; then
+            echo "Mozilla signing keys are not set; skipping signing."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Stamp version
+        if: steps.keys.outputs.ok == 'true'
+        id: version
+        run: |
+          base=$(node -p "require('./extension/manifest.json').version.split('.').slice(0,2).join('.')")
+          version="$base.$GITHUB_RUN_NUMBER"
+          node -e "
+            const fs = require('fs');
+            const p = 'extension/manifest.json';
+            const m = JSON.parse(fs.readFileSync(p, 'utf8'));
+            m.version = '$version';
+            fs.writeFileSync(p, JSON.stringify(m, null, 2) + '\n');
+          "
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Sign with Mozilla (unlisted)
+        if: steps.keys.outputs.ok == 'true'
+        run: |
+          npx web-ext sign --source-dir extension --artifacts-dir dist \
+            --channel unlisted --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
+          xpi=$(ls dist/*.xpi | head -1)
+          mv "$xpi" "dist/better-youtube-${{ steps.version.outputs.version }}.xpi"
+
+      - name: Publish release
+        if: steps.keys.outputs.ok == 'true'
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          gh release create "v$v" "dist/better-youtube-$v.xpi" \
+            --repo "$REPO" --title "Better YouTube $v" --target "$GITHUB_SHA" \
+            --notes "Signed build of $GITHUB_SHA. Open the .xpi in Zen to install."
+
+      - name: Update updates.json
+        if: steps.keys.outputs.ok == 'true'
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          id=$(node -p "require('./extension/manifest.json').browser_specific_settings.gecko.id")
+          cat > /tmp/updates.json <<JSON
+          {
+            "addons": {
+              "$id": {
+                "updates": [
+                  {
+                    "version": "$v",
+                    "update_link": "https://github.com/$REPO/releases/download/v$v/better-youtube-$v.xpi"
+                  }
+                ]
+              }
+            }
+          }
+          JSON
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin updates || true
+          if git rev-parse --verify origin/updates >/dev/null 2>&1; then
+            git switch -c updates origin/updates
+          else
+            git switch --orphan updates
+            git rm -rf --quiet . || true
+          fi
+          cp /tmp/updates.json updates.json
+          git add updates.json
+          git commit -m "Release $v"
+          git push origin updates

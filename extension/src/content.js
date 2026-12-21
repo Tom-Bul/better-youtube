@@ -7,7 +7,7 @@
   let settings = BYT.withDefaults({});
 
   function applyClasses() {
-    for (const key of Object.keys(BYT.DEFAULTS)) {
+    for (const { key } of BYT.FEATURES) {
       html.classList.toggle(`byt-${key}`, settings[key]);
     }
   }
@@ -106,8 +106,8 @@
   // YouTube's own scripts rewrite the class list on <html>, which would drop
   // ours, so put them back whenever that happens.
   new MutationObserver(() => {
-    const missing = Object.keys(BYT.DEFAULTS).some(
-      (key) => settings[key] !== html.classList.contains(`byt-${key}`)
+    const missing = BYT.FEATURES.some(
+      ({ key }) => settings[key] !== html.classList.contains(`byt-${key}`)
     );
     if (missing) applyClasses();
   }).observe(html, { attributes: true, attributeFilter: ["class"] });

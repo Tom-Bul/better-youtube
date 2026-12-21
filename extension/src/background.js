@@ -1,0 +1,131 @@
+/* global BYT_FILTER, browser */
+// Talks to Ollama on this computer. Content scripts send batches of videos,
+// we answer with a score for each, and remember scores so a video is only
+// ever rated once.
+
+const F = BYT_FILTER;
+const BATCH = 10;
+const CACHE_LIMIT = 5000;
+
+// Ollama refuses requests whose Origin it does not know, and a Firefox
+// extension's origin is a random moz-extension:// address. Dropping the
+// header for requests to Ollama avoids having to configure Ollama.
+async function installOriginRule() {
+  if (!browser.declarativeNetRequest) return;
+  try {
+    await browser.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [1],
+      addRules: [
+        {
+          id: 1,
+          priority: 1,
+          action: {
+            type: "modifyHeaders",
+            requestHeaders: [{ header: "origin", operation: "remove" }],
+          },
+          condition: {
+            requestDomains: ["localhost", "127.0.0.1"],
+            resourceTypes: ["xmlhttprequest"],
+          },
+        },
+      ],
+    });
+  } catch (e) {
+    console.warn("Better YouTube: could not install Origin rule", e);
+  }
+}
+installOriginRule();
+
+async function getModel() {
+  const { model } = await browser.storage.sync.get({ model: F.DEFAULT_MODEL });
+  return model || F.DEFAULT_MODEL;
+}
+
+async function readCache(ids) {
+  const keys = ids.map((id) => `v:${id}`);
+  const found = await browser.storage.local.get(keys);
+  const out = {};
+  for (const id of ids) if (found[`v:${id}`]) out[id] = found[`v:${id}`];
+  return out;
+}
+
+async function writeCache(verdicts) {
+  const entries = {};
+  const now = Date.now();
+  for (const [id, v] of Object.entries(verdicts)) entries[`v:${id}`] = { ...v, t: now };
+  await browser.storage.local.set(entries);
+}
+
+async function trimCache() {
+  const all = await browser.storage.local.get(null);
+  const keys = Object.keys(all).filter((k) => k.startsWith("v:"));
+  if (keys.length <= CACHE_LIMIT) return;
+  keys.sort((a, b) => (all[a].t || 0) - (all[b].t || 0));
+  await browser.storage.local.remove(keys.slice(0, keys.length - CACHE_LIMIT));
+}
+
+async function askOllama(videos, model) {
+  const res = await fetch(`${F.OLLAMA_URL}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(F.buildRequest(videos, model)),
+  });
+  if (!res.ok) throw new Error(`Ollama answered ${res.status}`);
+  return F.parseResponse(videos, await res.json());
+}
+
+// One request to Ollama at a time: a laptop runs one model call fastest
+// when it isn't competing with others.
+let queue = Promise.resolve();
+function enqueue(task) {
+  const run = queue.then(task, task);
+  queue = run.catch(() => {});
+  return run;
+}
+
+let lastError = null;
+
+async function classify(videos) {
+  const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
+  const known = await readCache(unique.map((v) => v.id));
+  const todo = unique.filter((v) => !known[v.id]);
+  const model = await getModel();
+  for (let i = 0; i < todo.length; i += BATCH) {
+    const batch = todo.slice(i, i + BATCH);
+    try {
+      const fresh = await enqueue(() => askOllama(batch, model));
+      Object.assign(known, fresh);
+      await writeCache(fresh);
+      lastError = null;
+    } catch (e) {
+      lastError = String(e.message || e);
+      break;
+    }
+  }
+  trimCache();
+  return { verdicts: known, error: lastError };
+}
+
+async function status() {
+  const model = await getModel();
+  try {
+    const res = await fetch(`${F.OLLAMA_URL}/api/tags`);
+    if (res.status === 403) return { ok: false, problem: "origin", model };
+    if (!res.ok) return { ok: false, problem: "ollama", model };
+    const { models = [] } = await res.json();
+    const names = models.map((m) => m.name);
+    const has = names.some((n) => n === model || n === `${model}:latest`);
+    return { ok: has, problem: has ? null : "model", model, installed: names };
+  } catch (e) {
+    return { ok: false, problem: "offline", model };
+  }
+}
+
+browser.runtime.onMessage.addListener((msg) => {
+  if (msg && msg.type === "classify") return classify(msg.videos || []);
+  if (msg && msg.type === "status") return status();
+  if (msg && msg.type === "clearCache") {
+    return browser.storage.local.clear().then(() => ({ ok: true }));
+  }
+  return undefined;
+});

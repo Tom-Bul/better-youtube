@@ -85,3 +85,34 @@ html.byt-comments ytd-comments#comments,
 html.byt-comments ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-comments-section"] {
   display: none !important;
 }
+
+/* ---------- AI filter (step 2) ---------- */
+/* Waiting for a score: fade so junk doesn't grab attention, keep the layout. */
+[data-byt-verdict="pending"] {
+  opacity: 0.35;
+  transition: opacity 0.2s;
+}
+html.byt-ai-hide [data-byt-verdict="junk"] {
+  display: none !important;
+}
+html.byt-ai-blur [data-byt-verdict="junk"] {
+  position: relative;
+  cursor: pointer;
+}
+html.byt-ai-blur [data-byt-verdict="junk"] > * {
+  filter: blur(14px) grayscale(1);
+  opacity: 0.5;
+  pointer-events: none;
+}
+html.byt-ai-blur [data-byt-verdict="junk"]::after {
+  content: attr(data-byt-reason);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  text-align: center;
+  font: 500 1.3rem/1.4 "Roboto", "Arial", sans-serif;
+  color: var(--yt-spec-text-secondary, #606060);
+}

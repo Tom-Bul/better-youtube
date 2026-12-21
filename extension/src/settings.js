@@ -48,12 +48,23 @@
     },
   ];
 
-  const DEFAULTS = Object.fromEntries(FEATURES.map((f) => [f.key, f.default]));
+  // Settings for the AI filter (step 2).
+  const AI_DEFAULTS = {
+    aiFilter: true, // score recommended videos with the local model
+    strictness: "balanced", // lenient | balanced | strict (see filter.js)
+    filterMode: "hide", // hide | blur
+    model: "qwen3.5:4b",
+  };
+
+  const DEFAULTS = {
+    ...Object.fromEntries(FEATURES.map((f) => [f.key, f.default])),
+    ...AI_DEFAULTS,
+  };
 
   function withDefaults(stored) {
     const out = { ...DEFAULTS };
     for (const key of Object.keys(DEFAULTS)) {
-      if (stored && typeof stored[key] === "boolean") out[key] = stored[key];
+      if (stored && typeof stored[key] === typeof DEFAULTS[key]) out[key] = stored[key];
     }
     return out;
   }
@@ -66,7 +77,7 @@
     return `${u.origin}/watch?v=${m[1]}`;
   }
 
-  const api = { FEATURES, DEFAULTS, withDefaults, shortsToWatch };
+  const api = { FEATURES, AI_DEFAULTS, DEFAULTS, withDefaults, shortsToWatch };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT = api;
 })(globalThis);

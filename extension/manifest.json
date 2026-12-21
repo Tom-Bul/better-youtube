@@ -1,19 +1,35 @@
 {
   "manifest_version": 3,
   "name": "Better YouTube",
-  "version": "0.1.1",
-  "description": "Strips the attention traps out of YouTube: Shorts, autoplay, endless recommendations and more.",
+  "version": "0.2.0",
+  "description": "Makes YouTube serve your growth: a local AI hides junk recommendations, and Shorts, autoplay and other attention traps go away.",
   "icons": {
     "48": "icons/icon.svg",
     "96": "icons/icon.svg"
   },
-  "permissions": ["storage"],
-  "host_permissions": ["https://www.youtube.com/*"],
+  "permissions": [
+    "storage",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": [
+    "https://www.youtube.com/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
   "content_scripts": [
     {
-      "matches": ["https://www.youtube.com/*"],
-      "js": ["src/settings.js", "src/content.js"],
-      "css": ["src/hide.css"],
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "src/settings.js",
+        "src/filter.js",
+        "src/content.js",
+        "src/ai-content.js"
+      ],
+      "css": [
+        "src/hide.css"
+      ],
       "run_at": "document_start"
     }
   ],
@@ -31,8 +47,17 @@
       "id": "better-youtube@tom-bul",
       "strict_min_version": "128.0",
       "data_collection_permissions": {
-        "required": ["none"]
-      }
+        "required": [
+          "none"
+        ]
+      },
+      "update_url": "https://raw.githubusercontent.com/Tom-Bul/better-youtube/updates/updates.json"
     }
+  },
+  "background": {
+    "scripts": [
+      "src/filter.js",
+      "src/background.js"
+    ]
   }
 }

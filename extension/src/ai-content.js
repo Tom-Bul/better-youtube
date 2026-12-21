@@ -1,0 +1,161 @@
+/* global BYT, BYT_FILTER, browser */
+// Finds the video cards on the page (home feed, "up next", search, channel
+// pages), asks the background script to score them with the local model,
+// and hides or blurs the ones that fall below the chosen strictness.
+
+(function () {
+  const CARD = [
+    "ytd-rich-item-renderer",
+    "ytd-video-renderer",
+    "ytd-compact-video-renderer",
+    "ytd-grid-video-renderer",
+    "yt-lockup-view-model",
+  ].join(",");
+
+  let settings = BYT.withDefaults({});
+  const verdicts = new Map(); // videoId -> { score, reason }
+  let pending = new Map(); // videoId -> { id, title, channel }
+  let timer = null;
+
+  function text(el) {
+    return el ? (el.getAttribute("title") || el.textContent || "").trim() : "";
+  }
+
+  function readCard(card) {
+    const link = card.querySelector('a[href*="/watch?v="]');
+    if (!link) return null; // ads, playlists, mixes
+    let id;
+    try {
+      id = new URL(link.href, location.origin).searchParams.get("v");
+    } catch (e) {
+      return null;
+    }
+    if (!id) return null;
+    const title =
+      text(card.querySelector("#video-title")) ||
+      text(card.querySelector("h3 a, h3")) ||
+      text(card.querySelector("a[title]"));
+    const channel =
+      text(card.querySelector("ytd-channel-name #text, ytd-channel-name a")) ||
+      text(card.querySelector('a[href^="/@"]')) ||
+      text(card.querySelector(".yt-content-metadata-view-model__metadata-text"));
+    if (!title) return null;
+    return { id, title, channel };
+  }
+
+  function apply(card, id) {
+    if (!settings.aiFilter) {
+      delete card.dataset.bytVerdict;
+      return;
+    }
+    const v = verdicts.get(id);
+    if (!v) {
+      card.dataset.bytVerdict = "pending";
+      return;
+    }
+    if (card.dataset.bytVerdict === "revealed" && card.dataset.bytId === id) return;
+    const junk = BYT_FILTER.shouldHide(v, settings.strictness);
+    card.dataset.bytVerdict = junk ? "junk" : "keep";
+    card.dataset.bytScore = String(v.score);
+    card.dataset.bytReason = junk ? `Filtered: ${v.reason || "low value"} (click to show)` : "";
+  }
+
+  function scan() {
+    if (!settings.aiFilter) return;
+    for (const card of document.querySelectorAll(CARD)) {
+      // A lockup inside a rich item is the same video: handle the outer one.
+      if (card.parentElement && card.parentElement.closest(CARD)) continue;
+      const info = readCard(card);
+      if (!info) continue;
+      // YouTube reuses card elements, so re-check when the video changes.
+      if (card.dataset.bytId !== info.id) {
+        card.dataset.bytId = info.id;
+        if (card.dataset.bytVerdict === "revealed") delete card.dataset.bytVerdict;
+      }
+      apply(card, info.id);
+      if (!verdicts.has(info.id)) pending.set(info.id, info);
+    }
+    if (pending.size && !timer) timer = setTimeout(flush, 250);
+  }
+
+  async function flush() {
+    timer = null;
+    const batch = [...pending.values()];
+    pending = new Map();
+    if (!batch.length) return;
+    let answer;
+    try {
+      answer = await browser.runtime.sendMessage({ type: "classify", videos: batch });
+    } catch (e) {
+      return;
+    }
+    for (const [id, v] of Object.entries((answer && answer.verdicts) || {})) {
+      verdicts.set(id, v);
+    }
+    // If Ollama is unreachable, stop marking cards as pending so nothing
+    // stays dimmed; we try again on the next page change.
+    if (answer && answer.error) {
+      for (const card of document.querySelectorAll('[data-byt-verdict="pending"]')) {
+        delete card.dataset.bytVerdict;
+      }
+      return;
+    }
+    refresh();
+  }
+
+  function refresh() {
+    for (const card of document.querySelectorAll("[data-byt-id]")) {
+      apply(card, card.dataset.bytId);
+    }
+  }
+
+  function applyMode() {
+    const html = document.documentElement;
+    html.classList.toggle("byt-ai-blur", settings.filterMode === "blur");
+    html.classList.toggle("byt-ai-hide", settings.filterMode !== "blur");
+  }
+
+  // Click on a blurred card shows it, once.
+  document.addEventListener(
+    "click",
+    (e) => {
+      const card = e.target.closest && e.target.closest('[data-byt-verdict="junk"]');
+      if (!card || settings.filterMode !== "blur") return;
+      e.preventDefault();
+      e.stopPropagation();
+      card.dataset.bytVerdict = "revealed";
+    },
+    true
+  );
+
+  let scheduled = false;
+  function schedule() {
+    if (scheduled) return;
+    scheduled = true;
+    setTimeout(() => {
+      scheduled = false;
+      scan();
+    }, 200);
+  }
+
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== "sync") return;
+    const next = { ...settings };
+    for (const [key, change] of Object.entries(changes)) next[key] = change.newValue;
+    settings = BYT.withDefaults(next);
+    applyMode();
+    refresh();
+    scan();
+  });
+
+  browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
+    settings = BYT.withDefaults(stored);
+    applyMode();
+    new MutationObserver(schedule).observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+    });
+    document.addEventListener("yt-navigate-finish", schedule);
+    scan();
+  });
+})();
