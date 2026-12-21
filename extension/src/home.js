@@ -368,6 +368,7 @@
     document.documentElement.classList.toggle("byt-myhome", !!active);
     if (!active) {
       if (root) root.remove();
+      ensureButton();
       return;
     }
     // YouTube's feed keeps loading below, filtered, so new videos keep
@@ -390,6 +391,7 @@
     if (root) root.replaceWith(fresh);
     else browse.prepend(fresh);
     window.scrollTo(0, scrollY);
+    ensureButton();
   }
 
   async function show(force) {
@@ -398,14 +400,55 @@
     render();
   }
 
-  // The home container appears late, and YouTube re-renders it.
+  // A "My page" button next to the YouTube logo, on every page, so the
+  // page is one click away (and switches the feature on if it's off).
+  const BUTTON_ID = "byt-mypage";
+  function ensureButton() {
+    const start = document.querySelector("ytd-masthead #start");
+    if (!start) return;
+    let b = document.getElementById(BUTTON_ID);
+    if (!b) {
+      b = h(
+        "button",
+        {
+          type: "button",
+          id: BUTTON_ID,
+          title: "Your Better YouTube page: the best videos you've been shown",
+          onclick: async (e) => {
+            e.preventDefault();
+            Object.assign(state, { view: "home", feedOnly: false, shown: PAGE });
+            saveState();
+            if (!settings.myHome) {
+              settings = { ...settings, myHome: true };
+              await browser.storage.sync.set({ myHome: true });
+            }
+            if (location.pathname !== "/") location.assign("/");
+            else {
+              await show(true);
+              window.scrollTo(0, 0);
+            }
+          },
+        },
+        "My page"
+      );
+      start.append(b);
+    }
+    b.classList.toggle("on", !!document.getElementById(ROOT_ID));
+  }
+
+  // The home container and the masthead appear late, and YouTube
+  // re-renders them.
   let pending = false;
   new MutationObserver(() => {
-    if (pending || !onHome() || state.feedOnly || document.getElementById(ROOT_ID)) return;
+    if (pending) return;
+    const needPage = onHome() && !state.feedOnly && !document.getElementById(ROOT_ID);
+    const needButton = !document.getElementById(BUTTON_ID) && document.querySelector("ytd-masthead #start");
+    if (!needPage && !needButton) return;
     pending = true;
     requestAnimationFrame(() => {
       pending = false;
-      if (document.querySelector('ytd-browse[page-subtype="home"]')) show(false);
+      ensureButton();
+      if (needPage && document.querySelector('ytd-browse[page-subtype="home"]')) show(false);
     });
   }).observe(document.documentElement, { childList: true, subtree: true });
 

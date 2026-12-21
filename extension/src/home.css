@@ -262,3 +262,29 @@ html.byt-myhome ytd-browse[page-subtype="home"] ytd-feed-filter-chip-bar-rendere
 html.byt-myhome #byt-calm-home {
   display: none !important;
 }
+
+/* "My page" button next to the YouTube logo. */
+#byt-mypage {
+  margin-left: 12px;
+  padding: 6px 14px;
+  border: 1px solid var(--yt-spec-10-percent-layer, rgba(0, 0, 0, 0.1));
+  border-radius: 18px;
+  background: transparent;
+  color: var(--yt-spec-text-primary, #0f0f0f);
+  font: 500 1.4rem/2rem "Roboto", "Arial", sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#byt-mypage:hover {
+  background: var(--yt-spec-badge-chip-background, rgba(0, 0, 0, 0.05));
+}
+#byt-mypage.on {
+  border-color: #2e7d5b;
+  background: rgba(46, 125, 91, 0.12);
+  color: #2e7d5b;
+}
+html[dark] #byt-mypage.on {
+  border-color: #4fbf8b;
+  background: rgba(79, 191, 139, 0.15);
+  color: #4fbf8b;
+}
