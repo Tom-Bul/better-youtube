@@ -139,11 +139,23 @@ browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
   $("filterModeHint").textContent = MODE_HINT[settings.filterMode];
 
   $("model").value = settings.model;
-  $("model").addEventListener("change", async (e) => {
-    settings.model = e.target.value.trim() || BYT.AI_DEFAULTS.model;
+  // Saved while typing too: "change" only fires when the box loses focus,
+  // and closing the panel by clicking away often skipped it, so the model
+  // you typed was lost.
+  let modelTimer = null;
+  const saveModel = async () => {
+    clearTimeout(modelTimer);
+    const model = $("model").value.trim() || BYT.AI_DEFAULTS.model;
+    if (model === settings.model) return;
+    settings.model = model;
     await save("model", settings.model);
     showStatus(settings);
+  };
+  $("model").addEventListener("input", () => {
+    clearTimeout(modelTimer);
+    modelTimer = setTimeout(saveModel, 400);
   });
+  $("model").addEventListener("change", saveModel);
 
   $("clearCache").addEventListener("click", async () => {
     await browser.runtime.sendMessage({ type: "clearCache" });

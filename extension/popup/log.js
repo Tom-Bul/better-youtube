@@ -120,8 +120,8 @@ async function load() {
 
 $("refresh").addEventListener("click", load);
 
-browser.storage.sync.get({ model: "gemma3:4b" }).then(({ model }) => {
-  const others = ["gemma4:e2b-it-qat", "gemma4:e4b-it-qat"].filter((m) => m !== model);
+browser.storage.sync.get({ model: "gemma4:e2b-it-qat" }).then(({ model }) => {
+  const others = ["gemma4:e2b-it-qat", "gemma3:4b"].filter((m) => m !== model);
   $("benchModels").value = [model, ...others].join(", ");
 });
 $("runBench").addEventListener("click", async () => {

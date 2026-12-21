@@ -124,7 +124,7 @@ test("scores from another model show at once but are scored again", async () => 
 });
 
 test("scores sorted into a kind stay final on their model", async () => {
-  const app = start({ local: { "s6:old": { score: 9, kind: "deep", t: 1 } } });
+  const app = start({ local: { "s6:old": { score: 9, kind: "deep", t: 1 } }, sync: { model: "gemma3:4b" } });
   const { verdicts } = await app.send("classify", video("old"));
   assert.strictEqual(verdicts.old.score, 9);
   assert.deepStrictEqual(app.calls, []);
@@ -141,7 +141,7 @@ test("number scores from before kinds show at once, then get a kind", async () =
 
 test("a channel's average only counts for the model that gave it", async () => {
   const stats = { n: 6, sum: 48, sumSq: 384 };
-  const same = start({ local: { "ch7:channel a": stats } });
+  const same = start({ local: { "ch7:channel a": stats }, sync: { model: "gemma3:4b" } });
   assert.strictEqual((await same.send("lookup", video("a"))).verdicts.a.fromChannel, true);
   const other = start({ local: { "ch7:channel a": stats }, sync: { model: "gemma4:x" } });
   assert.strictEqual((await other.send("lookup", video("a"))).verdicts.a, undefined);

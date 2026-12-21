@@ -2,7 +2,7 @@
 // read its answer. Shared by the background script and the tests.
 
 (function (root) {
-  const DEFAULT_MODEL = "gemma3:4b";
+  const DEFAULT_MODEL = "gemma4:e2b-it-qat";
   // Bump when the prompt or answer format changes, so old scores are redone.
   // Saved scores live in storage.local under "s<version>:<videoId>".
   const SCORE_VERSION = 6;
