@@ -104,3 +104,16 @@ test("-1 means music: never hidden, even when strict", () => {
   assert.strictEqual(F.shouldHide(out.a, "strict"), false);
   assert.strictEqual(F.shouldHide(out.b, "balanced"), true);
 });
+
+test("parseWatchPage reads description, category and tags", () => {
+  const F = require("../extension/src/filter.js");
+  const html =
+    'var ytInitialPlayerResponse = {"videoDetails":{"videoId":"x","keywords":["math","proof \\"ok\\""],' +
+    '"shortDescription":"Line one\\nWe prove \\"it\\" works.","isLive":false},' +
+    '"microformat":{"playerMicroformatRenderer":{"category":"Education"}}};';
+  const d = F.parseWatchPage(html);
+  assert.strictEqual(d.category, "Education");
+  assert.strictEqual(d.description, 'Line one\nWe prove "it" works.');
+  assert.deepStrictEqual(d.tags, ["math", 'proof "ok"']);
+  assert.deepStrictEqual(F.parseWatchPage("<html></html>"), { description: "", category: "", tags: [] });
+});

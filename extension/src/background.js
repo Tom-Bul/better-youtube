@@ -206,6 +206,8 @@ async function askOllama(videos, model, queuedAt = Date.now(), corrections = nul
         channel: v.channel,
         duration: v.duration,
         meta: v.meta,
+        category: v.category,
+        why: v.category ? `with video page: ${v.category}` : undefined,
         score: verdicts[v.id] ? (verdicts[v.id].music ? "🎵" : verdicts[v.id].score) : null,
       })),
     });
@@ -259,6 +261,28 @@ async function pump() {
 
 let lastError = null;
 
+// The video's own page has what the card doesn't: the full description,
+// the uploader's tags and YouTube's category. Fetched only for videos the
+// model is about to hide, one at a time, with your normal YouTube session.
+const PAGE_TIMEOUT_MS = 8000;
+async function fetchVideoPage(id) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), PAGE_TIMEOUT_MS);
+  try {
+    const res = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`, {
+      credentials: "include",
+      signal: abort.signal,
+    });
+    if (!res.ok) return null;
+    const details = F.parseWatchPage(await res.text());
+    return details.description || details.category || details.tags.length ? details : null;
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Second opinion before hiding. A small model's score for one video swings
 // with the other videos in its batch (the same video got 1 in one batch
 // and 6 in another). So every video the first answer would hide is asked
@@ -270,11 +294,19 @@ async function scoreBatch(batch, model, strictness, queuedAt = Date.now()) {
   for (const v of batch) {
     const a = first[v.id];
     if (!a || a.music || a.score >= level.threshold) continue;
+    const page = v.id.startsWith("bench") ? null : await fetchVideoPage(v.id);
+    if (page && page.category === "Music") {
+      first[v.id] = { ...F.MUSIC, first: a.score, category: "Music" };
+      continue;
+    }
+    const full = page ? { ...v, description: page.description || v.description, category: page.category, tags: page.tags } : v;
     try {
-      const solo = await enqueue(() => askOllama([v], model, Date.now(), null, "second-opinion"));
+      const solo = await enqueue(() => askOllama([full], model, Date.now(), null, "second-opinion"));
       if (solo[v.id]) {
         const b = solo[v.id].score;
-        first[v.id] = { score: Math.round((a.score + b) / 2), first: a.score, second: b };
+        first[v.id] = solo[v.id].music
+          ? { ...F.MUSIC, first: a.score }
+          : { score: Math.round((a.score + b) / 2), first: a.score, second: b, page: !!page };
       }
     } catch (e) {
       break; // keep the first answer

@@ -57,8 +57,15 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7, "v2": -1}.
   // own thumbs up/down, shown to the model as examples of their taste.
   function buildRequest(videos, model, corrections) {
     const lines = videos.map((v, i) => {
-      const facts = [v.duration && `length ${v.duration}`, clean(v.meta, 80)].filter(Boolean).join(", ");
-      const about = clean(v.description, 160);
+      const facts = [
+        v.category && `YouTube category: ${v.category}`,
+        v.duration && `length ${v.duration}`,
+        clean(v.meta, 80),
+        v.tags && v.tags.length && `tags: ${clean(v.tags.slice(0, 8).join(", "), 120)}`,
+      ]
+        .filter(Boolean)
+        .join(", ");
+      const about = clean(v.description, v.category ? 400 : 160);
       return (
         `${key(i)}: "${clean(v.title, 150)}" (${clean(v.channel, 40) || "unknown channel"})` +
         (facts ? ` [${facts}]` : "") +
@@ -116,6 +123,32 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7, "v2": -1}.
     return { score: Math.min(10, Math.round(score)) };
   }
 
+  // Reads the full description, tags and category from a video's watch
+  // page HTML (the ytInitialPlayerResponse JSON embedded in it). Pulls out
+  // single JSON values with regexes instead of parsing the whole object,
+  // so it keeps working when unrelated parts of the page change.
+  function parseWatchPage(html) {
+    const str = (name) => {
+      const m = html.match(new RegExp(`"${name}":("(?:[^"\\\\]|\\\\.)*")`));
+      if (!m) return "";
+      try {
+        return JSON.parse(m[1]);
+      } catch (e) {
+        return "";
+      }
+    };
+    let tags = [];
+    const k = html.match(/"keywords":(\[(?:"(?:[^"\\]|\\.)*",?)*\])/);
+    if (k) {
+      try {
+        tags = JSON.parse(k[1]);
+      } catch (e) {
+        tags = [];
+      }
+    }
+    return { description: str("shortDescription"), category: str("category"), tags };
+  }
+
   function shouldHide(verdict, strictness) {
     if (!verdict || verdict.music) return false;
     const level = STRICTNESS[strictness] || STRICTNESS.balanced;
@@ -167,6 +200,7 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7, "v2": -1}.
     OLLAMA_URL,
     STRICTNESS,
     MUSIC,
+    parseWatchPage,
     SYSTEM_PROMPT,
     buildRequest,
     parseResponse,
