@@ -188,7 +188,7 @@
         pending.set(info.id, info);
       }
     }
-    if (toLookUp.size && !lookupTimer) lookupTimer = setTimeout(lookup, 30);
+    if (toLookUp.size && !lookupTimer) lookupTimer = setTimeout(lookup, 0);
     if (pending.size && !timer && !flushing && Date.now() >= pausedUntil) {
       timer = setTimeout(flush, 250);
     }
@@ -201,6 +201,22 @@
     for (const v of batch) {
       toLookUp.delete(v.id);
       lookingUp.add(v.id);
+    }
+    // Saved scores straight from storage, before anything else: no waiting
+    // for the background script to wake up.
+    try {
+      const saved = await browser.storage.local.get(batch.map((v) => BYT_FILTER.scoreKey(v.id)));
+      let found = 0;
+      for (const v of batch) {
+        const hit = saved[BYT_FILTER.scoreKey(v.id)];
+        if (hit) {
+          verdicts.set(v.id, hit);
+          found++;
+        }
+      }
+      if (found) refresh();
+    } catch (e) {
+      // fall through to the background lookup
     }
     let answer = null;
     try {
@@ -319,8 +335,21 @@
     setTimeout(() => {
       scheduled = false;
       scan();
-    }, 200);
+    }, 80);
   }
+
+  // Full checks finish in the background, one video at a time, and their
+  // scores arrive here.
+  browser.runtime.onMessage.addListener((msg) => {
+    if (!msg || msg.type !== "verdicts") return undefined;
+    for (const [id, v] of Object.entries(msg.verdicts || {})) {
+      const current = verdicts.get(id);
+      if (current && current.user) continue;
+      verdicts.set(id, v);
+    }
+    refresh();
+    return undefined;
+  });
 
   browser.storage.onChanged.addListener((changes, area) => {
     if (area !== "sync") return;

@@ -46,6 +46,14 @@ Scoring runs in two phases:
 2. **Then the AI model** scores what has no final score, on-screen videos
    first, using title, channel, length, views, age and description, plus
    your latest 👍/👎 as examples. Its score replaces any quick guess.
+3. **Full check, in the background:** for videos in the uncertain middle
+   (scores 1–7), the extension reads the video's own page (full
+   description, tags, YouTube category), the start of its transcript and
+   its thumbnail (through the model's vision), and asks again about that
+   one video. The result counts twice as much as the card score and is
+   saved, so it only ever happens once per video. Videos about to be hidden
+   go first. A full check never makes on-screen videos wait: it is
+   cancelled and retried later whenever they need the model.
 
 Music (songs, albums, mixes, jazz/lo-fi playlists) isn't scored: it gets a
 🎵 badge and is never filtered. Obvious music titles are recognised

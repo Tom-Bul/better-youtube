@@ -3,6 +3,10 @@
 
 (function (root) {
   const DEFAULT_MODEL = "gemma3:4b";
+  // Bump when the prompt or answer format changes, so old scores are redone.
+  // Saved scores live in storage.local under "s<version>:<videoId>".
+  const SCORE_VERSION = 6;
+  const scoreKey = (id) => `s${SCORE_VERSION}:${id}`;
   const OLLAMA_URL = "http://localhost:11434";
 
   // A video is hidden when its score is below the threshold for the
@@ -56,7 +60,11 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7, "v2": -1}.
   // videos: [{ id, title, channel }]
   // corrections: [{ title, channel, vote: "good" | "junk" }], the viewer's
   // own thumbs up/down, shown to the model as examples of their taste.
-  function buildRequest(videos, model, corrections) {
+  // A full check: one video with its page, transcript and thumbnail.
+  const DEEP_NOTE = `
+This is a full check of one video. Besides the card you get what its page says (description, tags, YouTube category), the start of its transcript when there is one, and its thumbnail image. The transcript shows what the video really is, so trust it over the title. A thumbnail with a shocked face, red arrows or huge text is a clickbait sign, but a calm topic in a loud thumbnail is still judged by the topic.`;
+
+  function buildRequest(videos, model, corrections, opts = {}) {
     const lines = videos.map((v, i) => {
       const facts = [
         v.category && `YouTube category: ${v.category}`,
@@ -70,7 +78,8 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7, "v2": -1}.
       return (
         `${key(i)}: "${clean(v.title, 150)}" (${clean(v.channel, 40) || "unknown channel"})` +
         (facts ? ` [${facts}]` : "") +
-        (about ? ` - ${about}` : "")
+        (about ? ` - ${about}` : "") +
+        (v.transcript ? `\n  Transcript start: ${clean(v.transcript, 1200)}` : "")
       );
     });
     return {
@@ -82,8 +91,12 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7, "v2": -1}.
       // Cap the answer length: some models never stop when forced into JSON.
       options: { temperature: 0, num_predict: 160 },
       messages: [
-        { role: "system", content: SYSTEM_PROMPT + correctionsText(corrections) },
-        { role: "user", content: lines.join("\n") },
+        { role: "system", content: SYSTEM_PROMPT + (opts.deep ? DEEP_NOTE : "") + correctionsText(corrections) },
+        {
+          role: "user",
+          content: lines.join("\n"),
+          ...(opts.images && opts.images.length ? { images: opts.images } : {}),
+        },
       ],
     };
   }
@@ -124,30 +137,78 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7, "v2": -1}.
     return { score: Math.min(10, Math.round(score)) };
   }
 
-  // Reads the full description, tags and category from a video's watch
-  // page HTML (the ytInitialPlayerResponse JSON embedded in it). Pulls out
-  // single JSON values with regexes instead of parsing the whole object,
-  // so it keeps working when unrelated parts of the page change.
-  function parseWatchPage(html) {
-    const str = (name) => {
-      const m = html.match(new RegExp(`"${name}":("(?:[^"\\\\]|\\\\.)*")`));
-      if (!m) return "";
+  // Reads one JSON value that follows "key": in a page, by matching
+  // brackets and quotes, so it works on the huge ytInitialPlayerResponse
+  // without parsing the whole page (and keeps working when unrelated parts
+  // of it change).
+  function jsonAfter(html, key) {
+    const at = html.indexOf(`"${key}":`);
+    if (at < 0) return undefined;
+    let i = at + key.length + 3;
+    const first = html[i];
+    if (first === '"') {
+      let j = i + 1;
+      while (j < html.length && html[j] !== '"') j += html[j] === "\\" ? 2 : 1;
       try {
-        return JSON.parse(m[1]);
+        return JSON.parse(html.slice(i, j + 1));
       } catch (e) {
-        return "";
-      }
-    };
-    let tags = [];
-    const k = html.match(/"keywords":(\[(?:"(?:[^"\\]|\\.)*",?)*\])/);
-    if (k) {
-      try {
-        tags = JSON.parse(k[1]);
-      } catch (e) {
-        tags = [];
+        return undefined;
       }
     }
-    return { description: str("shortDescription"), category: str("category"), tags };
+    if (first !== "[" && first !== "{") return undefined;
+    let depth = 0;
+    let inString = false;
+    for (let j = i; j < html.length && j < i + 200000; j++) {
+      const c = html[j];
+      if (inString) {
+        if (c === "\\") j++;
+        else if (c === '"') inString = false;
+      } else if (c === '"') inString = true;
+      else if (c === "[" || c === "{") depth++;
+      else if (c === "]" || c === "}") {
+        depth--;
+        if (depth === 0) {
+          try {
+            return JSON.parse(html.slice(i, j + 1));
+          } catch (e) {
+            return undefined;
+          }
+        }
+      }
+    }
+    return undefined;
+  }
+
+  // What a video's own page says about it: full description, uploader's
+  // tags, YouTube's category, and where its captions are (manual captions
+  // in English first, then any language, then auto-generated).
+  function parseWatchPage(html) {
+    const tracks = jsonAfter(html, "captionTracks");
+    let captionUrl = "";
+    if (Array.isArray(tracks) && tracks.length) {
+      const rank = (t) => (t.kind === "asr" ? 2 : 0) + (/^en/.test(t.languageCode || "") ? 0 : 1);
+      const best = tracks.filter((t) => t && t.baseUrl).sort((a, b) => rank(a) - rank(b))[0];
+      captionUrl = best ? best.baseUrl : "";
+    }
+    const tags = jsonAfter(html, "keywords");
+    const description = jsonAfter(html, "shortDescription");
+    const category = jsonAfter(html, "category");
+    return {
+      description: typeof description === "string" ? description : "",
+      category: typeof category === "string" ? category : "",
+      tags: Array.isArray(tags) ? tags.filter((t) => typeof t === "string") : [],
+      captionUrl,
+    };
+  }
+
+  // Caption text from YouTube's json3 caption format.
+  function parseTranscript(json) {
+    const events = (json && json.events) || [];
+    return events
+      .flatMap((e) => (e.segs || []).map((s) => s.utf8 || ""))
+      .join("")
+      .replace(/\s+/g, " ")
+      .trim();
   }
 
   function shouldHide(verdict, strictness) {
@@ -201,7 +262,11 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7, "v2": -1}.
     OLLAMA_URL,
     STRICTNESS,
     MUSIC,
+    SCORE_VERSION,
+    scoreKey,
     parseWatchPage,
+    parseTranscript,
+    jsonAfter,
     SYSTEM_PROMPT,
     buildRequest,
     parseResponse,

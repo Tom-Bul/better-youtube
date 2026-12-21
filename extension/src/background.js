@@ -7,9 +7,8 @@ const F = BYT_FILTER;
 const BATCH = 12;
 const TIMEOUT_MS = 90000;
 const CACHE_LIMIT = 5000;
-// Bump when the prompt or answer format changes, so old scores are redone.
-const SCORE_VERSION = 6;
-const cacheKey = (id) => `s${SCORE_VERSION}:${id}`;
+const SCORE_VERSION = F.SCORE_VERSION;
+const cacheKey = F.scoreKey;
 const isScoreKey = (k) => /^(v|s\d+|ch\d*):/.test(k);
 const isCurrentKey = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k.startsWith(`ch${SCORE_VERSION}:`);
 const LOG_LIMIT = 300;
@@ -71,18 +70,30 @@ async function getModel() {
   return model || F.DEFAULT_MODEL;
 }
 
+// All saved scores are kept in memory too, so answering "what do we
+// already know about these 30 videos" never waits on storage.
+let memory = new Map();
+const memoryLoaded = browser.storage.local.get(null).then((all) => {
+  const prefix = `s${SCORE_VERSION}:`;
+  for (const [k, v] of Object.entries(all)) if (k.startsWith(prefix)) memory.set(k.slice(prefix.length), v);
+});
+
 async function readCache(ids) {
-  const keys = ids.map(cacheKey);
-  const found = await browser.storage.local.get(keys);
+  await memoryLoaded;
   const out = {};
-  for (const id of ids) if (found[cacheKey(id)]) out[id] = found[cacheKey(id)];
+  for (const id of ids) if (memory.has(id)) out[id] = memory.get(id);
   return out;
 }
 
 async function writeCache(verdicts) {
+  await memoryLoaded;
   const entries = {};
   const now = Date.now();
-  for (const [id, v] of Object.entries(verdicts)) entries[cacheKey(id)] = { ...v, t: now };
+  for (const [id, v] of Object.entries(verdicts)) {
+    const saved = { ...v, t: now };
+    entries[cacheKey(id)] = saved;
+    memory.set(id, saved);
+  }
   await browser.storage.local.set(entries);
 }
 
@@ -144,7 +155,9 @@ async function trimCache() {
   const keys = Object.keys(all).filter((k) => k.startsWith(`s${SCORE_VERSION}:`));
   if (keys.length <= CACHE_LIMIT) return;
   keys.sort((a, b) => (all[a].t || 0) - (all[b].t || 0));
-  await browser.storage.local.remove(keys.slice(0, keys.length - CACHE_LIMIT));
+  const dropped = keys.slice(0, keys.length - CACHE_LIMIT);
+  await browser.storage.local.remove(dropped);
+  for (const k of dropped) memory.delete(k.slice(`s${SCORE_VERSION}:`.length));
 }
 
 // Up to 10 of the viewer's latest corrections, balanced between keep and
@@ -166,15 +179,22 @@ async function loadCorrections() {
   return [...good, ...junk];
 }
 
-async function askOllama(videos, model, queuedAt = Date.now(), corrections = null, kind = "scored") {
+// opts: queuedAt (for the log), kind (log label), deep (full-check
+// prompt), images (base64 thumbnails), signal (to cancel a full check when
+// on-screen videos need the model).
+async function askOllama(videos, model, opts = {}) {
+  const { queuedAt = Date.now(), kind = "scored" } = opts;
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
+  if (opts.signal) opts.signal.addEventListener("abort", () => abort.abort());
   const started = Date.now();
   try {
     const res = await fetch(`${F.OLLAMA_URL}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(F.buildRequest(videos, model, corrections || (await recentCorrections()))),
+      body: JSON.stringify(
+        F.buildRequest(videos, model, await recentCorrections(), { deep: opts.deep, images: opts.images })
+      ),
       signal: abort.signal,
     });
     if (!res.ok) {
@@ -207,7 +227,11 @@ async function askOllama(videos, model, queuedAt = Date.now(), corrections = nul
         duration: v.duration,
         meta: v.meta,
         category: v.category,
-        why: v.category ? `with video page: ${v.category}` : undefined,
+        why: opts.deep
+          ? `full check: ${[v.category, v.transcript && "transcript", opts.images && opts.images.length && "thumbnail"]
+              .filter(Boolean)
+              .join(", ") || "no page data"}`
+          : undefined,
         score: verdicts[v.id] ? (verdicts[v.id].music ? "🎵" : verdicts[v.id].score) : null,
       })),
     });
@@ -216,9 +240,11 @@ async function askOllama(videos, model, queuedAt = Date.now(), corrections = nul
     }
     return verdicts;
   } catch (e) {
-    if (!/couldn't be read/.test(String(e.message))) {
+    const cancelled = opts.signal && opts.signal.aborted;
+    if (!cancelled && !/couldn't be read/.test(String(e.message))) {
       log({ type: "error", model, videos: videos.length, totalMs: Date.now() - started, error: String(e.message || e) });
     }
+    if (e.name === "AbortError" && opts.signal && opts.signal.aborted) throw new Error("cancelled");
     if (e.name === "AbortError") {
       throw new Error(`no answer from ${model} after ${TIMEOUT_MS / 1000} s`);
     }
@@ -231,23 +257,28 @@ async function askOllama(videos, model, queuedAt = Date.now(), corrections = nul
   }
 }
 
-// One request to Ollama at a time: a laptop runs one model call fastest
-// when it isn't competing with others.
 // One request to Ollama at a time (a laptop runs one model call fastest
 // when it isn't competing), newest first: the videos you are looking at
-// now matter more than the ones you scrolled past.
+// now matter more than the ones you scrolled past. Full checks only run
+// when nothing else is waiting, and a running one is cancelled (and put
+// back) the moment on-screen videos need the model.
 const waiting = [];
 let running = false;
+let runningDeep = null; // { abort, item } while a full check runs
 function enqueue(task) {
   return new Promise((resolve, reject) => {
     waiting.push({ task, resolve, reject });
+    if (runningDeep) runningDeep.abort.abort();
     pump();
   });
 }
 async function pump() {
   if (running) return;
   const next = waiting.pop();
-  if (!next) return;
+  if (!next) {
+    runNextDeep();
+    return;
+  }
   running = true;
   try {
     next.resolve(await next.task());
@@ -261,21 +292,19 @@ async function pump() {
 
 let lastError = null;
 
+// ---------- Full check ----------
 // The video's own page has what the card doesn't: the full description,
-// the uploader's tags and YouTube's category. Fetched only for videos the
-// model is about to hide, one at a time, with your normal YouTube session.
-const PAGE_TIMEOUT_MS = 8000;
-async function fetchVideoPage(id) {
+// the uploader's tags, YouTube's category and the captions. Together with
+// the thumbnail (read by the model's vision) they go into one more, slower
+// look at the video, run in the background with your normal YouTube
+// session, one video at a time.
+const FETCH_TIMEOUT_MS = 8000;
+async function fetchWithTimeout(url, init = {}) {
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), PAGE_TIMEOUT_MS);
+  const timer = setTimeout(() => abort.abort(), FETCH_TIMEOUT_MS);
   try {
-    const res = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`, {
-      credentials: "include",
-      signal: abort.signal,
-    });
-    if (!res.ok) return null;
-    const details = F.parseWatchPage(await res.text());
-    return details.description || details.category || details.tags.length ? details : null;
+    const res = await fetch(url, { ...init, signal: abort.signal });
+    return res.ok ? res : null;
   } catch (e) {
     return null;
   } finally {
@@ -283,33 +312,164 @@ async function fetchVideoPage(id) {
   }
 }
 
-// Second opinion before hiding. A small model's score for one video swings
-// with the other videos in its batch (the same video got 1 in one batch
-// and 6 in another). So every video the first answer would hide is asked
-// about again on its own, and the two scores are averaged. When the two
-// disagree, the average usually lands in "keep": doubt means show.
-async function scoreBatch(batch, model, strictness, queuedAt = Date.now()) {
-  const first = await enqueue(() => askOllama(batch, model, queuedAt));
-  const level = F.STRICTNESS[strictness] || F.STRICTNESS.balanced;
+async function fetchVideoPage(id) {
+  const res = await fetchWithTimeout(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`, {
+    credentials: "include",
+  });
+  if (!res) return null;
+  const details = F.parseWatchPage(await res.text());
+  return details.description || details.category || details.tags.length ? details : null;
+}
+
+async function fetchTranscript(captionUrl) {
+  if (!captionUrl || !/^https:\/\/www\.youtube\.com\/api\/timedtext/.test(captionUrl)) return "";
+  const res = await fetchWithTimeout(`${captionUrl}&fmt=json3`, { credentials: "include" });
+  if (!res) return "";
+  try {
+    return F.parseTranscript(await res.json()).slice(0, 1500);
+  } catch (e) {
+    return ""; // YouTube sometimes answers with an empty body
+  }
+}
+
+let visionWorks = true; // set false if the model refuses images
+async function fetchThumbnail(id) {
+  if (!visionWorks) return null;
+  const res = await fetchWithTimeout(`https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`);
+  if (!res) return null;
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+// Which saved scores get a full check: the uncertain middle (1-7), where a
+// wrong call hides something good or shows junk. Clear 0s and 8+, music,
+// your own votes and final rules are left alone.
+function wantsDeep(v) {
+  return !!v && !v.deep && !v.music && !v.user && !v.rule && !v.quick && v.score >= 1 && v.score <= 7;
+}
+
+const DEEP_LIMIT = 80;
+const deepQueue = new Map(); // id -> { video, tabId, verdict, at }
+function queueDeep(videos, verdicts, tabId) {
+  if (tabId == null) return;
+  // Earlier in the list = higher on the page = sooner.
+  const now = Date.now();
+  videos.forEach((v, i) => {
+    if (!wantsDeep(verdicts[v.id]) || deepQueue.has(v.id)) return;
+    deepQueue.set(v.id, { video: v, tabId, verdict: verdicts[v.id], at: now - i });
+  });
+  // Keep the newest; forget what was scrolled past long ago.
+  while (deepQueue.size > DEEP_LIMIT) deepQueue.delete(deepQueue.keys().next().value);
+  pump();
+}
+
+// Next full check: videos that are about to be hidden first (a wrong hide
+// is the worse mistake), then the newest.
+async function pickDeep() {
+  const strictness = await getStrictness();
+  let best = null;
+  for (const item of deepQueue.values()) {
+    const hides = F.shouldHide(item.verdict, strictness);
+    const rank = (hides ? 1e15 : 0) + item.at;
+    if (!best || rank > best.rank) best = { item, rank };
+  }
+  return best && best.item;
+}
+
+let deepStarting = false;
+async function runNextDeep() {
+  if (running || deepStarting || !deepQueue.size) return;
+  deepStarting = true;
+  const item = await pickDeep();
+  deepStarting = false;
+  if (!item || running || waiting.length) return pump();
+  deepQueue.delete(item.video.id);
+  running = true;
+  const abort = new AbortController();
+  runningDeep = { abort, item };
+  try {
+    await deepCheck(item, abort.signal);
+  } catch (e) {
+    if (abort.signal.aborted) deepQueue.set(item.video.id, item); // try again later
+    else log({ type: "error", kind: "full check", title: item.video.title, error: String(e.message || e) });
+  } finally {
+    runningDeep = null;
+    running = false;
+    pump();
+  }
+}
+
+async function deepCheck({ video, tabId, verdict }, signal) {
+  notifyTab(tabId, { [video.id]: { ...verdict, checking: true } });
+  const [page, image] = await Promise.all([fetchVideoPage(video.id), fetchThumbnail(video.id)]);
+  if (signal.aborted) throw new Error("cancelled");
+  let result;
+  if (page && page.category === "Music") {
+    result = { ...F.MUSIC, deep: true, category: "Music" };
+  } else {
+    const transcript = page ? await fetchTranscript(page.captionUrl) : "";
+    const full = {
+      ...video,
+      description: (page && page.description) || video.description,
+      category: page && page.category,
+      tags: page && page.tags,
+      transcript,
+    };
+    const model = await getModel();
+    let answer;
+    try {
+      answer = await askOllama([full], model, { kind: "full-check", deep: true, images: image ? [image] : [], signal });
+    } catch (e) {
+      if (!image || signal.aborted || !/image|vision|multimodal/i.test(String(e.message))) throw e;
+      visionWorks = false; // this model can't see: carry on with text only
+      answer = await askOllama([full], model, { kind: "full-check", deep: true, signal });
+    }
+    const a = answer[video.id];
+    if (!a) throw new Error("no score in the full check");
+    // The full check knows much more, so it counts twice as much as the
+    // quick look at the card.
+    result = a.music
+      ? { ...F.MUSIC, deep: true }
+      : {
+          score: Math.round((2 * a.score + verdict.score) / 3),
+          deep: true,
+          fast: verdict.score,
+          full: a.score,
+          page: !!page,
+          transcript: !!full.transcript,
+          thumbnail: !!image,
+        };
+  }
+  // A vote you gave while the check ran wins.
+  const current = (await readCache([video.id]))[video.id];
+  if (current && current.user) return;
+  await writeCache({ [video.id]: result });
+  if (!result.music) learn([video], { [video.id]: result });
+  notifyTab(tabId, { [video.id]: result });
+}
+
+function notifyTab(tabId, verdicts) {
+  if (tabId == null || !browser.tabs) return;
+  browser.tabs.sendMessage(tabId, { type: "verdicts", verdicts }).catch(() => {});
+}
+
+// Benchmark only: the benchmark's videos have no real page, so its version
+// of the full check is a solo re-look at the text for the uncertain middle,
+// weighted the same way.
+async function scoreBatch(batch, model, queuedAt = Date.now(), recheck = false) {
+  const first = await enqueue(() => askOllama(batch, model, { queuedAt }));
+  if (!recheck) return first;
   for (const v of batch) {
     const a = first[v.id];
-    if (!a || a.music || a.score >= level.threshold) continue;
-    const page = v.id.startsWith("bench") ? null : await fetchVideoPage(v.id);
-    if (page && page.category === "Music") {
-      first[v.id] = { ...F.MUSIC, first: a.score, category: "Music" };
-      continue;
-    }
-    const full = page ? { ...v, description: page.description || v.description, category: page.category, tags: page.tags } : v;
+    if (!wantsDeep(a)) continue;
     try {
-      const solo = await enqueue(() => askOllama([full], model, Date.now(), null, "second-opinion"));
-      if (solo[v.id]) {
-        const b = solo[v.id].score;
-        first[v.id] = solo[v.id].music
-          ? { ...F.MUSIC, first: a.score }
-          : { score: Math.round((a.score + b) / 2), first: a.score, second: b, page: !!page };
-      }
+      const solo = await enqueue(() => askOllama([v], model, { kind: "full-check", deep: true }));
+      const b = solo[v.id];
+      if (b) first[v.id] = b.music ? { ...F.MUSIC } : { score: Math.round((2 * b.score + a.score) / 3) };
     } catch (e) {
-      break; // keep the first answer
+      break;
     }
   }
   return first;
@@ -365,7 +525,7 @@ async function learn(videos, verdicts, weight = 1) {
 
 // Instant answers for a page's videos: saved scores, the channel shortcut,
 // then the quick pass. Never waits for the AI model.
-async function lookup(videos) {
+async function lookup(videos, tabId) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
   const known = await readCache(unique.map((v) => v.id));
   let rest = unique.filter((v) => !known[v.id]);
@@ -404,10 +564,11 @@ async function lookup(videos) {
         }),
     });
   }
+  queueDeep(unique, known, tabId);
   return { verdicts: known, quick };
 }
 
-async function classify(videos) {
+async function classify(videos, tabId) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
   const known = await readCache(unique.map((v) => v.id));
   let todo = unique.filter((v) => !known[v.id]);
@@ -419,16 +580,16 @@ async function classify(videos) {
     todo = todo.filter((v) => !guessed[v.id]);
   }
   const model = await getModel();
-  const strictness = await getStrictness();
   for (let i = 0; i < todo.length; i += BATCH) {
     const batch = todo.slice(i, i + BATCH);
     try {
       const queuedAt = Date.now();
-      const fresh = await scoreBatch(batch, model, strictness, queuedAt);
+      const fresh = await scoreBatch(batch, model, queuedAt);
       Object.assign(known, fresh);
       await writeCache(fresh);
       await recordChannelScores(batch, fresh);
       learn(batch, fresh);
+      queueDeep(batch, fresh, tabId);
       lastError = null;
     } catch (e) {
       lastError = String(e.message || e);
@@ -472,7 +633,7 @@ async function benchmark(models, strictness) {
       for (let i = 0; i < forAI.length; i += BATCH) {
         const batch = forAI.slice(i, i + BATCH);
         try {
-          const verdicts = await scoreBatch(batch, model, strictness);
+          const verdicts = await scoreBatch(batch, model, Date.now(), true);
           batch.forEach((v) => {
             if (verdicts[v.id]) scores[v.index] = verdicts[v.id].score;
           });
@@ -536,13 +697,16 @@ async function status() {
   }
 }
 
-browser.runtime.onMessage.addListener((msg) => {
-  if (msg && msg.type === "lookup") return lookup(msg.videos || []);
-  if (msg && msg.type === "classify") return classify(msg.videos || []);
+browser.runtime.onMessage.addListener((msg, sender) => {
+  const tabId = sender && sender.tab ? sender.tab.id : null;
+  if (msg && msg.type === "lookup") return lookup(msg.videos || [], tabId);
+  if (msg && msg.type === "classify") return classify(msg.videos || [], tabId);
   if (msg && msg.type === "status") return status();
   if (msg && msg.type === "clearCache") {
     return browser.storage.local.get(null).then(async (all) => {
       await browser.storage.local.remove(Object.keys(all).filter(isScoreKey));
+      memory = new Map();
+      deepQueue.clear();
       log({ type: "cache-cleared" });
       return { ok: true };
     });
