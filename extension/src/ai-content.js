@@ -71,7 +71,8 @@
   }
 
   function scan() {
-    if (!settings.aiFilter) return;
+    // Background tabs wait: the model's time goes to the tab you're looking at.
+    if (!settings.aiFilter || document.hidden) return;
     for (const card of document.querySelectorAll(CARD)) {
       // A lockup inside a rich item is the same video: handle the outer one.
       if (card.parentElement && card.parentElement.closest(CARD)) continue;
@@ -216,6 +217,7 @@
       subtree: true,
     });
     document.addEventListener("yt-navigate-finish", schedule);
+    document.addEventListener("visibilitychange", schedule);
     window.addEventListener("scroll", schedule, { passive: true });
     scan();
   });
