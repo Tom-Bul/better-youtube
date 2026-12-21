@@ -263,6 +263,23 @@ async function benchmark(models, strictness) {
   }
 }
 
+// ---------- Your corrections ----------
+// A thumbs up/down on a video overrides its score at once and is kept,
+// with the AI's original score, as labelled data for tuning the prompt
+// and for the shared database later.
+const USER_SCORE = { good: 8, junk: 1 };
+
+async function feedback(video, vote, aiScore) {
+  if (!video || !video.id || !(vote in USER_SCORE)) return { error: "bad feedback" };
+  const verdict = { score: USER_SCORE[vote], user: vote, aiScore };
+  await writeCache({ [video.id]: verdict });
+  await browser.storage.local.set({
+    [`fb:${video.id}`]: { ...video, vote, aiScore, at: new Date().toISOString() },
+  });
+  log({ type: "feedback", vote, aiScore, title: video.title, channel: video.channel });
+  return { verdict };
+}
+
 async function status() {
   const model = await getModel();
   try {
@@ -293,9 +310,13 @@ browser.runtime.onMessage.addListener((msg) => {
       .get({ strictness: "balanced" })
       .then(({ strictness }) => benchmark(msg.models || [], strictness));
   }
+  if (msg && msg.type === "feedback") return feedback(msg.video, msg.vote, msg.aiScore);
   if (msg && msg.type === "getLog") {
-    return logLoaded.then(() => ({
+    return Promise.all([logLoaded, browser.storage.local.get(null)]).then(([, all]) => ({
       entries: logEntries,
+      corrections: Object.keys(all)
+        .filter((k) => k.startsWith("fb:"))
+        .map((k) => all[k]),
       version: browser.runtime.getManifest().version,
     }));
   }

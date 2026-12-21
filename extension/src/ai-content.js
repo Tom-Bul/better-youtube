@@ -56,13 +56,68 @@
       delete card.dataset.bytVerdict;
       return;
     }
+    card.dataset.bytScore = String(v.score);
+    renderBadge(card, v);
     if (card.dataset.bytVerdict === "revealed" && card.dataset.bytId === id) return;
     const junk = BYT_FILTER.shouldHide(v, settings.strictness);
     card.dataset.bytVerdict = junk ? "junk" : "keep";
-    card.dataset.bytScore = String(v.score);
-    card.dataset.bytBadge = `${v.score}/10`;
     card.dataset.bytReason = junk ? `Filtered (${v.score}/10), click to show` : "";
   }
+
+  // Score badge with two buttons to correct the AI. Corrections override
+  // the score straight away and are saved for tuning (see the log page).
+  function renderBadge(card, v) {
+    let badge = card.querySelector(":scope > .byt-badge");
+    if (!badge) {
+      badge = document.createElement("div");
+      badge.className = "byt-badge";
+      const label = document.createElement("span");
+      const up = document.createElement("button");
+      up.type = "button";
+      up.dataset.vote = "good";
+      up.title = "Worth watching: keep videos like this";
+      up.textContent = "👍";
+      const down = document.createElement("button");
+      down.type = "button";
+      down.dataset.vote = "junk";
+      down.title = "Junk: filter videos like this";
+      down.textContent = "👎";
+      badge.append(label, up, down);
+      card.append(badge);
+    }
+    badge.firstChild.textContent = v.user ? `you: ${v.user === "good" ? "keep" : "junk"}` : `${v.score}/10`;
+    badge.dataset.user = v.user || "";
+  }
+
+  document.addEventListener(
+    "click",
+    async (e) => {
+      const button = e.target.closest && e.target.closest(".byt-badge button");
+      if (!button) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const card = button.closest("[data-byt-id]");
+      if (!card) return;
+      const video = {
+        id: card.dataset.bytId,
+        title: card.dataset.bytTitle || "",
+        channel: card.dataset.bytChannel || "",
+      };
+      const previous = verdicts.get(video.id);
+      const answer = await browser.runtime.sendMessage({
+        type: "feedback",
+        video,
+        vote: button.dataset.vote,
+        aiScore: previous ? previous.aiScore ?? previous.score : null,
+      });
+      if (answer && answer.verdict) {
+        verdicts.set(video.id, answer.verdict);
+        if (card.dataset.bytVerdict === "revealed") delete card.dataset.bytVerdict;
+        refresh();
+      }
+    },
+    true
+  );
 
   function nearViewport(el) {
     const r = el.getBoundingClientRect();
@@ -81,6 +136,8 @@
       // YouTube reuses card elements, so re-check when the video changes.
       if (card.dataset.bytId !== info.id) {
         card.dataset.bytId = info.id;
+        card.dataset.bytTitle = info.title;
+        card.dataset.bytChannel = info.channel;
         if (card.dataset.bytVerdict === "revealed") delete card.dataset.bytVerdict;
       }
       apply(card, info.id);
@@ -180,6 +237,7 @@
   document.addEventListener(
     "click",
     (e) => {
+      if (e.target.closest && e.target.closest(".byt-badge")) return;
       const card = e.target.closest && e.target.closest('[data-byt-verdict="junk"]');
       if (!card || settings.filterMode !== "blur") return;
       e.preventDefault();

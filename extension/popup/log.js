@@ -38,6 +38,7 @@ function renderBench() {
 function details(e) {
   if (e.type === "error") return e.error;
   if (e.type === "cache") return `${e.fromCache} of ${e.videos} already scored`;
+  if (e.type === "feedback") return `you said ${e.vote} (AI gave ${e.aiScore}): ${e.title}`;
   if (e.type === "unreadable") return `answer: ${e.raw}`;
   if (e.results) {
     return e.results.map((r) => `${r.score == null ? "?" : r.score}  ${r.title}`).join("\n");
@@ -54,6 +55,7 @@ function render() {
   $("summary").textContent = [
     `Version ${current.version}`,
     `${scored.length} requests, ${errors.length} errors`,
+    current.corrections && current.corrections.length ? `${current.corrections.length} corrections from you` : null,
     perVideo != null ? `last 20 requests: ${sec(perVideo)} per video` : null,
     last.length ? `output speed ${avg(last.map((e) => e.tokensPerSecond || 0)).toFixed(1)} tokens/s` : null,
     last.length ? `model load ${sec(avg(last.map((e) => e.ollamaLoadMs || 0)))} avg` : null,
