@@ -8,17 +8,20 @@
 // score replaces the quick one.
 
 (function (root) {
+  // score: what the rule gives. Junk rules hide at once; "music mix" just
+  // saves the AI a question (mixes are fine as background, never growth).
   const RULES = [
-    { test: (v) => seconds(v.duration) > 0 && seconds(v.duration) < 60, rule: "under a minute" },
+    { test: (v) => /^Mix - /.test(v.title || ""), rule: "music mix", score: 5, final: true },
+    { test: (v) => seconds(v.duration) > 0 && seconds(v.duration) < 60, rule: "under a minute", score: 1 },
     {
       test: (v) =>
         /#shorts\b|\bprank(s|ed)?\b|gone wrong|\bmukbang\b|try not to laugh|tiktok compilation|\bfails? compilation\b|\bfunniest\b/i.test(
           v.title || ""
         ),
       rule: "clickbait pattern",
+      score: 1,
     },
   ];
-  const RULE_SCORE = 1;
 
   // Confidence needed before the word model gives a score, and how much it
   // must have learned first.
@@ -78,8 +81,8 @@
   // What an AI score teaches the word model: clear scores only.
   function labelForScore(score) {
     if (typeof score !== "number") return null;
-    if (score >= 6) return "good";
-    if (score <= 3) return "junk";
+    if (score >= 7) return "good";
+    if (score <= 2) return "junk";
     return null;
   }
 
@@ -104,7 +107,9 @@
   // The quick verdict for one video, or null to leave it to the AI.
   function quickVerdict(model, v) {
     for (const r of RULES) {
-      if (r.test(v)) return { score: RULE_SCORE, quick: "rule", reason: r.rule };
+      if (!r.test(v)) continue;
+      // A final rule answer is never sent to the AI; the others are checked.
+      return r.final ? { score: r.score, rule: r.rule } : { score: r.score, quick: "rule", reason: r.rule };
     }
     const p = model ? probabilityGood(model, v) : null;
     if (p === null) return null;

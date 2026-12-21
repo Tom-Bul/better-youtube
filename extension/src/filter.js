@@ -16,9 +16,10 @@
   // Kept short: on a laptop every prompt token costs time on each request.
   const SYSTEM_PROMPT = `You rate YouTube videos for someone who wants to grow, not to be hooked. Judge what the title promises.
 0-2 junk: rage-bait, outrage/"DESTROYED"/"DISMANTLES" debates, drama, gossip, clickbait, pranks, memes, compilations, reaction videos, shouting titles.
-3-5 neutral: entertainment, gaming, music, trailers, light hobbies.
+3-5 neutral: entertainment, gaming, trailers, light hobbies. Music, albums, jazz/lo-fi/ambient/study playlists are 5: fine as background, not junk.
 6-10 growth: teaches a skill, explains science/history/ideas, serious craft or art, thoughtful long conversations, health done properly.
 Use the length too: a clip under 2 minutes is rarely growth; a long lecture, interview or documentary often is. A description, when given, says more than the title.
+Judge the substance, not the volume: a loud word ("INSANE", "MASSIVE", "Must Die") on a useful topic (tools, science, craft, a long video essay) is still 5-7; junk is when the hook IS the content.
 Examples: "Pro-Choice Student DESTROYED by Logic!" 1. "I Played 100% of Some Game" 3. "Movie Reaction! First Time Watching" 2. "How Index Funds Work" 8. "The Making of Outer Wilds - Documentary" 7.
 Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7}.`;
 

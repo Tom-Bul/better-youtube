@@ -8,7 +8,7 @@ const BATCH = 12;
 const TIMEOUT_MS = 90000;
 const CACHE_LIMIT = 5000;
 // Bump when the prompt or answer format changes, so old scores are redone.
-const SCORE_VERSION = 3;
+const SCORE_VERSION = 4;
 const cacheKey = (id) => `s${SCORE_VERSION}:${id}`;
 const isScoreKey = (k) => /^(v|s\d+|ch\d*):/.test(k);
 const isCurrentKey = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k.startsWith(`ch${SCORE_VERSION}:`);
@@ -266,12 +266,12 @@ const Q = BYT_QUICK;
 let quickModel = null;
 let quickSaveTimer = null;
 const quickLoaded = browser.storage.local.get({ quick: null }).then(async ({ quick }) => {
-  if (quick && quick.docs) {
+  if (quick && quick.docs && quick.version === SCORE_VERSION) {
     quickModel = quick;
     return;
   }
   // First run: start from the hand-labelled benchmark videos.
-  quickModel = Q.emptyModel();
+  quickModel = { ...Q.emptyModel(), version: SCORE_VERSION };
   try {
     const res = await fetch(browser.runtime.getURL("bench/benchmark.json"));
     const { videos } = await res.json();
@@ -320,7 +320,13 @@ async function lookup(videos) {
     if (q) quick[v.id] = q;
   }
   const counts = { rule: 0, words: 0 };
-  for (const q of Object.values(quick)) counts[q.quick]++;
+  for (const [id, q] of Object.entries(quick)) {
+    counts[q.quick || "rule"]++;
+    if (!q.quick) {
+      known[id] = q; // final, e.g. music mixes
+      delete quick[id];
+    }
+  }
   if (counts.rule || counts.words) {
     log({
       type: "quick",
@@ -329,8 +335,11 @@ async function lookup(videos) {
       rule: counts.rule,
       words: counts.words,
       results: rest
-        .filter((v) => quick[v.id])
-        .map((v) => ({ title: v.title, channel: v.channel, score: quick[v.id].score, why: quick[v.id].reason })),
+        .filter((v) => quick[v.id] || (known[v.id] && known[v.id].rule))
+        .map((v) => {
+          const q = quick[v.id] || known[v.id];
+          return { title: v.title, channel: v.channel, duration: v.duration, score: q.score, why: q.reason || q.rule };
+        }),
     });
   }
   return { verdicts: known, quick };
@@ -340,9 +349,6 @@ async function classify(videos) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
   const known = await readCache(unique.map((v) => v.id));
   let todo = unique.filter((v) => !known[v.id]);
-  if (unique.length > todo.length) {
-    log({ type: "cache", videos: unique.length, fromCache: unique.length - todo.length });
-  }
   const guessed = await channelGuesses(todo);
   if (Object.keys(guessed).length) {
     Object.assign(known, guessed);

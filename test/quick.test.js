@@ -15,6 +15,11 @@ test("rules catch obvious junk instantly", () => {
   assert.strictEqual(Q.quickVerdict(null, { title: "Linear algebra, lecture 3", duration: "48:00" }), null);
 });
 
+test("music mixes get a final neutral score without the AI", () => {
+  const q = Q.quickVerdict(null, { title: "Mix - Chet Baker - Almost blue" });
+  assert.deepStrictEqual(q, { score: 5, rule: "music mix" });
+});
+
 test("word model stays quiet until it has learned enough", () => {
   const m = Q.emptyModel();
   Q.train(m, { title: "Leftist DESTROYED" }, "junk");
@@ -38,4 +43,5 @@ test("labelForScore only learns from clear scores", () => {
   assert.strictEqual(Q.labelForScore(8), "good");
   assert.strictEqual(Q.labelForScore(2), "junk");
   assert.strictEqual(Q.labelForScore(5), null);
+  assert.strictEqual(Q.labelForScore(3), null);
 });

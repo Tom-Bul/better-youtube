@@ -143,7 +143,7 @@
       ? `${v.score}/10 · ${v.reason}`
       : v.quick
       ? `~${v.score}/10 quick`
-      : `${v.score}/10${v.fromChannel ? " (channel)" : ""}`;
+      : `${v.score}/10${v.rule ? ` · ${v.rule}` : v.fromChannel ? " (channel)" : ""}`;
     badge.dataset.quick = v.quick ? "1" : "";
     badge.dataset.user = v.user || "";
   }
