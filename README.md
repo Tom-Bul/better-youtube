@@ -24,7 +24,7 @@ recommendations steered by your own goals.
 
 **Quick try (lasts until you restart the browser):**
 1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on…** and pick `better-youtube-0.1.0.zip`
+2. Click **Load Temporary Add-on…** and pick `better_youtube-0.1.0.zip`
    (or `extension/manifest.json`).
 
 **Permanent install:** Zen only keeps extensions signed by Mozilla, so the
