@@ -63,7 +63,8 @@ Reply with JSON only, in the given schema. "reason" is at most 8 words.`;
       stream: false,
       think: false,
       format: RESPONSE_SCHEMA,
-      options: { temperature: 0 },
+      // Cap the answer length: some models never stop when forced into JSON.
+      options: { temperature: 0, num_predict: 40 * videos.length + 60 },
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: `Score these ${videos.length} videos:\n${lines.join("\n")}` },

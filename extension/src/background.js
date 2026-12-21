@@ -4,7 +4,8 @@
 // ever rated once.
 
 const F = BYT_FILTER;
-const BATCH = 10;
+const BATCH = 6;
+const TIMEOUT_MS = 90000;
 const CACHE_LIMIT = 5000;
 
 // Ollama refuses requests whose Origin it does not know, and a Firefox
@@ -65,13 +66,43 @@ async function trimCache() {
 }
 
 async function askOllama(videos, model) {
-  const res = await fetch(`${F.OLLAMA_URL}/api/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(F.buildRequest(videos, model)),
-  });
-  if (!res.ok) throw new Error(`Ollama answered ${res.status}`);
-  return F.parseResponse(videos, await res.json());
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
+  const started = Date.now();
+  try {
+    const res = await fetch(`${F.OLLAMA_URL}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(F.buildRequest(videos, model)),
+      signal: abort.signal,
+    });
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => "")).slice(0, 120);
+      throw new Error(`Ollama answered ${res.status} ${detail}`);
+    }
+    const body = await res.json();
+    const verdicts = F.parseResponse(videos, body);
+    console.log(
+      `Better YouTube: scored ${Object.keys(verdicts).length}/${videos.length} in ${
+        Date.now() - started
+      } ms`,
+      body.message && body.message.content
+    );
+    if (!Object.keys(verdicts).length) {
+      throw new Error("the model's answer couldn't be read");
+    }
+    return verdicts;
+  } catch (e) {
+    if (e.name === "AbortError") {
+      throw new Error(`no answer from ${model} after ${TIMEOUT_MS / 1000} s`);
+    }
+    if (e instanceof TypeError) {
+      throw new Error("can't reach Ollama on this computer (is it running?)");
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // One request to Ollama at a time: a laptop runs one model call fastest

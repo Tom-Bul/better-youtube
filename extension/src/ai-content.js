@@ -78,40 +78,55 @@
       apply(card, info.id);
       if (!verdicts.has(info.id)) pending.set(info.id, info);
     }
-    if (pending.size && !timer && Date.now() >= pausedUntil) {
+    if (pending.size && !timer && !flushing && Date.now() >= pausedUntil) {
       timer = setTimeout(flush, 250);
     }
     renderStatus();
   }
 
+  // Send a few videos at a time, top of the page first, so scores start
+  // appearing within seconds instead of after the whole page is done.
+  const CHUNK = 6;
+  let flushing = false;
+
   async function flush() {
     timer = null;
-    const batch = [...pending.values()];
-    pending = new Map();
-    if (Date.now() < pausedUntil) return;
+    if (flushing || Date.now() < pausedUntil) return;
+    const batch = [...pending.values()].slice(0, CHUNK);
     if (!batch.length) return;
+    for (const v of batch) pending.delete(v.id);
+    flushing = true;
+    waitingSince = Date.now();
+    renderStatus();
     let answer;
     try {
       answer = await browser.runtime.sendMessage({ type: "classify", videos: batch });
     } catch (e) {
-      pausedUntil = Date.now() + 60000;
-      stats.error = `can't reach the extension's background (${e.message || e})`;
-      renderStatus();
-      return;
+      answer = { error: `can't reach the extension's background (${e.message || e})` };
     }
+    flushing = false;
+    waitingSince = 0;
     for (const [id, v] of Object.entries((answer && answer.verdicts) || {})) {
       verdicts.set(id, v);
     }
     // If the model is unreachable, leave the page alone for a minute
     // instead of asking again on every scroll.
     stats.error = answer && answer.error ? answer.error : null;
-    if (stats.error) pausedUntil = Date.now() + 60000;
+    if (stats.error) {
+      pausedUntil = Date.now() + 60000;
+      for (const v of batch) pending.set(v.id, v);
+    }
     refresh();
+    if (pending.size && !stats.error) timer = setTimeout(flush, 0);
   }
 
   // A small chip in the corner that says what the filter is doing, so
   // problems are visible without opening developer tools.
   let stats = { scored: 0, hidden: 0, error: null };
+  let waitingSince = 0;
+  setInterval(() => {
+    if (waitingSince) renderStatus();
+  }, 1000);
   function renderStatus() {
     let chip = document.getElementById("byt-status");
     if (!settings.aiFilter || !settings.showScores) {
@@ -127,8 +142,9 @@
       chip.textContent = `Better YouTube AI: ${stats.error}`;
       chip.dataset.state = "error";
     } else {
+      const wait = waitingSince ? Math.round((Date.now() - waitingSince) / 1000) : 0;
       chip.textContent = `Better YouTube AI: ${stats.scored} scored, ${stats.hidden} filtered${
-        pending.size || timer ? " · scoring…" : ""
+        waitingSince ? ` · waiting for the model ${wait}s` : pending.size || timer ? " · scoring…" : ""
       }`;
       chip.dataset.state = "ok";
     }
