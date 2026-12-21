@@ -22,6 +22,55 @@
     return el ? (el.getAttribute("title") || el.textContent || "").trim() : "";
   }
 
+  // Extra facts from the card: length, views and age, badges like LIVE,
+  // and the description snippet that search results show.
+  function readDetails(card, channel) {
+    const texts = (sel) =>
+      [...card.querySelectorAll(sel)].map((el) => (el.textContent || "").trim()).filter(Boolean);
+    const badges = texts('[class*="BadgeShapeText"], [class*="badge-shape__text"], ytd-thumbnail-overlay-time-status-renderer');
+    const duration = badges.find((t) => /^\d{1,2}(:\d{2}){1,2}$/.test(t)) || "";
+    const flags = [...new Set(badges.filter((t) => /^(LIVE|SHORTS|UPCOMING|PREMIERE|NEW)$/i.test(t)))];
+    const meta = [
+      ...texts("ytd-video-meta-block .inline-metadata-item, #metadata-line span"),
+      ...texts('[class*="MetadataViewModelMetadataText"], .yt-content-metadata-view-model__metadata-text'),
+    ]
+      .filter((t, i, all) => t !== channel && t !== "•" && all.indexOf(t) === i)
+      .map((t) => (/^[\d.,]+\s*[KMB]?$/i.test(t) ? `${t} views` : t));
+    const description =
+      texts(".metadata-snippet-text, #description-text, [class*=\"DescriptionSnippet\"]")[0] || "";
+    return {
+      duration,
+      meta: [...flags, ...meta].join(", ").slice(0, 80),
+      description: description.replace(/\s+/g, " ").slice(0, 160),
+    };
+  }
+
+  // Views ("1.2M views", "4M") and ages ("3 days ago") sit in the same
+  // metadata rows as the channel name, so they must not be taken for it.
+  const NOT_CHANNEL = /^([\d.,]+\s*[KMB]?(\s*(views?|watching))?|.*\bago|streamed.*|no views)$/i;
+
+  function pageChannel() {
+    const m = location.pathname.match(/^\/(@[^/]+)/);
+    if (!m) return "";
+    return (
+      text(document.querySelector("yt-page-header-renderer h1, #channel-name #text, ytd-channel-name#channel-name #text")) ||
+      decodeURIComponent(m[1])
+    );
+  }
+
+  function readChannel(card) {
+    const candidates = [
+      card.querySelector("ytd-channel-name #text, ytd-channel-name a"),
+      card.querySelector('a[href^="/@"]'),
+      ...card.querySelectorAll('.yt-content-metadata-view-model__metadata-text, [class*="MetadataText"], [class*="metadata-text"]'),
+    ];
+    for (const el of candidates) {
+      const t = text(el);
+      if (t && t !== "•" && !NOT_CHANNEL.test(t)) return t;
+    }
+    return pageChannel(); // channel pages leave the name off each card
+  }
+
   function readCard(card) {
     const link = card.querySelector('a[href*="/watch?v="]');
     if (!link) return null; // ads, playlists, mixes
@@ -36,13 +85,9 @@
       text(card.querySelector("#video-title")) ||
       text(card.querySelector("h3 a, h3")) ||
       text(card.querySelector("a[title]"));
-    const channel =
-      text(card.querySelector("ytd-channel-name #text, ytd-channel-name a")) ||
-      text(card.querySelector('a[href^="/@"]')) ||
-      text(card.querySelector(".yt-content-metadata-view-model__metadata-text")) ||
-      text(card.querySelector('[class*="MetadataText"], [class*="metadata-text"]'));
+    const channel = readChannel(card);
     if (!title) return null;
-    return { id, title, channel };
+    return { id, title, channel, ...readDetails(card, channel) };
   }
 
   function apply(card, id) {

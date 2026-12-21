@@ -18,6 +18,7 @@
 0-2 junk: rage-bait, outrage/"DESTROYED"/"DISMANTLES" debates, drama, gossip, clickbait, pranks, memes, compilations, reaction videos, shouting titles.
 3-5 neutral: entertainment, gaming, music, trailers, light hobbies.
 6-10 growth: teaches a skill, explains science/history/ideas, serious craft or art, thoughtful long conversations, health done properly.
+Use the length too: a clip under 2 minutes is rarely growth; a long lecture, interview or documentary often is. A description, when given, says more than the title.
 Examples: "Pro-Choice Student DESTROYED by Logic!" 1. "I Played 100% of Some Game" 3. "Movie Reaction! First Time Watching" 2. "How Index Funds Work" 8. "The Making of Outer Wilds - Documentary" 7.
 Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7}.`;
 
@@ -34,6 +35,14 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7}.`;
     return { type: "object", properties, required: Object.keys(properties) };
   }
 
+  function correctionsText(corrections) {
+    if (!corrections || !corrections.length) return "";
+    const lines = corrections.map(
+      (c) => `"${clean(c.title, 100)}" (${clean(c.channel, 40) || "?"}): ${c.vote === "good" ? "keep, score 7+" : "junk, score 0-2"}`
+    );
+    return `\nThis viewer's own verdicts on similar videos (follow their taste):\n${lines.join("\n")}`;
+  }
+
   function clean(text, max) {
     return String(text || "")
       .replace(/\s+/g, " ")
@@ -42,10 +51,18 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7}.`;
   }
 
   // videos: [{ id, title, channel }]
-  function buildRequest(videos, model) {
-    const lines = videos.map(
-      (v, i) => `${key(i)}: "${clean(v.title, 150)}" (${clean(v.channel, 40) || "unknown channel"})`
-    );
+  // corrections: [{ title, channel, vote: "good" | "junk" }], the viewer's
+  // own thumbs up/down, shown to the model as examples of their taste.
+  function buildRequest(videos, model, corrections) {
+    const lines = videos.map((v, i) => {
+      const facts = [v.duration && `length ${v.duration}`, clean(v.meta, 80)].filter(Boolean).join(", ");
+      const about = clean(v.description, 160);
+      return (
+        `${key(i)}: "${clean(v.title, 150)}" (${clean(v.channel, 40) || "unknown channel"})` +
+        (facts ? ` [${facts}]` : "") +
+        (about ? ` - ${about}` : "")
+      );
+    });
     return {
       model: model || DEFAULT_MODEL,
       stream: false,
@@ -55,7 +72,7 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7}.`;
       // Cap the answer length: some models never stop when forced into JSON.
       options: { temperature: 0, num_predict: 160 },
       messages: [
-        { role: "system", content: SYSTEM_PROMPT },
+        { role: "system", content: SYSTEM_PROMPT + correctionsText(corrections) },
         { role: "user", content: lines.join("\n") },
       ],
     };

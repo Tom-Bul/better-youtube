@@ -8,7 +8,7 @@ const BATCH = 12;
 const TIMEOUT_MS = 90000;
 const CACHE_LIMIT = 5000;
 // Bump when the prompt or answer format changes, so old scores are redone.
-const SCORE_VERSION = 2;
+const SCORE_VERSION = 3;
 const cacheKey = (id) => `s${SCORE_VERSION}:${id}`;
 const isScoreKey = (k) => /^(v|s\d+|ch\d*):/.test(k);
 const isCurrentKey = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k.startsWith(`ch${SCORE_VERSION}:`);
@@ -142,7 +142,21 @@ async function trimCache() {
   await browser.storage.local.remove(keys.slice(0, keys.length - CACHE_LIMIT));
 }
 
-async function askOllama(videos, model, queuedAt = Date.now()) {
+// Up to 10 of the viewer's latest corrections, balanced between keep and
+// junk, go into the prompt as examples.
+const MAX_EXAMPLES = 10;
+async function recentCorrections() {
+  const all = await browser.storage.local.get(null);
+  const items = Object.keys(all)
+    .filter((k) => k.startsWith("fb:"))
+    .map((k) => all[k])
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const good = items.filter((c) => c.vote === "good").slice(0, MAX_EXAMPLES / 2);
+  const junk = items.filter((c) => c.vote === "junk").slice(0, MAX_EXAMPLES / 2);
+  return [...good, ...junk];
+}
+
+async function askOllama(videos, model, queuedAt = Date.now(), corrections = null) {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
   const started = Date.now();
@@ -150,7 +164,7 @@ async function askOllama(videos, model, queuedAt = Date.now()) {
     const res = await fetch(`${F.OLLAMA_URL}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(F.buildRequest(videos, model)),
+      body: JSON.stringify(F.buildRequest(videos, model, corrections || (await recentCorrections()))),
       signal: abort.signal,
     });
     if (!res.ok) {
@@ -180,6 +194,8 @@ async function askOllama(videos, model, queuedAt = Date.now()) {
       results: videos.map((v) => ({
         title: v.title,
         channel: v.channel,
+        duration: v.duration,
+        meta: v.meta,
         score: verdicts[v.id] ? verdicts[v.id].score : null,
       })),
     });

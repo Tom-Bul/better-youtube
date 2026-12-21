@@ -78,3 +78,20 @@ test("benchmark file is well formed", () => {
     assert.ok(v.target >= 0 && v.target <= 10, v.title);
   }
 });
+
+test("buildRequest includes length, views and description when known", () => {
+  const req = F.buildRequest([
+    { id: "a", title: "Lecture 1", channel: "MIT", duration: "1:12:03", meta: "2M views, 3y ago", description: "Intro to algorithms" },
+  ]);
+  assert.match(req.messages[1].content, /v0: "Lecture 1" \(MIT\) \[length 1:12:03, 2M views, 3y ago\] - Intro to algorithms/);
+});
+
+test("buildRequest adds the viewer's corrections to the prompt", () => {
+  const req = F.buildRequest(videos, "m", [
+    { title: "Chess endgames explained", channel: "X", vote: "good" },
+    { title: "Funny fails", channel: "Y", vote: "junk" },
+  ]);
+  assert.match(req.messages[0].content, /"Chess endgames explained" \(X\): keep/);
+  assert.match(req.messages[0].content, /"Funny fails" \(Y\): junk/);
+  assert.doesNotMatch(F.buildRequest(videos).messages[0].content, /viewer's own verdicts/);
+});
