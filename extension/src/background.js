@@ -8,7 +8,7 @@ const BATCH = 12;
 const TIMEOUT_MS = 90000;
 const CACHE_LIMIT = 5000;
 // Bump when the prompt or answer format changes, so old scores are redone.
-const SCORE_VERSION = 4;
+const SCORE_VERSION = 5;
 const cacheKey = (id) => `s${SCORE_VERSION}:${id}`;
 const isScoreKey = (k) => /^(v|s\d+|ch\d*):/.test(k);
 const isCurrentKey = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k.startsWith(`ch${SCORE_VERSION}:`);
@@ -166,7 +166,7 @@ async function loadCorrections() {
   return [...good, ...junk];
 }
 
-async function askOllama(videos, model, queuedAt = Date.now(), corrections = null) {
+async function askOllama(videos, model, queuedAt = Date.now(), corrections = null, kind = "scored") {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
   const started = Date.now();
@@ -185,7 +185,7 @@ async function askOllama(videos, model, queuedAt = Date.now(), corrections = nul
     const verdicts = F.parseResponse(videos, body);
     const raw = String((body.message && body.message.content) || "");
     log({
-      type: Object.keys(verdicts).length ? "scored" : "unreadable",
+      type: Object.keys(verdicts).length ? kind : "unreadable",
       model,
       videos: videos.length,
       queueMs: started - queuedAt,
@@ -259,19 +259,49 @@ async function pump() {
 
 let lastError = null;
 
+// Second opinion before hiding. A small model's score for one video swings
+// with the other videos in its batch (the same video got 1 in one batch
+// and 6 in another). So every video the first answer would hide is asked
+// about again on its own, and the two scores are averaged. When the two
+// disagree, the average usually lands in "keep": doubt means show.
+async function scoreBatch(batch, model, strictness, queuedAt = Date.now()) {
+  const first = await enqueue(() => askOllama(batch, model, queuedAt));
+  const level = F.STRICTNESS[strictness] || F.STRICTNESS.balanced;
+  for (const v of batch) {
+    const a = first[v.id];
+    if (!a || a.score >= level.threshold) continue;
+    try {
+      const solo = await enqueue(() => askOllama([v], model, Date.now(), null, "second-opinion"));
+      if (solo[v.id]) {
+        const b = solo[v.id].score;
+        first[v.id] = { score: Math.round((a.score + b) / 2), first: a.score, second: b };
+      }
+    } catch (e) {
+      break; // keep the first answer
+    }
+  }
+  return first;
+}
+
+async function getStrictness() {
+  const { strictness } = await browser.storage.sync.get({ strictness: "balanced" });
+  return strictness;
+}
+
 // ---------- Quick first pass ----------
 // Rules plus a word model that learns from every AI score and correction.
 // See quick.js. Its answers are shown at once and replaced by the AI later.
 const Q = BYT_QUICK;
+const QUICK_VERSION = 4; // bump to make the word model start over
 let quickModel = null;
 let quickSaveTimer = null;
 const quickLoaded = browser.storage.local.get({ quick: null }).then(async ({ quick }) => {
-  if (quick && quick.docs && quick.version === SCORE_VERSION) {
+  if (quick && quick.docs && quick.version === QUICK_VERSION) {
     quickModel = quick;
     return;
   }
   // First run: start from the hand-labelled benchmark videos.
-  quickModel = { ...Q.emptyModel(), version: SCORE_VERSION };
+  quickModel = { ...Q.emptyModel(), version: QUICK_VERSION };
   try {
     const res = await fetch(browser.runtime.getURL("bench/benchmark.json"));
     const { videos } = await res.json();
@@ -357,11 +387,12 @@ async function classify(videos) {
     todo = todo.filter((v) => !guessed[v.id]);
   }
   const model = await getModel();
+  const strictness = await getStrictness();
   for (let i = 0; i < todo.length; i += BATCH) {
     const batch = todo.slice(i, i + BATCH);
     try {
       const queuedAt = Date.now();
-      const fresh = await enqueue(() => askOllama(batch, model, queuedAt));
+      const fresh = await scoreBatch(batch, model, strictness, queuedAt);
       Object.assign(known, fresh);
       await writeCache(fresh);
       await recordChannelScores(batch, fresh);
@@ -398,7 +429,7 @@ async function benchmark(models, strictness) {
       for (let i = 0; i < items.length; i += BATCH) {
         const batch = items.slice(i, i + BATCH);
         try {
-          const verdicts = await enqueue(() => askOllama(batch, model));
+          const verdicts = await scoreBatch(batch, model, strictness);
           batch.forEach((v, j) => {
             if (verdicts[v.id]) scores[i + j] = verdicts[v.id].score;
           });

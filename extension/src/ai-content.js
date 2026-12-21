@@ -20,6 +20,7 @@
   const verdicts = new Map(); // videoId -> { score, quick? }
   const lookedUp = new Set(); // videos phase 1 has answered for
   const toLookUp = new Map(); // videoId -> card info, waiting for phase 1
+  const lookingUp = new Set(); // asked, answer not back yet
   let lookupTimer = null;
   let pending = new Map(); // videoId -> { id, title, channel }
   let timer = null;
@@ -201,7 +202,7 @@
       }
       apply(card, info.id);
       if (!lookedUp.has(info.id)) {
-        toLookUp.set(info.id, info);
+        if (!lookingUp.has(info.id)) toLookUp.set(info.id, info);
         continue;
       }
       // Phase 2: the AI checks what has no final score. Unscored videos go
@@ -223,14 +224,20 @@
   async function lookup() {
     lookupTimer = null;
     const batch = [...toLookUp.values()].slice(0, 200);
-    for (const v of batch) toLookUp.delete(v.id);
+    for (const v of batch) {
+      toLookUp.delete(v.id);
+      lookingUp.add(v.id);
+    }
     let answer = null;
     try {
       answer = await browser.runtime.sendMessage({ type: "lookup", videos: batch });
     } catch (e) {
       answer = null;
     }
-    for (const v of batch) lookedUp.add(v.id);
+    for (const v of batch) {
+      lookedUp.add(v.id);
+      lookingUp.delete(v.id);
+    }
     if (answer) {
       for (const [id, q] of Object.entries(answer.quick || {})) {
         if (!verdicts.has(id)) verdicts.set(id, q);

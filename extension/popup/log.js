@@ -42,14 +42,18 @@ function details(e) {
   if (e.type === "feedback") return `you said ${e.vote} (AI gave ${e.aiScore}): ${e.title}`;
   if (e.type === "unreadable") return `answer: ${e.raw}`;
   if (e.results) {
-    return e.results.map((r) => `${r.score == null ? "?" : r.score}  ${r.title}`).join("\n");
+    const lines = e.results.map(
+      (r) => `${r.score == null ? "?" : r.score}  ${r.title}${r.why ? `  (${r.why})` : ""}`
+    );
+    if (e.type === "second-opinion") lines[0] = `alone: ${lines[0]} (averaged with the batch score)`;
+    return lines.join("\n");
   }
   return "";
 }
 
 function render() {
   const entries = current.entries.slice().reverse();
-  const scored = current.entries.filter((e) => e.type === "scored");
+  const scored = current.entries.filter((e) => e.type === "scored" || e.type === "second-opinion");
   const last = scored.slice(-20);
   const errors = current.entries.filter((e) => e.type === "error" || e.type === "unreadable");
   const perVideo = avg(last.map((e) => e.totalMs / e.videos));
@@ -76,7 +80,7 @@ function render() {
       td(e.videos),
       td(sec(e.queueMs)),
       td(
-        e.type === "scored" || e.type === "unreadable"
+        e.type === "scored" || e.type === "second-opinion" || e.type === "unreadable"
           ? `${sec(e.totalMs)} (load ${sec(e.ollamaLoadMs)}, read ${e.promptTokens} tok in ${sec(
               e.promptMs
             )}, wrote ${e.outputTokens} tok in ${sec(e.outputMs)})`
