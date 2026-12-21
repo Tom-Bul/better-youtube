@@ -162,24 +162,41 @@
     );
   }
 
-  // A video that's on the page but not scored yet: a small "scoring"
-  // badge with a spinner, which turns into the real badge when it can.
+  // A video that's on the page but not scored yet: a small pill with a
+  // spinner, which grows into the real badge when the score arrives.
   function renderPending(card) {
     const badge = ensureBadge(card);
-    if (badge.dataset.loading !== "1") {
-      badge.dataset.loading = "1";
-      badge.dataset.band = "";
-      badge.dataset.quick = "";
-      badge.dataset.user = "";
-      badge.title = "Scoring this video…";
-    }
-    setLabel(badge, "scoring");
+    if (badge.dataset.loading === "1") return;
+    badge.dataset.loading = "1";
+    badge.dataset.band = "";
+    badge.dataset.quick = "";
+    badge.dataset.user = "";
+    badge.title = "Scoring this video…";
+    badge.firstChild.textContent = "";
+  }
+
+  // The spinner pill opens outward, both ways, into the finished badge,
+  // while its colour fades from dark to the band's colour (hide.css).
+  function growFromPending(badge, text) {
+    const pill = badge.isConnected && badge.offsetWidth ? badge.getBoundingClientRect() : null;
+    badge.dataset.loading = "";
+    badge.firstChild.textContent = text;
+    if (!pill || typeof badge.animate !== "function") return;
+    const done = badge.getBoundingClientRect();
+    const left = Math.max(0, Math.min(done.width - pill.width, pill.left - done.left));
+    const right = Math.max(0, done.width - left - pill.width);
+    const ease = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+    badge.animate(
+      [{ clipPath: `inset(0 ${right}px 0 ${left}px round 11px)` }, { clipPath: "inset(0 0 0 0 round 11px)" }],
+      { duration: 420, easing: ease }
+    );
+    badge.firstChild.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], { duration: 420, easing: "ease-out" });
   }
 
   function renderBadge(card, v) {
     const badge = ensureBadge(card);
-    badge.dataset.loading = "";
-    setLabel(badge, label(v));
+    if (badge.dataset.loading === "1") growFromPending(badge, label(v));
+    else setLabel(badge, label(v));
     badge.title = tooltip(v);
     badge.dataset.band = band(v);
     badge.dataset.quick = v.quick ? "1" : "";
