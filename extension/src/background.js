@@ -7,6 +7,30 @@ const F = BYT_FILTER;
 const BATCH = 12;
 const TIMEOUT_MS = 90000;
 const CACHE_LIMIT = 5000;
+const LOG_LIMIT = 300;
+
+// ---------- Log ----------
+// Every request to the model, its timings and its result go into a log
+// that the "Log" page shows and can save as a file, so problems can be
+// diagnosed without the browser's developer tools.
+let logEntries = [];
+let logLoaded = browser.storage.local.get({ log: [] }).then(({ log }) => {
+  logEntries = Array.isArray(log) ? log : [];
+});
+let logSaveTimer = null;
+
+function log(entry) {
+  logEntries.push({ at: new Date().toISOString(), ...entry });
+  if (logEntries.length > LOG_LIMIT) logEntries = logEntries.slice(-LOG_LIMIT);
+  if (!logSaveTimer) {
+    logSaveTimer = setTimeout(() => {
+      logSaveTimer = null;
+      browser.storage.local.set({ log: logEntries });
+    }, 1000);
+  }
+}
+
+const ms = (ns) => (typeof ns === "number" ? Math.round(ns / 1e6) : null);
 
 // Ollama refuses requests whose Origin it does not know, and a Firefox
 // extension's origin is a random moz-extension:// address. Dropping the
@@ -65,7 +89,7 @@ async function trimCache() {
   await browser.storage.local.remove(keys.slice(0, keys.length - CACHE_LIMIT));
 }
 
-async function askOllama(videos, model) {
+async function askOllama(videos, model, queuedAt = Date.now()) {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
   const started = Date.now();
@@ -82,18 +106,38 @@ async function askOllama(videos, model) {
     }
     const body = await res.json();
     const verdicts = F.parseResponse(videos, body);
-    console.log(
-      `Better YouTube: scored ${Object.keys(verdicts).length}/${videos.length} in ${
-        Date.now() - started
-      } ms`,
-      body.message && body.message.content
-    );
+    const raw = String((body.message && body.message.content) || "");
+    log({
+      type: Object.keys(verdicts).length ? "scored" : "unreadable",
+      model,
+      videos: videos.length,
+      queueMs: started - queuedAt,
+      totalMs: Date.now() - started,
+      ollamaLoadMs: ms(body.load_duration),
+      promptTokens: body.prompt_eval_count,
+      promptMs: ms(body.prompt_eval_duration),
+      outputTokens: body.eval_count,
+      outputMs: ms(body.eval_duration),
+      tokensPerSecond:
+        body.eval_count && body.eval_duration
+          ? Math.round((body.eval_count / body.eval_duration) * 1e9 * 10) / 10
+          : null,
+      thinking: body.message && body.message.thinking ? body.message.thinking.slice(0, 200) : undefined,
+      raw: raw.slice(0, 300),
+      results: videos.map((v) => ({
+        title: v.title,
+        channel: v.channel,
+        score: verdicts[v.id] ? verdicts[v.id].score : null,
+      })),
+    });
     if (!Object.keys(verdicts).length) {
-      const raw = String((body.message && body.message.content) || "").slice(0, 60);
-      throw new Error(`the model's answer couldn't be read: "${raw}"`);
+      throw new Error(`the model's answer couldn't be read: "${raw.slice(0, 60)}"`);
     }
     return verdicts;
   } catch (e) {
+    if (!/couldn't be read/.test(String(e.message))) {
+      log({ type: "error", model, videos: videos.length, totalMs: Date.now() - started, error: String(e.message || e) });
+    }
     if (e.name === "AbortError") {
       throw new Error(`no answer from ${model} after ${TIMEOUT_MS / 1000} s`);
     }
@@ -121,11 +165,15 @@ async function classify(videos) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
   const known = await readCache(unique.map((v) => v.id));
   const todo = unique.filter((v) => !known[v.id]);
+  if (unique.length > todo.length) {
+    log({ type: "cache", videos: unique.length, fromCache: unique.length - todo.length });
+  }
   const model = await getModel();
   for (let i = 0; i < todo.length; i += BATCH) {
     const batch = todo.slice(i, i + BATCH);
     try {
-      const fresh = await enqueue(() => askOllama(batch, model));
+      const queuedAt = Date.now();
+      const fresh = await enqueue(() => askOllama(batch, model, queuedAt));
       Object.assign(known, fresh);
       await writeCache(fresh);
       lastError = null;
@@ -157,7 +205,21 @@ browser.runtime.onMessage.addListener((msg) => {
   if (msg && msg.type === "classify") return classify(msg.videos || []);
   if (msg && msg.type === "status") return status();
   if (msg && msg.type === "clearCache") {
-    return browser.storage.local.clear().then(() => ({ ok: true }));
+    return browser.storage.local.get(null).then(async (all) => {
+      await browser.storage.local.remove(Object.keys(all).filter((k) => k.startsWith("v:")));
+      log({ type: "cache-cleared" });
+      return { ok: true };
+    });
+  }
+  if (msg && msg.type === "getLog") {
+    return logLoaded.then(() => ({
+      entries: logEntries,
+      version: browser.runtime.getManifest().version,
+    }));
+  }
+  if (msg && msg.type === "clearLog") {
+    logEntries = [];
+    return browser.storage.local.set({ log: [] }).then(() => ({ ok: true }));
   }
   return undefined;
 });

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Better YouTube log</title>
+  <link rel="stylesheet" href="log.css">
+</head>
+<body>
+  <header>
+    <h1>Better YouTube log</h1>
+    <div class="buttons">
+      <button id="refresh" type="button">Refresh</button>
+      <button id="save" type="button">Save log file</button>
+      <button id="clear" type="button">Clear</button>
+    </div>
+  </header>
+  <section id="summary"></section>
+  <table>
+    <thead>
+      <tr><th>Time</th><th>What</th><th>Videos</th><th>Waited in queue</th><th>Model time</th><th>Speed</th><th>Details</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <script src="log.js"></script>
+</body>
+</html>

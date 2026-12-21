@@ -1,0 +1,90 @@
+/* global browser */
+// Shows the background script's log and saves it as a file.
+const $ = (id) => document.getElementById(id);
+let current = { entries: [], version: "" };
+
+const sec = (ms) => (typeof ms === "number" ? `${(ms / 1000).toFixed(1)} s` : "");
+const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+
+function td(text, cls) {
+  const el = document.createElement("td");
+  el.textContent = text == null ? "" : String(text);
+  if (cls) el.className = cls;
+  return el;
+}
+
+function details(e) {
+  if (e.type === "error") return e.error;
+  if (e.type === "cache") return `${e.fromCache} of ${e.videos} already scored`;
+  if (e.type === "unreadable") return `answer: ${e.raw}`;
+  if (e.results) {
+    return e.results.map((r) => `${r.score == null ? "?" : r.score}  ${r.title}`).join("\n");
+  }
+  return "";
+}
+
+function render() {
+  const entries = current.entries.slice().reverse();
+  const scored = current.entries.filter((e) => e.type === "scored");
+  const last = scored.slice(-20);
+  const errors = current.entries.filter((e) => e.type === "error" || e.type === "unreadable");
+  const perVideo = avg(last.map((e) => e.totalMs / e.videos));
+  $("summary").textContent = [
+    `Version ${current.version}`,
+    `${scored.length} requests, ${errors.length} errors`,
+    perVideo != null ? `last 20 requests: ${sec(perVideo)} per video` : null,
+    last.length ? `output speed ${avg(last.map((e) => e.tokensPerSecond || 0)).toFixed(1)} tokens/s` : null,
+    last.length ? `model load ${sec(avg(last.map((e) => e.ollamaLoadMs || 0)))} avg` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const rows = $("rows");
+  rows.textContent = "";
+  for (const e of entries) {
+    const tr = document.createElement("tr");
+    tr.className = e.type;
+    tr.append(
+      td(new Date(e.at).toLocaleTimeString()),
+      td(e.type),
+      td(e.videos),
+      td(sec(e.queueMs)),
+      td(
+        e.type === "scored" || e.type === "unreadable"
+          ? `${sec(e.totalMs)} (load ${sec(e.ollamaLoadMs)}, read ${e.promptTokens} tok in ${sec(
+              e.promptMs
+            )}, wrote ${e.outputTokens} tok in ${sec(e.outputMs)})`
+          : sec(e.totalMs)
+      ),
+      td(e.tokensPerSecond ? `${e.tokensPerSecond} tok/s` : ""),
+      td(details(e), "details")
+    );
+    rows.append(tr);
+  }
+}
+
+async function load() {
+  current = await browser.runtime.sendMessage({ type: "getLog" });
+  render();
+}
+
+$("refresh").addEventListener("click", load);
+$("clear").addEventListener("click", async () => {
+  await browser.runtime.sendMessage({ type: "clearLog" });
+  load();
+});
+$("save").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(current, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "better-youtube-log.json";
+  document.body.append(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(a.href);
+    a.remove();
+  }, 1000);
+});
+
+load();
+setInterval(load, 5000);
