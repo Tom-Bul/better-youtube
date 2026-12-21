@@ -28,3 +28,8 @@ test("spots a page left over from an old version", () => {
   assert.ok(UI.isStale("can't reach the extension's background (Could not establish connection. Receiving end does not exist.)"));
   assert.ok(!UI.isStale("Ollama isn't running"));
 });
+
+test("fully checked videos get a tick", () => {
+  assert.strictEqual(UI.label({ score: 8, deep: true }), "8/10 ✓");
+  assert.match(UI.tooltip({ score: 8, deep: true }), /Checked in full/);
+});

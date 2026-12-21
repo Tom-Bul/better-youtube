@@ -20,7 +20,7 @@
     if (v.user) return v.user === "good" ? "👍 kept" : "👎 junk";
     if (v.music) return "🎵";
     if (v.quick) return `~${v.score}`;
-    return `${v.score}/10`;
+    return `${v.score}/10${v.deep ? " ✓" : ""}`;
   }
 
   // Plain-language reason, used in the badge tooltip and on blurred cards.
@@ -50,7 +50,12 @@
 
   function tooltip(v) {
     const head = v.music && !v.user ? "Music" : `${v.quick ? "About " : ""}${v.score}/10`;
-    return `${head}: ${why(v)}\n👍 / 👎 to correct it.`;
+    const depth = v.deep
+      ? "\nChecked in full: video page, start of the transcript and thumbnail."
+      : v.checking
+      ? "\nFull check running…"
+      : "";
+    return `${head}: ${why(v)}${depth}\n👍 / 👎 to correct it.`;
   }
 
   // Text on a filtered card when "Blur" is chosen (or while peeking).
@@ -93,6 +98,7 @@
     badge.dataset.band = band(v);
     badge.dataset.quick = v.quick ? "1" : "";
     badge.dataset.user = v.user || "";
+    badge.dataset.checking = v.checking && !v.deep ? "1" : "";
   }
 
   // Status chip in the bottom-right corner. Small by default; hover for

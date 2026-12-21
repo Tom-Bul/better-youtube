@@ -191,6 +191,11 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"] {
 html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"][data-band="good"] { box-shadow: inset 0 0 0 2px var(--byt-good); }
 html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"][data-band="junk"] { box-shadow: inset 0 0 0 2px var(--byt-junk); }
 
+/* A full check (page, transcript, thumbnail) is running: soft pulse. */
+html.byt-show-scores [data-byt-verdict] > .byt-badge[data-checking="1"] .byt-badge-score {
+  animation: byt-pulse 1.6s ease-in-out infinite;
+}
+
 /* 👍/👎 only show when you point at the video. */
 .byt-badge-votes {
   display: none;
