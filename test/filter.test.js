@@ -50,3 +50,31 @@ test("shouldHide follows the strictness threshold", () => {
   assert.strictEqual(F.shouldHide({ score: 6 }, "strict"), false);
   assert.strictEqual(F.shouldHide(undefined, "strict"), false);
 });
+
+test("summarizeBenchmark counts caught junk, kept videos and misses", () => {
+  const bench = [
+    { title: "a", label: "junk", target: 1 },
+    { title: "b", label: "junk", target: 1 },
+    { title: "c", label: "keep", target: 7 },
+    { title: "d", label: "keep", target: 5 },
+  ];
+  const s = F.summarizeBenchmark(bench, { 0: 1, 1: 6, 2: 8 }, "balanced");
+  assert.strictEqual(s.junkCaught, 50);
+  assert.strictEqual(s.keepKept, 50);
+  assert.strictEqual(s.accuracy, 50);
+  assert.strictEqual(s.unanswered, 1);
+  assert.strictEqual(s.averageError, 2);
+  assert.deepStrictEqual(
+    s.misses.map((m) => m.title),
+    ["b", "d"]
+  );
+});
+
+test("benchmark file is well formed", () => {
+  const bench = require("../extension/bench/benchmark.json");
+  assert.ok(bench.videos.length >= 50);
+  for (const v of bench.videos) {
+    assert.ok(v.title && ["junk", "keep"].includes(v.label), v.title);
+    assert.ok(v.target >= 0 && v.target <= 10, v.title);
+  }
+});

@@ -13,6 +13,28 @@ function td(text, cls) {
   return el;
 }
 
+function renderBench() {
+  const rows = $("benchRows");
+  rows.textContent = "";
+  for (const e of current.entries.filter((x) => x.type === "benchmark").reverse()) {
+    const tr = document.createElement("tr");
+    const wrong = (e.misses || [])
+      .map((m) => `${m.score == null ? "?" : m.score} (want ${m.label} ~${m.target})  ${m.title}`)
+      .join("\n");
+    tr.append(
+      td(new Date(e.at).toLocaleTimeString()),
+      td(e.model),
+      td(e.error ? `failed: ${e.error}` : `${e.accuracy}%`),
+      td(e.junkCaught != null ? `${e.junkCaught}%` : ""),
+      td(e.keepKept != null ? `${e.keepKept}%` : ""),
+      td(e.averageError),
+      td(`${sec(e.msPerVideo)} per video`),
+      td(wrong, "details")
+    );
+    rows.append(tr);
+  }
+}
+
 function details(e) {
   if (e.type === "error") return e.error;
   if (e.type === "cache") return `${e.fromCache} of ${e.videos} already scored`;
@@ -39,6 +61,7 @@ function render() {
     .filter(Boolean)
     .join(" · ");
 
+  renderBench();
   const rows = $("rows");
   rows.textContent = "";
   for (const e of entries) {
@@ -69,6 +92,24 @@ async function load() {
 }
 
 $("refresh").addEventListener("click", load);
+
+browser.storage.sync.get({ model: "gemma3:4b" }).then(({ model }) => {
+  const others = ["gemma3:4b", "gemma3:1b"].filter((m) => m !== model);
+  $("benchModels").value = [model, ...others].join(", ");
+});
+$("runBench").addEventListener("click", async () => {
+  const models = $("benchModels")
+    .value.split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
+  if (!models.length) return;
+  $("runBench").disabled = true;
+  $("runBench").textContent = "Running… (results appear below)";
+  const res = await browser.runtime.sendMessage({ type: "benchmark", models });
+  $("runBench").disabled = false;
+  $("runBench").textContent = res && res.error ? res.error : "Run benchmark";
+  load();
+});
 $("clear").addEventListener("click", async () => {
   await browser.runtime.sendMessage({ type: "clearLog" });
   load();

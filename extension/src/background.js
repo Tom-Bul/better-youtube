@@ -212,6 +212,57 @@ async function classify(videos) {
   return { verdicts: known, error: lastError };
 }
 
+// ---------- Benchmark ----------
+// Runs the hand-labelled set through one or more models, without the score
+// cache, and logs accuracy and speed, so models and prompts can be compared
+// on equal terms.
+let benchmarkRunning = false;
+
+async function benchmark(models, strictness) {
+  if (benchmarkRunning) return { error: "a benchmark is already running" };
+  benchmarkRunning = true;
+  try {
+    const res = await fetch(browser.runtime.getURL("bench/benchmark.json"));
+    const { videos } = await res.json();
+    const items = videos.map((v, i) => ({ ...v, id: `bench${i}` }));
+    const results = [];
+    for (const model of models) {
+      log({ type: "benchmark-start", model, videos: items.length });
+      const scores = {};
+      const started = Date.now();
+      let failure = null;
+      for (let i = 0; i < items.length; i += BATCH) {
+        const batch = items.slice(i, i + BATCH);
+        try {
+          const verdicts = await enqueue(() => askOllama(batch, model));
+          batch.forEach((v, j) => {
+            if (verdicts[v.id]) scores[i + j] = verdicts[v.id].score;
+          });
+        } catch (e) {
+          failure = String(e.message || e);
+          break;
+        }
+      }
+      const summary = F.summarizeBenchmark(videos, scores, strictness);
+      const entry = {
+        type: "benchmark",
+        model,
+        strictness,
+        videos: items.length,
+        totalMs: Date.now() - started,
+        msPerVideo: Math.round((Date.now() - started) / items.length),
+        error: failure,
+        ...summary,
+      };
+      log(entry);
+      results.push(entry);
+    }
+    return { results };
+  } finally {
+    benchmarkRunning = false;
+  }
+}
+
 async function status() {
   const model = await getModel();
   try {
@@ -236,6 +287,11 @@ browser.runtime.onMessage.addListener((msg) => {
       log({ type: "cache-cleared" });
       return { ok: true };
     });
+  }
+  if (msg && msg.type === "benchmark") {
+    return browser.storage.sync
+      .get({ strictness: "balanced" })
+      .then(({ strictness }) => benchmark(msg.models || [], strictness));
   }
   if (msg && msg.type === "getLog") {
     return logLoaded.then(() => ({

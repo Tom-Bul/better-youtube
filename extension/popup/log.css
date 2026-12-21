@@ -44,3 +44,15 @@ tr.error td,
 tr.unreadable td {
   color: #e74c3c;
 }
+
+h2 {
+  font-size: 15px;
+  margin: 18px 0 6px;
+}
+.bench {
+  margin-bottom: 10px;
+}
+.bench input {
+  width: 320px;
+  margin-right: 6px;
+}

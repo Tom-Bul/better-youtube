@@ -15,6 +15,17 @@
     </div>
   </header>
   <section id="summary"></section>
+  <section class="bench">
+    <h2>Benchmark</h2>
+    <p>Scores 65 hand-labelled videos with each model below (comma-separated) and reports how many it gets right and how fast it is. Takes a minute or two per model.</p>
+    <input type="text" id="benchModels" spellcheck="false">
+    <button id="runBench" type="button">Run benchmark</button>
+    <table>
+      <thead><tr><th>Time</th><th>Model</th><th>Right</th><th>Junk caught</th><th>Good kept</th><th>Avg. error</th><th>Speed</th><th>Got wrong</th></tr></thead>
+      <tbody id="benchRows"></tbody>
+    </table>
+  </section>
+  <h2>Requests</h2>
   <table>
     <thead>
       <tr><th>Time</th><th>What</th><th>Videos</th><th>Waited in queue</th><th>Model time</th><th>Speed</th><th>Details</th></tr>

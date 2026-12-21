@@ -95,7 +95,47 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7}.`;
     return verdict.score < level.threshold;
   }
 
+  // Compares scores with the hand-labelled benchmark (bench/benchmark.json).
+  // scores: { [index]: number }.
+  function summarizeBenchmark(videos, scores, strictness) {
+    let correct = 0;
+    let junkCaught = 0;
+    let junkTotal = 0;
+    let keepKept = 0;
+    let keepTotal = 0;
+    let errorSum = 0;
+    let answered = 0;
+    const misses = [];
+    videos.forEach((v, i) => {
+      const score = scores[i];
+      if (v.label === "junk") junkTotal++;
+      else keepTotal++;
+      if (typeof score !== "number") {
+        misses.push({ title: v.title, label: v.label, target: v.target, score: null });
+        return;
+      }
+      answered++;
+      errorSum += Math.abs(score - v.target);
+      const hidden = shouldHide({ score }, strictness);
+      const right = (v.label === "junk") === hidden;
+      if (right) correct++;
+      else misses.push({ title: v.title, label: v.label, target: v.target, score });
+      if (v.label === "junk" && hidden) junkCaught++;
+      if (v.label !== "junk" && !hidden) keepKept++;
+    });
+    const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
+    return {
+      accuracy: pct(correct, videos.length),
+      junkCaught: pct(junkCaught, junkTotal),
+      keepKept: pct(keepKept, keepTotal),
+      averageError: answered ? Math.round((errorSum / answered) * 10) / 10 : null,
+      unanswered: videos.length - answered,
+      misses,
+    };
+  }
+
   const api = {
+    summarizeBenchmark,
     DEFAULT_MODEL,
     OLLAMA_URL,
     STRICTNESS,
