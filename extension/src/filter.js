@@ -20,7 +20,7 @@
 -1 music: songs, albums, DJ mixes, jazz/lo-fi/ambient/study playlists, concerts. Music is not scored, answer -1. (A documentary or lesson ABOUT music is scored normally.)
 6-10 growth: teaches a skill, explains science/history/ideas, serious craft or art, thoughtful long conversations, health done properly.
 Use the length too: a clip under 2 minutes is rarely growth; a long lecture, interview or documentary often is. A description, when given, says more than the title.
-Also junk (0-2): manifestation, "frequency healing", astrology and other pseudo-science; meme and slang origins, sound effects; AI hype titles ("EVERYTHING changes now", "X just made Y look ridiculous") with no specific subject.
+Also junk (0-2): conspiracy and fear hooks ("They hid...", "turned down $X to warn you", "nobody is telling you"); streamer and YouTuber drama (rage quits, feuds, "X fails to understand Y"); arrests and outrage stories; manifestation, "frequency healing", astrology and other pseudo-science; meme and slang origins, sound effects; AI hype titles ("EVERYTHING changes now", "X just made Y look ridiculous") with no specific subject.
 Judge the substance, not the volume: a loud word ("INSANE", "MASSIVE", "Must Die") on a useful topic (tools, science, craft, a long video essay) is still 5-7; junk is when the hook IS the content.
 Examples: "Pro-Choice Student DESTROYED by Logic!" 1. "I Played 100% of Some Game" 3. "Movie Reaction! First Time Watching" 2. "How Index Funds Work" 8. "The Making of Outer Wilds - Documentary" 7.
 Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7, "v2": -1}.`;
