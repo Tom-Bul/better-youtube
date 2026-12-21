@@ -99,9 +99,48 @@ html.byt-comments ytd-engagement-panel-section-list-renderer[target-id="engageme
   --byt-font: 500 1.2rem/1 "Roboto", "Arial", sans-serif;
 }
 
-/* "Hide" mode removes filtered cards, unless you're peeking (status chip). */
-html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"] {
+/* "Hide" mode removes filtered cards, unless you're peeking (status chip).
+   Cards that were on screen when they got filtered stay as a quiet
+   placeholder instead (data-byt-soft), so the grid doesn't jump. */
+html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"]:not([data-byt-soft="1"]) {
   display: none !important;
+}
+[data-byt-verdict] > :not(.byt-badge) {
+  transition: opacity 0.45s ease, filter 0.45s ease;
+}
+html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"][data-byt-soft="1"] {
+  position: relative;
+  cursor: pointer;
+}
+html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"][data-byt-soft="1"] > :not(.byt-badge) {
+  opacity: 0.06;
+  filter: blur(6px) grayscale(1);
+  pointer-events: none;
+}
+html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"][data-byt-soft="1"] > .byt-badge {
+  display: none !important;
+}
+html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"][data-byt-soft="1"]::after {
+  content: attr(data-byt-reason);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  white-space: pre-line;
+  text-align: center;
+  font: 400 1.3rem/1.5 "Roboto", "Arial", sans-serif;
+  color: #8a8a8a;
+  border: 1px dashed rgba(138, 138, 138, 0.35);
+  border-radius: 12px;
+  animation: byt-fade-in 0.5s ease both;
+}
+html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"][data-byt-soft="1"]:hover > :not(.byt-badge) {
+  opacity: 0.2;
+}
+@keyframes byt-fade-in {
+  from { opacity: 0; }
 }
 
 /* "Blur" mode, and peeking in "Hide" mode: a calm card explaining why. */
@@ -160,7 +199,8 @@ html.byt-peek.byt-ai-hide [data-byt-verdict="junk"] {
 .byt-badge {
   display: none;
 }
-html.byt-show-scores [data-byt-score] {
+html.byt-show-scores [data-byt-score],
+html.byt-show-scores [data-byt-verdict] {
   position: relative;
 }
 html.byt-show-scores [data-byt-verdict] > .byt-badge {
@@ -178,6 +218,39 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   cursor: help;
   user-select: none;
+  overflow: hidden;
+  transition: background-color 0.35s ease, box-shadow 0.35s ease;
+  animation: byt-pop 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes byt-pop {
+  from { opacity: 0; transform: scale(0.85); }
+}
+/* Not scored yet: a dark pill with a spinner. */
+html.byt-show-scores [data-byt-verdict] > .byt-badge[data-loading="1"] {
+  background: rgba(20, 20, 20, 0.72);
+  color: rgba(255, 255, 255, 0.85);
+  cursor: progress;
+}
+.byt-badge[data-loading="1"] .byt-badge-score {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+}
+.byt-badge[data-loading="1"] .byt-badge-score::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: byt-spin 0.8s linear infinite;
+}
+.byt-badge[data-loading="1"] .byt-badge-votes {
+  display: none !important;
+}
+@keyframes byt-spin {
+  to { transform: rotate(360deg); }
 }
 html.byt-show-scores [data-byt-verdict] > .byt-badge[data-band="good"] { background: var(--byt-good); }
 html.byt-show-scores [data-byt-verdict] > .byt-badge[data-band="junk"] { background: var(--byt-junk); }
@@ -301,4 +374,13 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-checking="1"] .byt-bad
 }
 @keyframes byt-pulse {
   50% { opacity: 0.3; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .byt-badge,
+  .byt-badge .byt-badge-score::before,
+  [data-byt-verdict]::after {
+    animation-duration: 0.01s !important;
+    animation-iteration-count: 1 !important;
+  }
 }

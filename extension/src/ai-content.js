@@ -105,16 +105,31 @@
     }
     const v = verdicts.get(id);
     if (!v) {
-      // Not scored yet: leave it untouched until the model answers.
-      delete card.dataset.bytVerdict;
+      // Not scored yet: a "scoring" badge holds the spot (ui.js).
+      card.dataset.bytVerdict = "pending";
+      delete card.dataset.bytSoft;
+      BYT_UI.renderPending(card);
       return;
     }
     card.dataset.bytScore = String(v.score);
     renderBadge(card, v);
     if (card.dataset.bytVerdict === "revealed" && card.dataset.bytId === id) return;
     const junk = BYT_FILTER.shouldHide(v, settings.strictness);
+    // A video you can already see isn't pulled out of the grid (that made
+    // the page jump): it fades into a placeholder that keeps its space.
+    // Videos off screen are removed before you get to them.
+    if (junk && card.dataset.bytVerdict !== "junk") {
+      if (onScreen(card)) card.dataset.bytSoft = "1";
+      else delete card.dataset.bytSoft;
+    }
+    if (!junk) delete card.dataset.bytSoft;
     card.dataset.bytVerdict = junk ? "junk" : "keep";
     card.dataset.bytReason = junk ? BYT_UI.filteredText(v) : "";
+  }
+
+  function onScreen(el) {
+    const r = el.getBoundingClientRect();
+    return (r.width || r.height) && r.bottom > 0 && r.top < window.innerHeight;
   }
 
   // Score badge with 👍/👎 to correct the AI (drawn by ui.js). Corrections
@@ -173,6 +188,7 @@
         card.dataset.bytTitle = info.title;
         card.dataset.bytChannel = info.channel;
         if (card.dataset.bytVerdict === "revealed") delete card.dataset.bytVerdict;
+        delete card.dataset.bytSoft;
       }
       apply(card, info.id);
       if (!lookedUp.has(info.id)) {
@@ -320,7 +336,7 @@
       if (e.target.closest && e.target.closest(".byt-badge")) return;
       const card = e.target.closest && e.target.closest('[data-byt-verdict="junk"]');
       const peeking = document.documentElement.classList.contains("byt-peek");
-      if (!card || (settings.filterMode !== "blur" && !peeking)) return;
+      if (!card || (settings.filterMode !== "blur" && !peeking && card.dataset.bytSoft !== "1")) return;
       e.preventDefault();
       e.stopPropagation();
       card.dataset.bytVerdict = "revealed";

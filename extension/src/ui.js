@@ -106,7 +106,7 @@
     return `Filtered · ${kindName(v)}\n${why(v)}\nClick to show`;
   }
 
-  function renderBadge(card, v) {
+  function ensureBadge(card) {
     let badge = card.querySelector(":scope > .byt-badge");
     // A badge from an older version (e.g. a tab left open across an
     // update) has different markup: replace it.
@@ -136,7 +136,50 @@
       badge.append(text, votes);
       card.append(badge);
     }
-    badge.firstChild.textContent = label(v);
+    return badge;
+  }
+
+  // Changes the badge's words with a smooth width change and a fade, so
+  // "scoring" turning into "📚 learning · 7" (or ~7 into 8 ✓) doesn't pop.
+  function setLabel(badge, text) {
+    const span = badge.firstChild;
+    if (span.textContent === text) return;
+    const animate = badge.isConnected && span.textContent && typeof badge.animate === "function" && badge.offsetWidth;
+    const from = animate ? badge.offsetWidth : 0;
+    span.textContent = text;
+    if (!animate) return;
+    const to = badge.offsetWidth;
+    const ease = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+    if (from !== to) {
+      badge.animate([{ width: `${from}px` }, { width: `${to}px` }], { duration: 280, easing: ease });
+    }
+    span.animate(
+      [
+        { opacity: 0, transform: "translateY(3px)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 260, easing: ease }
+    );
+  }
+
+  // A video that's on the page but not scored yet: a small "scoring"
+  // badge with a spinner, which turns into the real badge when it can.
+  function renderPending(card) {
+    const badge = ensureBadge(card);
+    if (badge.dataset.loading !== "1") {
+      badge.dataset.loading = "1";
+      badge.dataset.band = "";
+      badge.dataset.quick = "";
+      badge.dataset.user = "";
+      badge.title = "Scoring this video…";
+    }
+    setLabel(badge, "scoring");
+  }
+
+  function renderBadge(card, v) {
+    const badge = ensureBadge(card);
+    badge.dataset.loading = "";
+    setLabel(badge, label(v));
     badge.title = tooltip(v);
     badge.dataset.band = band(v);
     badge.dataset.quick = v.quick ? "1" : "";
@@ -204,7 +247,7 @@
     chip.dataset.peek = peeking ? "1" : "";
   }
 
-  const api = { KIND_LOOK, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
+  const api = { renderPending, KIND_LOOK, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_UI = api;
 })(globalThis);
