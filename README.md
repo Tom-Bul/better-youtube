@@ -59,11 +59,13 @@ Saved scores remember which model gave them. After switching models, the
 old scores still show at once, as provisional ("~7"), until the new model
 has scored those videos again.
 
-Kinds and their scores: junk 1, entertainment 4, gaming 4, news & commentary 5,
-learning 7, deep dive 9, music (🎵). Lenient and Balanced hide junk; "Growth
-only" keeps just learning and deep dives (music too is hidden there).
-Small models asked for a 0–10 number put almost everything at 6, which is
-why the model now picks a kind instead.
+Kinds and their score bands: junk 0–2, entertainment 3–5, gaming 3–5,
+news & commentary 3–5, learning 6–8, deep dive 8–10, music (🎵, no score).
+The model also says whether a video is low, mid or high for its kind, which
+picks the score inside the band. Lenient hides junk; Balanced also hides
+low-effort entertainment, gaming and news; "Growth only" keeps just learning
+and deep dives (music is hidden there too). Small models asked directly for
+a 0–10 number put almost everything at 6, hence kinds plus a rating.
 
 Music (songs, albums, mixes, jazz/lo-fi playlists) isn't scored: it gets a
 🎵 badge and is never filtered. Obvious music titles are recognised

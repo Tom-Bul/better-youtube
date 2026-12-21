@@ -15,7 +15,7 @@
   // A video is hidden when its score is below the threshold for the
   // chosen strictness. Scores run from 0 (pure junk) to 10 (life-changing).
   const STRICTNESS = {
-    lenient: { label: "Lenient: only obvious junk", threshold: 2 },
+    lenient: { label: "Lenient: only obvious junk", threshold: 3 },
     balanced: { label: "Balanced", threshold: 4 },
     strict: { label: "Strict: only clearly worthwhile videos", threshold: 6 },
   };
@@ -25,16 +25,29 @@
   // kind is a clearer question. Each kind has a fixed score, so the
   // strictness levels mean something: Lenient hides junk, Balanced also
   // hides nothing else, Growth only keeps just "learn" and "deep".
+  // Each kind owns a band of scores, and the model also says how good the
+  // video is for its kind (low, mid, high), which picks the score in the
+  // band. So scores tell videos of one kind apart, and the bands keep the
+  // strictness levels meaningful: Lenient (below 3) hides junk, Balanced
+  // (below 4) also hides low-effort entertainment, gaming and news, and
+  // Growth only (below 6) keeps just learning and deep dives.
   const KINDS = {
-    junk: { score: 1, label: "junk" },
-    light: { score: 4, label: "entertainment" },
-    gaming: { score: 4, label: "gaming" },
-    news: { score: 5, label: "news & commentary" },
-    learn: { score: 7, label: "learning" },
-    deep: { score: 9, label: "deep dive" },
-    music: { score: 5, label: "music" },
+    junk: { scores: [0, 1, 2], label: "junk" },
+    light: { scores: [3, 4, 5], label: "entertainment" },
+    gaming: { scores: [3, 4, 5], label: "gaming" },
+    news: { scores: [3, 4, 5], label: "news & commentary" },
+    learn: { scores: [6, 7, 8], label: "learning" },
+    deep: { scores: [8, 9, 10], label: "deep dive" },
+    music: { scores: [5, 5, 5], label: "music" },
   };
+  for (const k of Object.values(KINDS)) k.score = k.scores[1];
+  const QUALITIES = ["low", "mid", "high"];
   const KIND_NAMES = Object.keys(KINDS);
+  // What the model may answer: "learn:high", ..., and plain "music".
+  const ANSWERS = [
+    ...KIND_NAMES.filter((k) => k !== "music").flatMap((k) => QUALITIES.map((q) => `${k}:${q}`)),
+    "music",
+  ];
 
   // Kept short: on a laptop every prompt token costs time on each request.
   const SYSTEM_PROMPT = `You sort YouTube videos for someone who wants to grow, not to be hooked. For each video pick ONE kind:
@@ -46,8 +59,9 @@ learn: teaches a skill or explains science, history, maths, engineering, ideas; 
 deep: lectures, documentaries, long thoughtful conversations, in-depth video essays.
 music: songs, albums, DJ mixes, jazz/lo-fi/ambient/study playlists, concerts. (A documentary or lesson ABOUT music is learn or deep.)
 Judge the substance, not the volume: a loud word ("INSANE", "MASSIVE") on a real topic is still learn or news; junk is when the hook IS the content. Use the length: a clip under 2 minutes is rarely learn or deep. A description, when given, says more than the title.
-Examples: "Pro-Choice Student DESTROYED by Logic!" junk. "I Played 100% of Some Game" gaming. "Movie Reaction! First Time Watching" junk. "Dune Part Three review" light. "How Index Funds Work" learn. "The Making of Outer Wilds - Documentary" deep.
-Reply with JSON only, one kind per video id, like {"v0": "gaming", "v1": "learn"}.`;
+Examples: "Pro-Choice Student DESTROYED by Logic!" junk:low. "I Played 100% of Some Game" gaming:mid. "Movie Reaction! First Time Watching" junk:mid. "Dune Part Three review" light:mid. "How Index Funds Work" learn:mid. "The Making of Outer Wilds - Documentary" deep:high.
+Then say how good it is for its kind: low (lazy, padded, clickbait-y), mid (ordinary), high (carefully made, from a real expert or craftsman, rich in substance). Music gets no rating.
+Reply with JSON only, one answer per video id, like {"v0": "gaming:mid", "v1": "learn:high", "v2": "music"}.`;
 
   // Scores are keyed by video id ("v0", "v1", ...) so a skipped or extra
   // item can't shift every score onto the wrong video.
@@ -58,7 +72,7 @@ Reply with JSON only, one kind per video id, like {"v0": "gaming", "v1": "learn"
   // its answer in markdown, writing three times as many tokens.
   function responseSchema(n) {
     const properties = {};
-    for (let i = 0; i < n; i++) properties[key(i)] = { type: "string", enum: KIND_NAMES };
+    for (let i = 0; i < n; i++) properties[key(i)] = { type: "string", enum: ANSWERS };
     return { type: "object", properties, required: Object.keys(properties) };
   }
 
@@ -128,7 +142,7 @@ This is a full check of one video. Besides the card you get what its page says (
     const content = body && body.message && body.message.content;
     if (typeof content !== "string") return {};
     const out = {};
-    const pairs = content.matchAll(/"?v(\d+)"?\s*[:=]\s*"?([a-z]+|-?\d+(?:\.\d+)?)/g);
+    const pairs = content.matchAll(/"?v(\d+)"?\s*[:=]\s*"?([a-z]+(?::[a-z]+)?|-?\d+(?:\.\d+)?)/g);
     for (const [, index, value] of pairs) {
       const video = videos[Number(index)];
       if (!video || out[video.id]) continue;
@@ -143,7 +157,13 @@ This is a full check of one video. Besides the card you get what its page says (
   const MUSIC = { score: 5, music: true, kind: "music" };
   // A kind ("learn") or, from older answers, a number.
   function verdictFor(value) {
-    if (value in KINDS) return value === "music" ? { ...MUSIC } : { score: KINDS[value].score, kind: value };
+    const [kind, quality = "mid"] = String(value).split(":");
+    if (kind in KINDS) {
+      if (kind === "music") return { ...MUSIC };
+      const found = QUALITIES.indexOf(quality);
+      const q = found === -1 ? 1 : found;
+      return { score: KINDS[kind].scores[q], kind, quality: QUALITIES[q] };
+    }
     const n = Number(value);
     if (!Number.isFinite(n)) return null;
     if (n < 0) return { ...MUSIC };

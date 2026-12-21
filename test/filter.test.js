@@ -28,7 +28,7 @@ test("parseResponse survives junk and missing keys", () => {
   assert.deepStrictEqual(F.parseResponse(videos, {}), {});
   assert.deepStrictEqual(F.parseResponse(videos, { message: { content: "nope" } }), {});
   const wrapped = { message: { content: 'Sure! {"v0": "learn", "v1": "nonsense"}' } };
-  assert.deepStrictEqual(F.parseResponse(videos, wrapped), { aaa111: { score: 7, kind: "learn" } });
+  assert.deepStrictEqual(F.parseResponse(videos, wrapped), { aaa111: { score: 7, kind: "learn", quality: "mid" } });
   const numbers = { message: { content: '{"v0": 15, "v1": 2}' } };
   assert.deepStrictEqual(F.parseResponse(videos, numbers), { aaa111: { score: 10 }, bbb222: { score: 2 } });
 });
@@ -38,10 +38,10 @@ test("the answer schema asks for one score per video id", () => {
 });
 
 test("parseResponse reads pairs out of messy answers", () => {
-  const fenced = { message: { content: '```json\n{"v0": "deep",\n "v1": "junk"\n```' } };
+  const fenced = { message: { content: '```json\n{"v0": "deep:high",\n "v1": "junk:low"\n```' } };
   assert.deepStrictEqual(F.parseResponse(videos, fenced), {
-    aaa111: { score: 9, kind: "deep" },
-    bbb222: { score: 1, kind: "junk" },
+    aaa111: { score: 10, kind: "deep", quality: "high" },
+    bbb222: { score: 0, kind: "junk", quality: "low" },
   });
 });
 
@@ -170,4 +170,17 @@ test("benchmark summary reports kind accuracy per expected kind", () => {
   assert.strictEqual(s.kindAccuracy, 67);
   assert.deepStrictEqual(s.byKind.learn, { right: 0, total: 1, pct: 0 });
   assert.deepStrictEqual(s.kindMisses, [{ title: "b", want: "learn", got: "gaming" }]);
+});
+
+test("quality picks the score inside a kind's band, and the bands keep strictness meaningful", () => {
+  const F = require("../extension/src/filter.js");
+  const vids = ["gaming:low", "gaming:high", "news:high", "learn:low", "junk:high", "music"].map((id) => ({ id }));
+  const content = JSON.stringify(Object.fromEntries(vids.map((v, i) => [`v${i}`, v.id])));
+  const out = F.parseResponse(vids, { message: { content } });
+  assert.deepStrictEqual(vids.map((v) => out[v.id].score), [3, 5, 5, 6, 2, 5]);
+  const hidden = (level) => vids.filter((v) => F.shouldHide(out[v.id], level)).map((v) => v.id);
+  assert.deepStrictEqual(hidden("lenient"), ["junk:high"]);
+  assert.deepStrictEqual(hidden("balanced"), ["gaming:low", "junk:high"]);
+  assert.deepStrictEqual(hidden("strict"), ["gaming:low", "gaming:high", "news:high", "junk:high", "music"]);
+  assert.strictEqual(F.buildRequest([{ id: "a", title: "t" }]).format.properties.v0.enum.includes("learn:high"), true);
 });
