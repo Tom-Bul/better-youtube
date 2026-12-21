@@ -55,6 +55,10 @@ Scoring runs in two phases:
    go first. A full check never makes on-screen videos wait: it is
    cancelled and retried later whenever they need the model.
 
+Saved scores remember which model gave them. After switching models, the
+old scores still show at once, as provisional ("~7"), until the new model
+has scored those videos again.
+
 Music (songs, albums, mixes, jazz/lo-fi playlists) isn't scored: it gets a
 🎵 badge and is never filtered. Obvious music titles are recognised
 instantly; the AI answers -1 for the rest.

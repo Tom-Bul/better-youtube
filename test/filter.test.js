@@ -144,3 +144,10 @@ test("deep requests carry the thumbnail and transcript", () => {
   assert.match(req.messages[0].content, /full check of one video/);
   assert.strictEqual(F.buildRequest([{ id: "a", title: "T" }], "m").messages[1].images, undefined);
 });
+
+test("switching models back makes old scores final again", () => {
+  const saved = { score: 7, model: "a" };
+  const switched = F.forModel(saved, "b");
+  assert.strictEqual(switched.quick, F.OLD_MODEL);
+  assert.deepStrictEqual(F.forModel(switched, "a"), saved);
+});

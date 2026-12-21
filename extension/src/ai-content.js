@@ -210,7 +210,7 @@
       for (const v of batch) {
         const hit = saved[BYT_FILTER.scoreKey(v.id)];
         if (hit) {
-          verdicts.set(v.id, hit);
+          verdicts.set(v.id, BYT_FILTER.forModel(hit, settings.model));
           found++;
         }
       }
@@ -356,6 +356,11 @@
     const next = { ...settings };
     for (const [key, change] of Object.entries(changes)) next[key] = change.newValue;
     settings = BYT.withDefaults(next);
+    // Another model: what's on the page becomes provisional and is scored again.
+    if (changes.model) {
+      for (const [id, v] of verdicts) verdicts.set(id, BYT_FILTER.forModel(v, settings.model));
+      pausedUntil = 0;
+    }
     applyMode();
     refresh();
     scan();

@@ -85,6 +85,23 @@ async function readCache(ids) {
   return out;
 }
 
+// Splits saved scores into final ones and ones another model gave, which
+// are shown as provisional until the current model has had its say.
+async function readScores(ids, model) {
+  const known = {};
+  const old = {};
+  for (const [id, saved] of Object.entries(await readCache(ids))) {
+    const v = F.forModel(saved, model);
+    (v.quick ? old : known)[id] = v;
+  }
+  return { known, old };
+}
+
+// Notes on each score which model gave it, so a later switch to another
+// model can tell old scores from new ones.
+const stamp = (verdicts, model) =>
+  Object.fromEntries(Object.entries(verdicts).map(([id, v]) => [id, { ...v, model }]));
+
 async function writeCache(verdicts) {
   await memoryLoaded;
   const entries = {};
@@ -103,28 +120,31 @@ async function writeCache(verdicts) {
 // channel's average straight away, without asking the model.
 const CHANNEL_MIN = 5;
 const CHANNEL_MAX_SPREAD = 1;
-const channelKey = (name) => `ch${SCORE_VERSION}:${name.trim().toLowerCase()}`;
+// Averages are kept per model. The original model's keys carry no model
+// name, so the history from before 0.8.1 still counts.
+const channelKey = (name, model) =>
+  `ch${SCORE_VERSION}:${model === F.LEGACY_MODEL ? "" : `${model}|`}${name.trim().toLowerCase()}`;
 
-async function channelGuesses(videos) {
+async function channelGuesses(videos, model) {
   const named = videos.filter((v) => v.channel && v.channel.trim());
   if (!named.length) return {};
-  const stats = await browser.storage.local.get(named.map((v) => channelKey(v.channel)));
+  const stats = await browser.storage.local.get(named.map((v) => channelKey(v.channel, model)));
   const out = {};
   for (const v of named) {
-    const s = stats[channelKey(v.channel)];
+    const s = stats[channelKey(v.channel, model)];
     if (!s || s.n < CHANNEL_MIN) continue;
     const mean = s.sum / s.n;
     const spread = Math.sqrt(Math.max(0, s.sumSq / s.n - mean * mean));
-    if (spread <= CHANNEL_MAX_SPREAD) out[v.id] = { score: Math.round(mean), fromChannel: true };
+    if (spread <= CHANNEL_MAX_SPREAD) out[v.id] = { score: Math.round(mean), fromChannel: true, model };
   }
   return out;
 }
 
-async function recordChannelScores(videos, verdicts) {
+async function recordChannelScores(videos, verdicts, model) {
   const byChannel = {};
   for (const v of videos) {
     if (!v.channel || !v.channel.trim() || !verdicts[v.id] || verdicts[v.id].music) continue;
-    (byChannel[channelKey(v.channel)] ||= []).push(verdicts[v.id].score);
+    (byChannel[channelKey(v.channel, model)] ||= []).push(verdicts[v.id].score);
   }
   const keys = Object.keys(byChannel);
   if (!keys.length) return;
@@ -179,6 +199,9 @@ async function loadCorrections() {
   return [...good, ...junk];
 }
 
+// Aborts when either does, also when one already has.
+const eitherSignal = (a, b) => (b ? AbortSignal.any([a, b]) : a);
+
 // opts: queuedAt (for the log), kind (log label), deep (full-check
 // prompt), images (base64 thumbnails), signal (to cancel a full check when
 // on-screen videos need the model).
@@ -186,7 +209,6 @@ async function askOllama(videos, model, opts = {}) {
   const { queuedAt = Date.now(), kind = "scored" } = opts;
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
-  if (opts.signal) opts.signal.addEventListener("abort", () => abort.abort());
   const started = Date.now();
   try {
     const res = await fetch(`${F.OLLAMA_URL}/api/chat`, {
@@ -195,7 +217,7 @@ async function askOllama(videos, model, opts = {}) {
       body: JSON.stringify(
         F.buildRequest(videos, model, await recentCorrections(), { deep: opts.deep, images: opts.images })
       ),
-      signal: abort.signal,
+      signal: eitherSignal(abort.signal, opts.signal),
     });
     if (!res.ok) {
       const detail = (await res.text().catch(() => "")).slice(0, 120);
@@ -299,11 +321,11 @@ let lastError = null;
 // look at the video, run in the background with your normal YouTube
 // session, one video at a time.
 const FETCH_TIMEOUT_MS = 8000;
-async function fetchWithTimeout(url, init = {}) {
+async function fetchWithTimeout(url, { signal, ...init } = {}) {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), FETCH_TIMEOUT_MS);
   try {
-    const res = await fetch(url, { ...init, signal: abort.signal });
+    const res = await fetch(url, { ...init, signal: eitherSignal(abort.signal, signal) });
     return res.ok ? res : null;
   } catch (e) {
     return null;
@@ -312,18 +334,19 @@ async function fetchWithTimeout(url, init = {}) {
   }
 }
 
-async function fetchVideoPage(id) {
+async function fetchVideoPage(id, signal) {
   const res = await fetchWithTimeout(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`, {
     credentials: "include",
+    signal,
   });
   if (!res) return null;
   const details = F.parseWatchPage(await res.text());
   return details.description || details.category || details.tags.length ? details : null;
 }
 
-async function fetchTranscript(captionUrl) {
+async function fetchTranscript(captionUrl, signal) {
   if (!captionUrl || !/^https:\/\/www\.youtube\.com\/api\/timedtext/.test(captionUrl)) return "";
-  const res = await fetchWithTimeout(`${captionUrl}&fmt=json3`, { credentials: "include" });
+  const res = await fetchWithTimeout(`${captionUrl}&fmt=json3`, { credentials: "include", signal });
   if (!res) return "";
   try {
     return F.parseTranscript(await res.json()).slice(0, 1500);
@@ -333,9 +356,9 @@ async function fetchTranscript(captionUrl) {
 }
 
 let visionWorks = true; // set false if the model refuses images
-async function fetchThumbnail(id) {
+async function fetchThumbnail(id, signal) {
   if (!visionWorks) return null;
-  const res = await fetchWithTimeout(`https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`);
+  const res = await fetchWithTimeout(`https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`, { signal });
   if (!res) return null;
   const bytes = new Uint8Array(await res.arrayBuffer());
   let binary = "";
@@ -402,14 +425,20 @@ async function runNextDeep() {
 }
 
 async function deepCheck({ video, tabId, verdict }, signal) {
+  const model = await getModel();
+  // The model was switched since this was queued: the new one scores the
+  // card first, and that queues a new full check.
+  if (F.forModel(verdict, model).quick) return;
+  if (signal.aborted) throw new Error("cancelled");
   notifyTab(tabId, { [video.id]: { ...verdict, checking: true } });
-  const [page, image] = await Promise.all([fetchVideoPage(video.id), fetchThumbnail(video.id)]);
+  const [page, image] = await Promise.all([fetchVideoPage(video.id, signal), fetchThumbnail(video.id, signal)]);
   if (signal.aborted) throw new Error("cancelled");
   let result;
   if (page && page.category === "Music") {
     result = { ...F.MUSIC, deep: true, category: "Music" };
   } else {
-    const transcript = page ? await fetchTranscript(page.captionUrl) : "";
+    const transcript = page ? await fetchTranscript(page.captionUrl, signal) : "";
+    if (signal.aborted) throw new Error("cancelled");
     const full = {
       ...video,
       description: (page && page.description) || video.description,
@@ -417,7 +446,6 @@ async function deepCheck({ video, tabId, verdict }, signal) {
       tags: page && page.tags,
       transcript,
     };
-    const model = await getModel();
     let answer;
     try {
       answer = await askOllama([full], model, { kind: "full-check", deep: true, images: image ? [image] : [], signal });
@@ -442,6 +470,7 @@ async function deepCheck({ video, tabId, verdict }, signal) {
           thumbnail: !!image,
         };
   }
+  result.model = model;
   // A vote you gave while the check ran wins.
   const current = (await readCache([video.id]))[video.id];
   if (current && current.user) return;
@@ -527,9 +556,10 @@ async function learn(videos, verdicts, weight = 1) {
 // then the quick pass. Never waits for the AI model.
 async function lookup(videos, tabId) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
-  const known = await readCache(unique.map((v) => v.id));
+  const model = await getModel();
+  const { known, old } = await readScores(unique.map((v) => v.id), model);
   let rest = unique.filter((v) => !known[v.id]);
-  const guessed = await channelGuesses(rest);
+  const guessed = await channelGuesses(rest, model);
   if (Object.keys(guessed).length) {
     Object.assign(known, guessed);
     await writeCache(guessed);
@@ -538,11 +568,13 @@ async function lookup(videos, tabId) {
   await quickLoaded;
   const quick = {};
   for (const v of rest) {
-    const q = Q.quickVerdict(quickModel, v);
+    // A score from the previous model beats a guess from the title's words.
+    const q = old[v.id] || Q.quickVerdict(quickModel, v);
     if (q) quick[v.id] = q;
   }
   const counts = { rule: 0, words: 0 };
   for (const [id, q] of Object.entries(quick)) {
+    if (q.quick === F.OLD_MODEL) continue;
     counts[q.quick || "rule"]++;
     if (!q.quick) {
       known[id] = q; // final, e.g. music mixes
@@ -553,11 +585,11 @@ async function lookup(videos, tabId) {
     log({
       type: "quick",
       videos: unique.length,
-      saved: unique.length - rest.length,
+      saved: unique.length - rest.length + Object.keys(old).length,
       rule: counts.rule,
       words: counts.words,
       results: rest
-        .filter((v) => quick[v.id] || (known[v.id] && known[v.id].rule))
+        .filter((v) => (quick[v.id] && !old[v.id]) || (known[v.id] && known[v.id].rule))
         .map((v) => {
           const q = quick[v.id] || known[v.id];
           return { title: v.title, channel: v.channel, duration: v.duration, score: q.music ? "🎵" : q.score, why: q.reason || q.rule };
@@ -570,24 +602,24 @@ async function lookup(videos, tabId) {
 
 async function classify(videos, tabId) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
-  const known = await readCache(unique.map((v) => v.id));
+  const model = await getModel();
+  const { known } = await readScores(unique.map((v) => v.id), model);
   let todo = unique.filter((v) => !known[v.id]);
-  const guessed = await channelGuesses(todo);
+  const guessed = await channelGuesses(todo, model);
   if (Object.keys(guessed).length) {
     Object.assign(known, guessed);
     await writeCache(guessed);
     log({ type: "channel", videos: Object.keys(guessed).length });
     todo = todo.filter((v) => !guessed[v.id]);
   }
-  const model = await getModel();
   for (let i = 0; i < todo.length; i += BATCH) {
     const batch = todo.slice(i, i + BATCH);
     try {
       const queuedAt = Date.now();
-      const fresh = await scoreBatch(batch, model, queuedAt);
+      const fresh = stamp(await scoreBatch(batch, model, queuedAt), model);
       Object.assign(known, fresh);
       await writeCache(fresh);
-      await recordChannelScores(batch, fresh);
+      await recordChannelScores(batch, fresh, model);
       learn(batch, fresh);
       queueDeep(batch, fresh, tabId);
       lastError = null;

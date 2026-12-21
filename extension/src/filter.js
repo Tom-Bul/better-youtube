@@ -7,6 +7,9 @@
   // Saved scores live in storage.local under "s<version>:<videoId>".
   const SCORE_VERSION = 6;
   const scoreKey = (id) => `s${SCORE_VERSION}:${id}`;
+  // Scores saved before 0.8.1 don't say which model gave them; it was this one.
+  const LEGACY_MODEL = "gemma3:4b";
+  const OLD_MODEL = "old model";
   const OLLAMA_URL = "http://localhost:11434";
 
   // A video is hidden when its score is below the threshold for the
@@ -211,6 +214,16 @@ This is a full check of one video. Besides the card you get what its page says (
       .trim();
   }
 
+  // A saved score as it counts for the model in use now: one that another
+  // model gave becomes provisional ("quick"), so it still shows at once but
+  // gets scored again. Your votes and rule answers don't depend on a model.
+  function forModel(verdict, model) {
+    if (!verdict || verdict.user || verdict.rule) return verdict;
+    if (verdict.quick && verdict.quick !== OLD_MODEL) return verdict;
+    const { quick, ...rest } = verdict;
+    return (rest.model || LEGACY_MODEL) === (model || DEFAULT_MODEL) ? rest : { ...rest, quick: OLD_MODEL };
+  }
+
   function shouldHide(verdict, strictness) {
     if (!verdict || verdict.music) return false;
     const level = STRICTNESS[strictness] || STRICTNESS.balanced;
@@ -259,6 +272,8 @@ This is a full check of one video. Besides the card you get what its page says (
   const api = {
     summarizeBenchmark,
     DEFAULT_MODEL,
+    LEGACY_MODEL,
+    OLD_MODEL,
     OLLAMA_URL,
     STRICTNESS,
     MUSIC,
@@ -270,6 +285,7 @@ This is a full check of one video. Besides the card you get what its page says (
     SYSTEM_PROMPT,
     buildRequest,
     parseResponse,
+    forModel,
     shouldHide,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

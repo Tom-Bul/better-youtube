@@ -29,6 +29,7 @@
     if (v.music) return "Music. Never scored or filtered.";
     const reason = v.quick === "rule" || v.rule ? v.reason || v.rule : "";
     if (reason) return cap(reason) + ".";
+    if (v.quick === "old model") return "Scored by your previous AI model. The current one will check it.";
     if (v.quick) return "Quick guess from the words in the title. The AI will check it.";
     if (v.fromChannel) return "Scored from this channel's other videos.";
     return v.score < 4 ? "Rated low by your local AI." : "Rated by your local AI.";
