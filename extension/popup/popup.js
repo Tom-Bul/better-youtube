@@ -8,9 +8,9 @@ function save(key, value) {
 // Short names and plain explanations for the strictness levels. The
 // thresholds themselves live in filter.js.
 const STRICTNESS_TEXT = {
-  lenient: { name: "Relaxed", hint: (t) => `Only obvious junk goes: rage-bait, pranks, drama (scores under ${t}).` },
-  balanced: { name: "Balanced", hint: (t) => `Junk and empty time-fillers go. Fun stuff stays (scores under ${t}).` },
-  strict: { name: "Growth only", hint: (t) => `Only videos that teach or deepen something stay (scores ${t} and up).` },
+  lenient: { name: "Relaxed", hint: () => "Only clear junk goes: rage-bait, drama, clickbait, pranks." },
+  balanced: { name: "Balanced", hint: () => "Junk goes, including likely junk the AI hasn't checked yet. Fun, games and news stay." },
+  strict: { name: "Growth only", hint: () => "Only 📚 learning and 🎓 deep dives stay. Fun, games, news and music are filtered too." },
 };
 const MODE_HINT = {
   hide: "Gone from the page. Click the counter in the corner to peek at them.",

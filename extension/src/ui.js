@@ -5,33 +5,69 @@
 // turns a verdict into something readable.
 
 (function (root) {
-  // Score bands, shared with hide.css through data-band.
+  // How each kind of video looks on its badge. Kinds come from the
+  // engine (BYT_FILTER.KINDS); the band picks the colour in hide.css.
+  const KIND_LOOK = {
+    junk: { icon: "🚫", name: "junk", band: "junk", about: "Rage-bait, drama, clickbait or empty filler." },
+    light: { icon: "🍿", name: "fun", band: "neutral", about: "Entertainment: fine in moderation." },
+    gaming: { icon: "🎮", name: "gaming", band: "neutral", about: "Games: fine in moderation." },
+    news: { icon: "📰", name: "news", band: "neutral", about: "News and commentary." },
+    learn: { icon: "📚", name: "learning", band: "good", about: "Teaches a skill or explains something." },
+    deep: { icon: "🎓", name: "deep dive", band: "good", about: "A lecture, documentary or long, thoughtful conversation." },
+    music: { icon: "🎵", name: "music", band: "music", about: "Music." },
+  };
+
+  // The kind of a verdict. Rules and the word model give numbers only:
+  // clear junk counts as junk, the rest keeps its number.
+  function kindOf(v) {
+    if (v.music) return "music";
+    if (v.kind && KIND_LOOK[v.kind]) return v.kind;
+    if (v.quick !== "old model" && typeof v.score === "number" && v.score <= 2) return "junk";
+    return null;
+  }
+
+  // Colour band, shared with hide.css through data-band.
   function band(v) {
     if (v.user === "good") return "good";
     if (v.user === "junk") return "junk";
-    if (v.music) return "music";
+    const k = kindOf(v);
+    if (k) return KIND_LOOK[k].band;
     if (v.score >= 6) return "good";
     if (v.score >= 4) return "neutral";
     return "junk";
   }
 
-  // Short text on the badge.
+  // Short text on the badge: an icon and a word, not a number.
+  // A trailing "?" marks a guess the AI hasn't confirmed yet.
   function label(v) {
     if (v.user) return v.user === "good" ? "👍 kept" : "👎 junk";
-    if (v.music) return "🎵";
+    const k = kindOf(v);
+    const guess = v.quick ? "?" : "";
+    const tick = v.deep ? " ✓" : "";
+    if (k === "music") return "🎵";
+    if (k) return `${KIND_LOOK[k].icon} ${KIND_LOOK[k].name}${guess}${tick}`;
+    if (v.quick === "words" && v.score >= 6) return "✨ worth it?";
     if (v.quick) return `~${v.score}`;
-    return `${v.score}/10${v.deep ? " ✓" : ""}`;
+    return `${v.score}/10${tick}`;
+  }
+
+  // Name used in sentences ("Filtered · junk").
+  function kindName(v) {
+    const k = kindOf(v);
+    return k ? KIND_LOOK[k].name : `${v.score}/10`;
   }
 
   // Plain-language reason, used in the badge tooltip and on blurred cards.
   function why(v) {
     if (v.user) return v.user === "good" ? "You marked this worth watching." : "You marked this as junk.";
-    if (v.music) return "Music. Never scored or filtered.";
+    if (v.music) return "Music. Only filtered on Growth only.";
     const reason = v.quick === "rule" || v.rule ? v.reason || v.rule : "";
     if (reason) return cap(reason) + ".";
     if (v.quick === "old model") return "Scored by your previous AI model. The current one will check it.";
     if (v.quick) return "Quick guess from the words in the title. The AI will check it.";
     if (v.fromChannel) return "Scored from this channel's other videos.";
+    const k = kindOf(v);
+    if (k) return KIND_LOOK[k].about;
     return v.score < 4 ? "Rated low by your local AI." : "Rated by your local AI.";
   }
 
@@ -50,7 +86,8 @@
   const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 
   function tooltip(v) {
-    const head = v.music && !v.user ? "Music" : `${v.quick ? "About " : ""}${v.score}/10`;
+    const k = kindOf(v);
+    const head = k ? cap(KIND_LOOK[k].name) + (v.quick ? " (guess)" : "") : `${v.quick ? "About " : ""}${v.score}/10`;
     const depth = v.deep
       ? "\nChecked in full: video page, start of the transcript and thumbnail."
       : v.checking
@@ -61,7 +98,7 @@
 
   // Text on a filtered card when "Blur" is chosen (or while peeking).
   function filteredText(v) {
-    return `Filtered · ${v.score}/10\n${why(v)}\nClick to show`;
+    return `Filtered · ${kindName(v)}\n${why(v)}\nClick to show`;
   }
 
   function renderBadge(card, v) {
@@ -162,7 +199,7 @@
     chip.dataset.peek = peeking ? "1" : "";
   }
 
-  const api = { isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
+  const api = { KIND_LOOK, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_UI = api;
 })(globalThis);
