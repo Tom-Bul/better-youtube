@@ -38,6 +38,7 @@ function renderBench() {
 function details(e) {
   if (e.type === "error") return e.error;
   if (e.type === "cache") return `${e.fromCache} of ${e.videos} already scored`;
+  if (e.type === "channel") return `${e.videos} scored from their channel's history, no model needed`;
   if (e.type === "feedback") return `you said ${e.vote} (AI gave ${e.aiScore}): ${e.title}`;
   if (e.type === "unreadable") return `answer: ${e.raw}`;
   if (e.results) {

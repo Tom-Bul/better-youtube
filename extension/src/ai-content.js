@@ -85,7 +85,9 @@
       badge.append(label, up, down);
       card.append(badge);
     }
-    badge.firstChild.textContent = v.user ? `you: ${v.user === "good" ? "keep" : "junk"}` : `${v.score}/10`;
+    badge.firstChild.textContent = v.user
+      ? `you: ${v.user === "good" ? "keep" : "junk"}`
+      : `${v.score}/10${v.fromChannel ? " (channel)" : ""}`;
     badge.dataset.user = v.user || "";
   }
 

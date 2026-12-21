@@ -10,7 +10,8 @@ const CACHE_LIMIT = 5000;
 // Bump when the prompt or answer format changes, so old scores are redone.
 const SCORE_VERSION = 2;
 const cacheKey = (id) => `s${SCORE_VERSION}:${id}`;
-const isScoreKey = (k) => /^(v|s\d+):/.test(k);
+const isScoreKey = (k) => /^(v|s\d+|ch\d*):/.test(k);
+const isCurrentKey = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k.startsWith(`ch${SCORE_VERSION}:`);
 const LOG_LIMIT = 300;
 
 // ---------- Log ----------
@@ -85,10 +86,55 @@ async function writeCache(verdicts) {
   await browser.storage.local.set(entries);
 }
 
+// ---------- Channel shortcut ----------
+// Many recommendations come from channels you've seen before. Once a
+// channel has 5+ AI scores that barely differ, new videos from it get the
+// channel's average straight away, without asking the model.
+const CHANNEL_MIN = 5;
+const CHANNEL_MAX_SPREAD = 1;
+const channelKey = (name) => `ch${SCORE_VERSION}:${name.trim().toLowerCase()}`;
+
+async function channelGuesses(videos) {
+  const named = videos.filter((v) => v.channel && v.channel.trim());
+  if (!named.length) return {};
+  const stats = await browser.storage.local.get(named.map((v) => channelKey(v.channel)));
+  const out = {};
+  for (const v of named) {
+    const s = stats[channelKey(v.channel)];
+    if (!s || s.n < CHANNEL_MIN) continue;
+    const mean = s.sum / s.n;
+    const spread = Math.sqrt(Math.max(0, s.sumSq / s.n - mean * mean));
+    if (spread <= CHANNEL_MAX_SPREAD) out[v.id] = { score: Math.round(mean), fromChannel: true };
+  }
+  return out;
+}
+
+async function recordChannelScores(videos, verdicts) {
+  const byChannel = {};
+  for (const v of videos) {
+    if (!v.channel || !v.channel.trim() || !verdicts[v.id]) continue;
+    (byChannel[channelKey(v.channel)] ||= []).push(verdicts[v.id].score);
+  }
+  const keys = Object.keys(byChannel);
+  if (!keys.length) return;
+  const stats = await browser.storage.local.get(keys);
+  const updated = {};
+  for (const k of keys) {
+    const s = stats[k] || { n: 0, sum: 0, sumSq: 0 };
+    for (const score of byChannel[k]) {
+      s.n++;
+      s.sum += score;
+      s.sumSq += score * score;
+    }
+    updated[k] = s;
+  }
+  await browser.storage.local.set(updated);
+}
+
 async function trimCache() {
   const all = await browser.storage.local.get(null);
   // Drop scores from older prompt versions, then the oldest beyond the limit.
-  const stale = Object.keys(all).filter((k) => isScoreKey(k) && !k.startsWith(`s${SCORE_VERSION}:`));
+  const stale = Object.keys(all).filter((k) => isScoreKey(k) && !isCurrentKey(k));
   if (stale.length) await browser.storage.local.remove(stale);
   const keys = Object.keys(all).filter((k) => k.startsWith(`s${SCORE_VERSION}:`));
   if (keys.length <= CACHE_LIMIT) return;
@@ -190,9 +236,16 @@ let lastError = null;
 async function classify(videos) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
   const known = await readCache(unique.map((v) => v.id));
-  const todo = unique.filter((v) => !known[v.id]);
+  let todo = unique.filter((v) => !known[v.id]);
   if (unique.length > todo.length) {
     log({ type: "cache", videos: unique.length, fromCache: unique.length - todo.length });
+  }
+  const guessed = await channelGuesses(todo);
+  if (Object.keys(guessed).length) {
+    Object.assign(known, guessed);
+    await writeCache(guessed);
+    log({ type: "channel", videos: Object.keys(guessed).length });
+    todo = todo.filter((v) => !guessed[v.id]);
   }
   const model = await getModel();
   for (let i = 0; i < todo.length; i += BATCH) {
@@ -202,6 +255,7 @@ async function classify(videos) {
       const fresh = await enqueue(() => askOllama(batch, model, queuedAt));
       Object.assign(known, fresh);
       await writeCache(fresh);
+      await recordChannelScores(batch, fresh);
       lastError = null;
     } catch (e) {
       lastError = String(e.message || e);
