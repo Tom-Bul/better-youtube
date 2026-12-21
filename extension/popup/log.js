@@ -73,17 +73,23 @@ $("clear").addEventListener("click", async () => {
   await browser.runtime.sendMessage({ type: "clearLog" });
   load();
 });
-$("save").addEventListener("click", () => {
+// Saved to Downloads/better-youtube/, always the same file name, so one
+// small folder holds the latest log.
+$("save").addEventListener("click", async () => {
   const blob = new Blob([JSON.stringify(current, null, 2)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "better-youtube-log.json";
-  document.body.append(a);
-  a.click();
-  setTimeout(() => {
-    URL.revokeObjectURL(a.href);
-    a.remove();
-  }, 1000);
+  const url = URL.createObjectURL(blob);
+  try {
+    await browser.downloads.download({
+      url,
+      filename: "better-youtube/better-youtube-log.json",
+      conflictAction: "overwrite",
+      saveAs: false,
+    });
+    $("save").textContent = "Saved to Downloads/better-youtube";
+  } catch (e) {
+    $("save").textContent = `Couldn't save: ${e.message || e}`;
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 });
 
 load();
