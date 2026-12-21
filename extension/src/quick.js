@@ -16,6 +16,15 @@
   const RULES = [
     { test: (v) => /^Mix - /.test(v.title || "") || MUSIC_WORDS.test(v.title || ""), rule: "music", music: true, final: true },
     { test: (v) => seconds(v.duration) > 0 && seconds(v.duration) < 60, rule: "under a minute", score: 1 },
+    // Rage-bait debate titles: a capitalised "DESTROYED"/"DISMANTLES" is
+    // the hook every time. Case-sensitive on purpose: "destroys" in normal
+    // writing ("how stress destroys sleep") is fine.
+    {
+      test: (v) => /\b(DESTROY(S|ED)?|DISMANTLE[SD]?|OWNED|SHUTS? DOWN|HUMILIAT(ES|ED)|MELTDOWN|TRIGGERED|SCHOOLED)\b/.test(v.title || ""),
+      rule: "rage-bait title",
+      score: 1,
+      final: true,
+    },
     {
       test: (v) =>
         /#shorts\b|\bprank(s|ed)?\b|gone wrong|\bmukbang\b|try not to laugh|tiktok compilation|\bfails? compilation\b|\bfunniest\b/i.test(

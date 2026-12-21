@@ -458,12 +458,23 @@ async function benchmark(models, strictness) {
       const scores = {};
       const started = Date.now();
       let failure = null;
-      for (let i = 0; i < items.length; i += BATCH) {
-        const batch = items.slice(i, i + BATCH);
+      // Same pipeline as on the page: rules first (not the word model,
+      // which was seeded from these very videos), then the AI for the rest.
+      let byRule = 0;
+      items.forEach((v, i) => {
+        const q = Q.quickVerdict(null, v);
+        if (q) {
+          scores[i] = q.score;
+          byRule++;
+        }
+      });
+      const forAI = items.map((v, i) => ({ ...v, index: i })).filter((v) => scores[v.index] === undefined);
+      for (let i = 0; i < forAI.length; i += BATCH) {
+        const batch = forAI.slice(i, i + BATCH);
         try {
           const verdicts = await scoreBatch(batch, model, strictness);
-          batch.forEach((v, j) => {
-            if (verdicts[v.id]) scores[i + j] = verdicts[v.id].score;
+          batch.forEach((v) => {
+            if (verdicts[v.id]) scores[v.index] = verdicts[v.id].score;
           });
         } catch (e) {
           failure = String(e.message || e);
@@ -479,6 +490,7 @@ async function benchmark(models, strictness) {
         totalMs: Date.now() - started,
         msPerVideo: Math.round((Date.now() - started) / items.length),
         error: failure,
+        byRule,
         ...summary,
       };
       log(entry);

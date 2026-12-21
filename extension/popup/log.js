@@ -23,7 +23,7 @@ function renderBench() {
       .join("\n");
     tr.append(
       td(new Date(e.at).toLocaleTimeString()),
-      td(e.model),
+      td(e.byRule ? `${e.model} (+ ${e.byRule} by rules)` : e.model),
       td(e.error ? `failed: ${e.error}` : `${e.accuracy}%`),
       td(e.junkCaught != null ? `${e.junkCaught}%` : ""),
       td(e.keepKept != null ? `${e.keepKept}%` : ""),
