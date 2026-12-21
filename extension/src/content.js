@@ -35,7 +35,8 @@
   function renderCalmHome() {
     const existing = document.getElementById(CALM_ID);
     const onHome = location.pathname === "/";
-    if (!settings.homeFeed || !onHome) {
+    // "Your home page" (home.js) takes over the home page when it's on.
+    if (!settings.homeFeed || !onHome || settings.myHome) {
       if (existing) existing.remove();
       return;
     }

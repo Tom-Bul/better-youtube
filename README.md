@@ -79,6 +79,14 @@ The panel's "Open log" page lists every model request with timings, runs a
 65-video hand-labelled benchmark (`extension/bench/benchmark.json`) against
 any models, and saves the log to `Downloads/better-youtube/`.
 
+Library (0.10.0): every video YouTube shows you is remembered with its
+title, channel, length, views, age and where it appeared, along with how
+much of it you watched (time per day, kept for the weekly view). Full checks
+also name 1–3 themes per video; themes of good videos (6+ or 👍), weighted
+by what you open and finish, become suggested goals. All of it stays in the
+browser's local storage on your computer. The optional home page ("Home
+page" switch) shows it as shelves and a library.
+
 Coming next: recommendations steered by your own goals. Roadmap:
 https://claude.ai/artifact/4YNVU5NNNtKndCVbLiiova
 

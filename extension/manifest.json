@@ -30,10 +30,12 @@
         "src/content.js",
         "src/ui.js",
         "src/ai-content.js",
-        "src/watch.js"
+        "src/watch.js",
+        "src/home.js"
       ],
       "css": [
-        "src/hide.css"
+        "src/hide.css",
+        "src/home.css"
       ],
       "run_at": "document_start"
     }
