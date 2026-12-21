@@ -13,7 +13,7 @@
   ].join(",");
 
   let settings = BYT.withDefaults({});
-  const verdicts = new Map(); // videoId -> { score, reason }
+  const verdicts = new Map(); // videoId -> { score }
   let pending = new Map(); // videoId -> { id, title, channel }
   let timer = null;
   let pausedUntil = 0; // after an error, wait before asking the model again
@@ -59,8 +59,8 @@
     const junk = BYT_FILTER.shouldHide(v, settings.strictness);
     card.dataset.bytVerdict = junk ? "junk" : "keep";
     card.dataset.bytScore = String(v.score);
-    card.dataset.bytBadge = `${v.score}/10 · ${v.reason || ""}`;
-    card.dataset.bytReason = junk ? `Filtered: ${v.reason || "low value"} (click to show)` : "";
+    card.dataset.bytBadge = `${v.score}/10`;
+    card.dataset.bytReason = junk ? `Filtered (${v.score}/10), click to show` : "";
   }
 
   function scan() {
@@ -86,7 +86,7 @@
 
   // Send a few videos at a time, top of the page first, so scores start
   // appearing within seconds instead of after the whole page is done.
-  const CHUNK = 6;
+  const CHUNK = 12;
   let flushing = false;
 
   async function flush() {

@@ -4,7 +4,7 @@
 // ever rated once.
 
 const F = BYT_FILTER;
-const BATCH = 6;
+const BATCH = 12;
 const TIMEOUT_MS = 90000;
 const CACHE_LIMIT = 5000;
 

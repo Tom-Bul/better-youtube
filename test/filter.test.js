@@ -16,30 +16,25 @@ test("buildRequest lists every video and turns thinking off", () => {
   assert.match(req.messages[1].content, /1\. "I TROLLED/);
 });
 
-test("parseResponse maps scores back to video ids", () => {
-  const body = {
-    message: {
-      content: JSON.stringify({
-        verdicts: [
-          { i: 0, score: 8, reason: "explains investing" },
-          { i: 1, score: 1, reason: "prank clickbait" },
-          { i: 7, score: 3, reason: "no such video" },
-        ],
-      }),
-    },
-  };
-  const out = F.parseResponse(videos, body);
-  assert.deepStrictEqual(out, {
-    aaa111: { score: 8, reason: "explains investing" },
-    bbb222: { score: 1, reason: "prank clickbait" },
+test("parseResponse maps scores back to video ids in order", () => {
+  const body = { message: { content: JSON.stringify({ scores: [8, 1, 3] }) } };
+  assert.deepStrictEqual(F.parseResponse(videos, body), {
+    aaa111: { score: 8 },
+    bbb222: { score: 1 },
   });
 });
 
 test("parseResponse survives junk", () => {
   assert.deepStrictEqual(F.parseResponse(videos, {}), {});
   assert.deepStrictEqual(F.parseResponse(videos, { message: { content: "nope" } }), {});
-  const wrapped = { message: { content: 'Sure! {"verdicts":[{"i":0,"score":15,"reason":"x"}]}' } };
-  assert.strictEqual(F.parseResponse(videos, wrapped).aaa111.score, 10);
+  const wrapped = { message: { content: 'Sure! {"scores":[15,"x"]}' } };
+  assert.deepStrictEqual(F.parseResponse(videos, wrapped), { aaa111: { score: 10 } });
+});
+
+test("the answer schema asks for exactly one score per video", () => {
+  const req = F.buildRequest(videos);
+  assert.strictEqual(req.format.properties.scores.minItems, 2);
+  assert.strictEqual(req.format.properties.scores.maxItems, 2);
 });
 
 test("shouldHide follows the strictness threshold", () => {

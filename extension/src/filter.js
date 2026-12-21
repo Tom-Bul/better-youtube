@@ -25,26 +25,24 @@ Judge the substance the title promises, not the topic alone. A video about money
 Shouting capitals, emoji storms, "you won't believe", "destroyed", "exposed" usually signal junk.
 If you cannot tell, score 4.
 
-Reply with JSON only, in the given schema. "reason" is at most 8 words.`;
+Reply with JSON only: {"scores": [...]}, one integer per video, in the same order as the list.`;
 
-  const RESPONSE_SCHEMA = {
-    type: "object",
-    properties: {
-      verdicts: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            i: { type: "integer" },
-            score: { type: "integer", minimum: 0, maximum: 10 },
-            reason: { type: "string" },
-          },
-          required: ["i", "score", "reason"],
+  // Only numbers come back: every token the model writes costs time on a
+  // laptop, so no explanations.
+  function responseSchema(n) {
+    return {
+      type: "object",
+      properties: {
+        scores: {
+          type: "array",
+          items: { type: "integer", minimum: 0, maximum: 10 },
+          minItems: n,
+          maxItems: n,
         },
       },
-    },
-    required: ["verdicts"],
-  };
+      required: ["scores"],
+    };
+  }
 
   function clean(text, max) {
     return String(text || "")
@@ -62,9 +60,10 @@ Reply with JSON only, in the given schema. "reason" is at most 8 words.`;
       model: model || DEFAULT_MODEL,
       stream: false,
       think: false,
-      format: RESPONSE_SCHEMA,
+      format: responseSchema(videos.length),
+      keep_alive: "30m",
       // Cap the answer length: some models never stop when forced into JSON.
-      options: { temperature: 0, num_predict: 40 * videos.length + 60 },
+      options: { temperature: 0, num_predict: 4 * videos.length + 20 },
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: `Score these ${videos.length} videos:\n${lines.join("\n")}` },
@@ -72,7 +71,7 @@ Reply with JSON only, in the given schema. "reason" is at most 8 words.`;
     };
   }
 
-  // Returns { [videoId]: { score, reason } } for the videos the model rated.
+  // Returns { [videoId]: { score } } for the videos the model rated.
   function parseResponse(videos, body) {
     const content = body && body.message && body.message.content;
     if (typeof content !== "string") return {};
@@ -88,16 +87,14 @@ Reply with JSON only, in the given schema. "reason" is at most 8 words.`;
         return {};
       }
     }
+    const scores = Array.isArray(data) ? data : data && data.scores;
     const out = {};
-    for (const v of (data && data.verdicts) || []) {
-      const video = videos[v && v.i];
-      const score = Number(v && v.score);
-      if (!video || !Number.isFinite(score)) continue;
-      out[video.id] = {
-        score: Math.max(0, Math.min(10, Math.round(score))),
-        reason: clean(v.reason, 80),
-      };
-    }
+    if (!Array.isArray(scores)) return out;
+    scores.forEach((raw, i) => {
+      const score = Number(raw);
+      if (!videos[i] || !Number.isFinite(score)) return;
+      out[videos[i].id] = { score: Math.max(0, Math.min(10, Math.round(score))) };
+    });
     return out;
   }
 
