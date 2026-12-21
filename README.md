@@ -37,7 +37,16 @@ Setup on a Mac:
 If the panel says Ollama is blocking the extension, run
 `launchctl setenv OLLAMA_ORIGINS "moz-extension://*"` and restart Ollama.
 
-Coming next: recommendations steered by your own goals.
+Each video gets a score badge with 👍/👎 buttons: a vote overrides the score
+and is kept as labelled data. Channels whose videos score consistently (5+
+scores within 1 point) are scored from their history without the model.
+
+The panel's "Open log" page lists every model request with timings, runs a
+65-video hand-labelled benchmark (`extension/bench/benchmark.json`) against
+any models, and saves the log to `Downloads/better-youtube/`.
+
+Coming next: recommendations steered by your own goals. Roadmap:
+https://claude.ai/artifact/4YNVU5NNNtKndCVbLiiova
 
 ## Install in Zen / Firefox
 
