@@ -89,7 +89,8 @@ async function askOllama(videos, model) {
       body.message && body.message.content
     );
     if (!Object.keys(verdicts).length) {
-      throw new Error("the model's answer couldn't be read");
+      const raw = String((body.message && body.message.content) || "").slice(0, 60);
+      throw new Error(`the model's answer couldn't be read: "${raw}"`);
     }
     return verdicts;
   } catch (e) {

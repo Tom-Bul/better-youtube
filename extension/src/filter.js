@@ -2,7 +2,7 @@
 // read its answer. Shared by the background script and the tests.
 
 (function (root) {
-  const DEFAULT_MODEL = "qwen3.5:4b";
+  const DEFAULT_MODEL = "gemma3:4b";
   const OLLAMA_URL = "http://localhost:11434";
 
   // A video is hidden when its score is below the threshold for the
@@ -63,7 +63,7 @@ Reply with JSON only: {"scores": [...]}, one integer per video, in the same orde
       format: responseSchema(videos.length),
       keep_alive: "30m",
       // Cap the answer length: some models never stop when forced into JSON.
-      options: { temperature: 0, num_predict: 4 * videos.length + 20 },
+      options: { temperature: 0, num_predict: 6 * videos.length + 40 },
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: `Score these ${videos.length} videos:\n${lines.join("\n")}` },

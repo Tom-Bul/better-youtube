@@ -8,8 +8,8 @@ const videos = [
 ];
 
 test("buildRequest lists every video and turns thinking off", () => {
-  const req = F.buildRequest(videos, "qwen3.5:4b");
-  assert.strictEqual(req.model, "qwen3.5:4b");
+  const req = F.buildRequest(videos, "gemma3:4b");
+  assert.strictEqual(req.model, "gemma3:4b");
   assert.strictEqual(req.think, false);
   assert.strictEqual(req.stream, false);
   assert.match(req.messages[1].content, /0\. "How index funds work" by Ben Felix/);

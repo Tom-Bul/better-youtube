@@ -53,7 +53,7 @@
     aiFilter: true, // score recommended videos with the local model
     strictness: "balanced", // lenient | balanced | strict (see filter.js)
     filterMode: "hide", // hide | blur
-    model: "qwen3.5:4b",
+    model: "gemma3:4b",
     showScores: true, // small score badge on each card and a status chip
   };
 

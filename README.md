@@ -25,12 +25,13 @@ pages) is scored 0–10 by a small model running on your own computer through
 threshold for your chosen strictness are hidden (or blurred, if you prefer).
 Scores are remembered, so each video is only rated once.
 
-Default model: `qwen3.5:4b` (about 3.5 GB, comfortable on a 16 GB Apple
-Silicon Mac). Any Ollama model can be set in the panel.
+Default model: `gemma3:4b` (about 3.3 GB, comfortable on a 16 GB Apple
+Silicon Mac; it has no "thinking" mode, so it answers quickly and
+follows the JSON format reliably). Any Ollama model can be set in the panel.
 
 Setup on a Mac:
 1. Install Ollama from https://ollama.com/download and open it.
-2. In Terminal: `ollama pull qwen3.5:4b`
+2. In Terminal: `ollama pull gemma3:4b`
 3. Open the extension's panel: it should say "Connected".
 
 If the panel says Ollama is blocking the extension, run
