@@ -6,6 +6,9 @@ let current = { entries: [], version: "" };
 const sec = (ms) => (typeof ms === "number" ? `${(ms / 1000).toFixed(1)} s` : "");
 const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
+// Log entries that are a request to the model.
+const isRequest = (e) => ["scored", "full-check", "second-opinion"].includes(e.type);
+
 function td(text, cls) {
   const el = document.createElement("td");
   el.textContent = text == null ? "" : String(text);
@@ -53,15 +56,20 @@ function details(e) {
 
 function render() {
   const entries = current.entries.slice().reverse();
-  const scored = current.entries.filter((e) => e.type === "scored" || e.type === "second-opinion");
+  const scored = current.entries.filter(isRequest);
   const last = scored.slice(-20);
   const errors = current.entries.filter((e) => e.type === "error" || e.type === "unreadable");
-  const perVideo = avg(last.map((e) => e.totalMs / e.videos));
+  // Averaged apart: a full check covers one video with its page and
+  // thumbnail, so mixing them would hide how fast each one is.
+  const perVideoOf = (list) => avg(list.slice(-20).map((e) => e.totalMs / e.videos));
+  const perVideo = perVideoOf(scored.filter((e) => e.type !== "full-check"));
+  const perFull = perVideoOf(scored.filter((e) => e.type === "full-check"));
   $("summary").textContent = [
     `Version ${current.version}`,
     `${scored.length} requests, ${errors.length} errors`,
     current.corrections && current.corrections.length ? `${current.corrections.length} corrections from you` : null,
-    perVideo != null ? `last 20 requests: ${sec(perVideo)} per video` : null,
+    perVideo != null ? `quick scoring: ${sec(perVideo)} per video` : null,
+    perFull != null ? `full checks: ${sec(perFull)} per video` : null,
     last.length ? `output speed ${avg(last.map((e) => e.tokensPerSecond || 0)).toFixed(1)} tokens/s` : null,
     last.length ? `model load ${sec(avg(last.map((e) => e.ollamaLoadMs || 0)))} avg` : null,
   ]
@@ -80,7 +88,7 @@ function render() {
       td(e.videos),
       td(sec(e.queueMs)),
       td(
-        e.type === "scored" || e.type === "second-opinion" || e.type === "unreadable"
+        isRequest(e) || e.type === "unreadable"
           ? `${sec(e.totalMs)} (load ${sec(e.ollamaLoadMs)}, read ${e.promptTokens} tok in ${sec(
               e.promptMs
             )}, wrote ${e.outputTokens} tok in ${sec(e.outputMs)})`
@@ -101,7 +109,7 @@ async function load() {
 $("refresh").addEventListener("click", load);
 
 browser.storage.sync.get({ model: "gemma3:4b" }).then(({ model }) => {
-  const others = ["gemma3:4b", "gemma3:1b"].filter((m) => m !== model);
+  const others = ["gemma4:e2b-it-qat", "gemma4:e4b-it-qat"].filter((m) => m !== model);
   $("benchModels").value = [model, ...others].join(", ");
 });
 $("runBench").addEventListener("click", async () => {

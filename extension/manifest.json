@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Better YouTube",
-  "version": "0.6.2",
+  "version": "0.8.3",
   "description": "Makes YouTube serve your growth: a local AI hides junk recommendations, and Shorts, autoplay and other attention traps go away.",
   "icons": {
     "48": "icons/icon.svg",
@@ -14,6 +14,7 @@
   ],
   "host_permissions": [
     "https://www.youtube.com/*",
+    "https://i.ytimg.com/*",
     "http://localhost/*",
     "http://127.0.0.1/*"
   ],
@@ -26,6 +27,7 @@
         "src/settings.js",
         "src/filter.js",
         "src/content.js",
+        "src/ui.js",
         "src/ai-content.js"
       ],
       "css": [
@@ -59,7 +61,8 @@
     "scripts": [
       "src/filter.js",
       "src/quick.js",
-      "src/background.js"
+      "src/background.js",
+      "src/onboarding.js"
     ]
   }
 }

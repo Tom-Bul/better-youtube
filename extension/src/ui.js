@@ -1,0 +1,168 @@
+/* global browser */
+// What Better YouTube draws on YouTube itself: the score badge on each
+// video, the "why it was filtered" text, and the small status chip.
+// Scoring lives elsewhere (ai-content.js, background.js); this file only
+// turns a verdict into something readable.
+
+(function (root) {
+  // Score bands, shared with hide.css through data-band.
+  function band(v) {
+    if (v.user === "good") return "good";
+    if (v.user === "junk") return "junk";
+    if (v.music) return "music";
+    if (v.score >= 6) return "good";
+    if (v.score >= 4) return "neutral";
+    return "junk";
+  }
+
+  // Short text on the badge.
+  function label(v) {
+    if (v.user) return v.user === "good" ? "👍 kept" : "👎 junk";
+    if (v.music) return "🎵";
+    if (v.quick) return `~${v.score}`;
+    return `${v.score}/10${v.deep ? " ✓" : ""}`;
+  }
+
+  // Plain-language reason, used in the badge tooltip and on blurred cards.
+  function why(v) {
+    if (v.user) return v.user === "good" ? "You marked this worth watching." : "You marked this as junk.";
+    if (v.music) return "Music. Never scored or filtered.";
+    const reason = v.quick === "rule" || v.rule ? v.reason || v.rule : "";
+    if (reason) return cap(reason) + ".";
+    if (v.quick === "old model") return "Scored by your previous AI model. The current one will check it.";
+    if (v.quick) return "Quick guess from the words in the title. The AI will check it.";
+    if (v.fromChannel) return "Scored from this channel's other videos.";
+    return v.score < 4 ? "Rated low by your local AI." : "Rated by your local AI.";
+  }
+
+  // True when this content script outlived its extension (updated or
+  // reloaded in about:debugging) and can no longer reach the background.
+  function isStale(error) {
+    let gone = false;
+    try {
+      gone = typeof browser !== "undefined" && !browser.runtime.id;
+    } catch (e) {
+      gone = true;
+    }
+    return gone || /receiving end does not exist|can't reach the extension's background|extension context invalidated/i.test(String(error));
+  }
+
+  const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+
+  function tooltip(v) {
+    const head = v.music && !v.user ? "Music" : `${v.quick ? "About " : ""}${v.score}/10`;
+    const depth = v.deep
+      ? "\nChecked in full: video page, start of the transcript and thumbnail."
+      : v.checking
+      ? "\nFull check running…"
+      : "";
+    return `${head}: ${why(v)}${depth}\n👍 / 👎 to correct it.`;
+  }
+
+  // Text on a filtered card when "Blur" is chosen (or while peeking).
+  function filteredText(v) {
+    return `Filtered · ${v.score}/10\n${why(v)}\nClick to show`;
+  }
+
+  function renderBadge(card, v) {
+    let badge = card.querySelector(":scope > .byt-badge");
+    // A badge from an older version (e.g. a tab left open across an
+    // update) has different markup: replace it.
+    if (badge && !badge.querySelector(":scope > .byt-badge-score")) {
+      badge.remove();
+      badge = null;
+    }
+    if (!badge) {
+      badge = document.createElement("div");
+      badge.className = "byt-badge";
+      const text = document.createElement("span");
+      text.className = "byt-badge-score";
+      const votes = document.createElement("span");
+      votes.className = "byt-badge-votes";
+      for (const [vote, icon, title] of [
+        ["good", "👍", "Worth watching: keep videos like this"],
+        ["junk", "👎", "Junk: filter videos like this"],
+      ]) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.dataset.vote = vote;
+        b.title = title;
+        b.setAttribute("aria-label", title);
+        b.textContent = icon;
+        votes.append(b);
+      }
+      badge.append(text, votes);
+      card.append(badge);
+    }
+    badge.firstChild.textContent = label(v);
+    badge.title = tooltip(v);
+    badge.dataset.band = band(v);
+    badge.dataset.quick = v.quick ? "1" : "";
+    badge.dataset.user = v.user || "";
+    badge.dataset.checking = v.checking && !v.deep ? "1" : "";
+  }
+
+  // Status chip in the bottom-right corner. Small by default; hover for
+  // details. In "Hide" mode a click peeks at what was filtered.
+  function renderStatus({ enabled, stats, waitingSince, busy, filterMode }) {
+    let chip = document.getElementById("byt-status");
+    if (!enabled) {
+      if (chip) chip.remove();
+      document.documentElement.classList.remove("byt-peek");
+      return;
+    }
+    if (!chip) {
+      chip = document.createElement("button");
+      chip.type = "button";
+      chip.id = "byt-status";
+      const main = document.createElement("span");
+      main.className = "byt-status-main";
+      const more = document.createElement("span");
+      more.className = "byt-status-more";
+      chip.append(main, more);
+      chip.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (chip.dataset.stale === "1") return location.reload();
+        if (chip.dataset.mode !== "hide" || chip.dataset.state === "error") return;
+        document.documentElement.classList.toggle("byt-peek");
+        root.BYT_UI.lastStatus && renderStatus(root.BYT_UI.lastStatus);
+      });
+      (document.body || document.documentElement).append(chip);
+    }
+    root.BYT_UI.lastStatus = { enabled, stats, waitingSince, busy, filterMode };
+    const [main, more] = chip.children;
+    chip.dataset.mode = filterMode;
+    if (stats.error && isStale(stats.error)) {
+      // This page still runs an extension version that was replaced or
+      // removed; only a reload connects it to the current one.
+      chip.dataset.state = "error";
+      chip.dataset.stale = "1";
+      main.textContent = "Better YouTube was updated";
+      more.textContent = "Click to reload this page.";
+      return;
+    }
+    chip.dataset.stale = "";
+    if (stats.error) {
+      chip.dataset.state = "error";
+      main.textContent = "AI offline";
+      more.textContent = `${stats.error}. Rules still work. Open the Better YouTube panel to fix it.`;
+      return;
+    }
+    const peeking = document.documentElement.classList.contains("byt-peek");
+    const wait = waitingSince ? Math.round((Date.now() - waitingSince) / 1000) : 0;
+    chip.dataset.state = busy ? "busy" : "ok";
+    main.textContent = stats.hidden ? `${stats.hidden} filtered` : "All clear";
+    const parts = [`${stats.scored} scored`];
+    if (stats.quick) parts.push(`${stats.quick} quick guesses`);
+    if (waitingSince) parts.push(`AI thinking ${wait}s`);
+    else if (busy) parts.push("scoring…");
+    if (filterMode === "hide" && stats.hidden) parts.push(peeking ? "click to hide them again" : "click to peek");
+    more.textContent = parts.join(" · ");
+    chip.dataset.peek = peeking ? "1" : "";
+  }
+
+  const api = { isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.BYT_UI = api;
+})(globalThis);

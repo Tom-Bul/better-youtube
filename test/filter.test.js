@@ -115,5 +115,39 @@ test("parseWatchPage reads description, category and tags", () => {
   assert.strictEqual(d.category, "Education");
   assert.strictEqual(d.description, 'Line one\nWe prove "it" works.');
   assert.deepStrictEqual(d.tags, ["math", 'proof "ok"']);
-  assert.deepStrictEqual(F.parseWatchPage("<html></html>"), { description: "", category: "", tags: [] });
+  assert.deepStrictEqual(F.parseWatchPage("<html></html>"), { description: "", category: "", tags: [], captionUrl: "" });
+});
+
+test("parseWatchPage picks English manual captions over auto ones", () => {
+  const F = require("../extension/src/filter.js");
+  const html =
+    'x {"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[' +
+    '{"baseUrl":"https://www.youtube.com/api/timedtext?v=x\\u0026lang=en\\u0026kind=asr","languageCode":"en","kind":"asr"},' +
+    '{"baseUrl":"https://www.youtube.com/api/timedtext?v=x\\u0026lang=pl","languageCode":"pl"},' +
+    '{"baseUrl":"https://www.youtube.com/api/timedtext?v=x\\u0026lang=en","languageCode":"en","name":{"simpleText":"English [x]"}}' +
+    '],"audioTracks":[]}}}';
+  assert.strictEqual(F.parseWatchPage(html).captionUrl, "https://www.youtube.com/api/timedtext?v=x&lang=en");
+  assert.strictEqual(
+    F.parseTranscript({ events: [{ segs: [{ utf8: "Hello " }, { utf8: "world" }] }, {}, { segs: [{ utf8: "\nagain" }] }] }),
+    "Hello world again"
+  );
+});
+
+test("deep requests carry the thumbnail and transcript", () => {
+  const F = require("../extension/src/filter.js");
+  const req = F.buildRequest([{ id: "a", title: "T", channel: "C", transcript: "In this lecture" }], "m", [], {
+    deep: true,
+    images: ["AAAA"],
+  });
+  assert.deepStrictEqual(req.messages[1].images, ["AAAA"]);
+  assert.match(req.messages[1].content, /Transcript start: In this lecture/);
+  assert.match(req.messages[0].content, /full check of one video/);
+  assert.strictEqual(F.buildRequest([{ id: "a", title: "T" }], "m").messages[1].images, undefined);
+});
+
+test("switching models back makes old scores final again", () => {
+  const saved = { score: 7, model: "a" };
+  const switched = F.forModel(saved, "b");
+  assert.strictEqual(switched.quick, F.OLD_MODEL);
+  assert.deepStrictEqual(F.forModel(switched, "a"), saved);
 });

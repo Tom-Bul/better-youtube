@@ -1,86 +1,177 @@
 /* global BYT, BYT_FILTER, browser */
-const list = document.getElementById("features");
 const $ = (id) => document.getElementById(id);
 
 function save(key, value) {
   return browser.storage.sync.set({ [key]: value });
 }
 
-const PROBLEMS = {
-  offline: () =>
-    "Ollama isn't running. Open the Ollama app on your Mac, then reopen this panel.",
-  ollama: () => "Ollama answered with an error. Try restarting the Ollama app.",
-  origin: () =>
-    'Ollama is blocking the extension. In Terminal run: launchctl setenv OLLAMA_ORIGINS "moz-extension://*" then quit and reopen Ollama.',
-  model: (s) => `The model isn't downloaded yet. In Terminal run: ollama pull ${s.model}`,
+// Short names and plain explanations for the strictness levels. The
+// thresholds themselves live in filter.js.
+const STRICTNESS_TEXT = {
+  lenient: { name: "Relaxed", hint: (t) => `Only obvious junk goes: rage-bait, pranks, drama (scores under ${t}).` },
+  balanced: { name: "Balanced", hint: (t) => `Junk and empty time-fillers go. Fun stuff stays (scores under ${t}).` },
+  strict: { name: "Growth only", hint: (t) => `Only videos that teach or deepen something stay (scores ${t} and up).` },
+};
+const MODE_HINT = {
+  hide: "Gone from the page. Click the counter in the corner to peek at them.",
+  blur: "Blurred with the reason shown. Click one to see it anyway.",
 };
 
-async function showStatus() {
-  const el = $("status");
+const PROBLEMS = {
+  offline: () => ({
+    text: "Ollama isn't running, so only the fast rules are filtering. Open the Ollama app on your Mac, then reopen this panel.",
+  }),
+  ollama: () => ({ text: "Ollama answered with an error. Quit and reopen the Ollama app." }),
+  origin: () => ({
+    text: "Ollama is blocking the extension. Paste this in Terminal, then quit and reopen Ollama:",
+    command: 'launchctl setenv OLLAMA_ORIGINS "moz-extension://*"',
+  }),
+  model: (s) => ({
+    text: "The AI model isn't downloaded yet. Paste this in Terminal (it's about 3 GB):",
+    command: `ollama pull ${s.model}`,
+  }),
+};
+
+function setStatus(state, text) {
+  $("status").dataset.state = state;
+  $("statusText").textContent = text;
+}
+
+function showProblem(p) {
+  $("problem").hidden = !p;
+  if (!p) return;
+  $("problemText").textContent = p.text;
+  $("problemCommand").hidden = !p.command;
+  $("problemCode").textContent = p.command || "";
+}
+
+async function showStatus(settings) {
+  if (!settings.aiFilter) {
+    setStatus("off", "Filter is off. Attention traps are still removed.");
+    showProblem(null);
+    return;
+  }
   try {
     const s = await browser.runtime.sendMessage({ type: "status" });
     if (s.ok) {
-      el.textContent = `Connected to ${s.model}.`;
-      el.className = "status ok";
+      setStatus("ok", `Filtering with ${s.model}, on your Mac`);
+      showProblem(null);
     } else {
-      el.textContent = (PROBLEMS[s.problem] || PROBLEMS.ollama)(s);
-      el.className = "status bad";
+      setStatus("bad", "AI not connected, rules only");
+      showProblem((PROBLEMS[s.problem] || PROBLEMS.ollama)(s));
     }
   } catch (e) {
-    el.textContent = "Couldn't check the local AI.";
-    el.className = "status bad";
+    setStatus("bad", "Couldn't reach the AI");
+    showProblem(PROBLEMS.ollama());
   }
 }
+
+function segmented(container, value, onPick) {
+  const buttons = [...container.querySelectorAll("button")];
+  const select = (v) => {
+    for (const b of buttons) {
+      const on = b.dataset.value === v;
+      b.setAttribute("aria-checked", String(on));
+      b.classList.toggle("on", on);
+    }
+  };
+  select(value);
+  for (const b of buttons) {
+    b.addEventListener("click", () => {
+      select(b.dataset.value);
+      onPick(b.dataset.value);
+    });
+  }
+}
+
+$("copyCommand").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("problemCode").textContent);
+    $("copyCommand").textContent = "Copied";
+  } catch (e) {
+    $("copyCommand").textContent = "Select and copy";
+  }
+});
 
 browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
   const settings = BYT.withDefaults(stored);
 
+  const syncFilterSection = () => {
+    $("filterSection").classList.toggle("off", !settings.aiFilter);
+  };
   $("aiFilter").checked = settings.aiFilter;
-  $("aiFilter").addEventListener("change", (e) => save("aiFilter", e.target.checked));
+  syncFilterSection();
+  $("aiFilter").addEventListener("change", async (e) => {
+    settings.aiFilter = e.target.checked;
+    syncFilterSection();
+    await save("aiFilter", settings.aiFilter);
+    showStatus(settings);
+  });
 
   $("showScores").checked = settings.showScores;
   $("showScores").addEventListener("change", (e) => save("showScores", e.target.checked));
 
-  for (const [value, { label }] of Object.entries(BYT_FILTER.STRICTNESS)) {
-    const opt = document.createElement("option");
-    opt.value = value;
-    opt.textContent = label;
-    $("strictness").append(opt);
+  // Strictness as three buttons, with a line saying what it means.
+  for (const [value, { label, threshold }] of Object.entries(BYT_FILTER.STRICTNESS)) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "radio");
+    b.dataset.value = value;
+    b.dataset.threshold = threshold;
+    b.textContent = (STRICTNESS_TEXT[value] || { name: label.split(":")[0] }).name;
+    $("strictness").append(b);
   }
-  $("strictness").value = settings.strictness;
-  $("strictness").addEventListener("change", (e) => save("strictness", e.target.value));
+  const strictnessHint = (v) => {
+    const level = BYT_FILTER.STRICTNESS[v];
+    const text = STRICTNESS_TEXT[v];
+    $("strictnessHint").textContent = text && level ? text.hint(level.threshold) : (level && level.label) || "";
+  };
+  segmented($("strictness"), settings.strictness, (v) => {
+    strictnessHint(v);
+    save("strictness", v);
+  });
+  strictnessHint(settings.strictness);
 
-  $("filterMode").value = settings.filterMode;
-  $("filterMode").addEventListener("change", (e) => save("filterMode", e.target.value));
+  segmented($("filterMode"), settings.filterMode, (v) => {
+    $("filterModeHint").textContent = MODE_HINT[v];
+    save("filterMode", v);
+  });
+  $("filterModeHint").textContent = MODE_HINT[settings.filterMode];
 
   $("model").value = settings.model;
   $("model").addEventListener("change", async (e) => {
-    await save("model", e.target.value.trim() || BYT.AI_DEFAULTS.model);
-    showStatus();
+    settings.model = e.target.value.trim() || BYT.AI_DEFAULTS.model;
+    await save("model", settings.model);
+    showStatus(settings);
   });
 
   $("clearCache").addEventListener("click", async () => {
     await browser.runtime.sendMessage({ type: "clearCache" });
     $("clearCache").textContent = "Done, reload YouTube";
+    $("clearCache").disabled = true;
   });
 
   for (const f of BYT.FEATURES) {
     const li = document.createElement("li");
     const label = document.createElement("label");
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.checked = settings[f.key];
-    box.addEventListener("change", () => save(f.key, box.checked));
     const text = document.createElement("span");
     const name = document.createElement("strong");
     name.textContent = f.label;
     const hint = document.createElement("small");
     hint.textContent = f.hint;
     text.append(name, hint);
-    label.append(box, text);
+    const sw = document.createElement("span");
+    sw.className = "switch small";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.setAttribute("role", "switch");
+    box.checked = settings[f.key];
+    box.addEventListener("change", () => save(f.key, box.checked));
+    sw.append(box, document.createElement("span"));
+    label.append(text, sw);
     li.append(label);
-    list.append(li);
+    $("features").append(li);
   }
-});
 
-showStatus();
+  showStatus(settings);
+});

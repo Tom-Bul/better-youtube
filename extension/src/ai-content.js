@@ -1,4 +1,4 @@
-/* global BYT, BYT_FILTER, browser */
+/* global BYT, BYT_FILTER, BYT_UI, browser */
 // Finds the video cards on the page (home feed, "up next", search, channel
 // pages) and scores them in two phases:
 //  1. instantly: saved scores, the channel's record, and the quick pass
@@ -114,41 +114,13 @@
     if (card.dataset.bytVerdict === "revealed" && card.dataset.bytId === id) return;
     const junk = BYT_FILTER.shouldHide(v, settings.strictness);
     card.dataset.bytVerdict = junk ? "junk" : "keep";
-    card.dataset.bytReason = junk ? `Filtered (${v.score}/10), click to show` : "";
+    card.dataset.bytReason = junk ? BYT_UI.filteredText(v) : "";
   }
 
-  // Score badge with two buttons to correct the AI. Corrections override
-  // the score straight away and are saved for tuning (see the log page).
+  // Score badge with 👍/👎 to correct the AI (drawn by ui.js). Corrections
+  // override the score straight away and are saved for tuning.
   function renderBadge(card, v) {
-    let badge = card.querySelector(":scope > .byt-badge");
-    if (!badge) {
-      badge = document.createElement("div");
-      badge.className = "byt-badge";
-      const label = document.createElement("span");
-      const up = document.createElement("button");
-      up.type = "button";
-      up.dataset.vote = "good";
-      up.title = "Worth watching: keep videos like this";
-      up.textContent = "👍";
-      const down = document.createElement("button");
-      down.type = "button";
-      down.dataset.vote = "junk";
-      down.title = "Junk: filter videos like this";
-      down.textContent = "👎";
-      badge.append(label, up, down);
-      card.append(badge);
-    }
-    badge.firstChild.textContent = v.music && !v.user
-      ? "🎵 music"
-      : v.user
-      ? `you: ${v.user === "good" ? "keep" : "junk"}`
-      : v.quick === "rule"
-      ? `${v.score}/10 · ${v.reason}`
-      : v.quick
-      ? `~${v.score}/10 quick`
-      : `${v.score}/10${v.rule ? ` · ${v.rule}` : v.fromChannel ? " (channel)" : ""}`;
-    badge.dataset.quick = v.quick ? "1" : "";
-    badge.dataset.user = v.user || "";
+    BYT_UI.renderBadge(card, v);
   }
 
   document.addEventListener(
@@ -216,7 +188,7 @@
         pending.set(info.id, info);
       }
     }
-    if (toLookUp.size && !lookupTimer) lookupTimer = setTimeout(lookup, 30);
+    if (toLookUp.size && !lookupTimer) lookupTimer = setTimeout(lookup, 0);
     if (pending.size && !timer && !flushing && Date.now() >= pausedUntil) {
       timer = setTimeout(flush, 250);
     }
@@ -229,6 +201,22 @@
     for (const v of batch) {
       toLookUp.delete(v.id);
       lookingUp.add(v.id);
+    }
+    // Saved scores straight from storage, before anything else: no waiting
+    // for the background script to wake up.
+    try {
+      const saved = await browser.storage.local.get(batch.map((v) => BYT_FILTER.scoreKey(v.id)));
+      let found = 0;
+      for (const v of batch) {
+        const hit = saved[BYT_FILTER.scoreKey(v.id)];
+        if (hit) {
+          verdicts.set(v.id, BYT_FILTER.forModel(hit, settings.model));
+          found++;
+        }
+      }
+      if (found) refresh();
+    } catch (e) {
+      // fall through to the background lookup
     }
     let answer = null;
     try {
@@ -299,28 +287,13 @@
     if (waitingSince) renderStatus();
   }, 1000);
   function renderStatus() {
-    let chip = document.getElementById("byt-status");
-    if (!settings.aiFilter || !settings.showScores) {
-      if (chip) chip.remove();
-      return;
-    }
-    if (!chip) {
-      chip = document.createElement("div");
-      chip.id = "byt-status";
-      (document.body || document.documentElement).append(chip);
-    }
-    if (stats.error) {
-      chip.textContent = `Better YouTube AI: ${stats.error}`;
-      chip.dataset.state = "error";
-    } else {
-      const wait = waitingSince ? Math.round((Date.now() - waitingSince) / 1000) : 0;
-      chip.textContent = `Better YouTube AI: ${stats.scored} scored${
-        stats.quick ? ` (${stats.quick} quick)` : ""
-      }, ${stats.hidden} filtered${
-        waitingSince ? ` · waiting for the model ${wait}s` : pending.size || timer ? " · scoring…" : ""
-      }`;
-      chip.dataset.state = "ok";
-    }
+    BYT_UI.renderStatus({
+      enabled: settings.aiFilter && settings.showScores,
+      stats,
+      waitingSince,
+      busy: pending.size > 0 || !!timer,
+      filterMode: settings.filterMode,
+    });
   }
 
   function refresh() {
@@ -346,7 +319,8 @@
     (e) => {
       if (e.target.closest && e.target.closest(".byt-badge")) return;
       const card = e.target.closest && e.target.closest('[data-byt-verdict="junk"]');
-      if (!card || settings.filterMode !== "blur") return;
+      const peeking = document.documentElement.classList.contains("byt-peek");
+      if (!card || (settings.filterMode !== "blur" && !peeking)) return;
       e.preventDefault();
       e.stopPropagation();
       card.dataset.bytVerdict = "revealed";
@@ -361,14 +335,32 @@
     setTimeout(() => {
       scheduled = false;
       scan();
-    }, 200);
+    }, 80);
   }
+
+  // Full checks finish in the background, one video at a time, and their
+  // scores arrive here.
+  browser.runtime.onMessage.addListener((msg) => {
+    if (!msg || msg.type !== "verdicts") return undefined;
+    for (const [id, v] of Object.entries(msg.verdicts || {})) {
+      const current = verdicts.get(id);
+      if (current && current.user) continue;
+      verdicts.set(id, v);
+    }
+    refresh();
+    return undefined;
+  });
 
   browser.storage.onChanged.addListener((changes, area) => {
     if (area !== "sync") return;
     const next = { ...settings };
     for (const [key, change] of Object.entries(changes)) next[key] = change.newValue;
     settings = BYT.withDefaults(next);
+    // Another model: what's on the page becomes provisional and is scored again.
+    if (changes.model) {
+      for (const [id, v] of verdicts) verdicts.set(id, BYT_FILTER.forModel(v, settings.model));
+      pausedUntil = 0;
+    }
     applyMode();
     refresh();
     scan();
