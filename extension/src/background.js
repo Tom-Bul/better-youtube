@@ -420,7 +420,7 @@ async function androidCaptionUrl(id, signal) {
 
 async function fetchTranscript(id, webUrl, signal) {
   if (!webUrl) return { text: "", status: "no captions" };
-  if (webCaptionsEmpty < 3) {
+  if (webCaptionsEmpty < 3 || !(await browser.storage.sync.get({ androidTranscripts: false })).androidTranscripts) {
     const web = await readCaptions(webUrl, signal, { credentials: "include" });
     if (web) {
       webCaptionsEmpty = 0;
@@ -429,6 +429,10 @@ async function fetchTranscript(id, webUrl, signal) {
     if (web === "") webCaptionsEmpty++;
   }
   if (signal && signal.aborted) return { text: "", status: "cancelled" };
+  // The Android route makes the extension look like YouTube's app to skip
+  // YouTube's token check, so it stays off unless Tom turns it on.
+  const { androidTranscripts } = await browser.storage.sync.get({ androidTranscripts: false });
+  if (!androidTranscripts) return { text: "", status: "web empty (YouTube wants its token), Android route off" };
   const url = await androidCaptionUrl(id, signal);
   if (url === null) return { text: "", status: "web empty, android request failed" };
   if (!url) return { text: "", status: "web empty, android has no captions" };
