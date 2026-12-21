@@ -43,7 +43,6 @@ Coming next: recommendations steered by your own goals.
 **Quick try (lasts until you restart the browser):**
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Click **Load Temporary Add-on…** and pick the `.zip` (or `extension/manifest.json`).
-   (or `extension/manifest.json`).
 
 **Permanent install with automatic updates:** every push to `main` runs
 `.github/workflows/release.yml`, which has Mozilla sign the extension as a
