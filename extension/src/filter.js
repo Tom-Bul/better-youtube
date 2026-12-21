@@ -274,6 +274,11 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
   // gets scored again. Your votes and rule answers don't depend on a model.
   // Scores from before kinds (0.9.0) count the same way: shown at once,
   // then sorted again.
+  // Your own marks: liked ("good" from 👍, "up" from +) or not ("junk",
+  // "down", "hide").
+  const userLiked = (v) => !!v && (v.user === "good" || v.user === "up");
+  const userDisliked = (v) => !!v && (v.user === "junk" || v.user === "down" || v.user === "hide");
+
   function forModel(verdict, model) {
     if (!verdict || verdict.user || verdict.rule) return verdict;
     if (verdict.quick && verdict.quick !== OLD_MODEL) return verdict;
@@ -287,6 +292,7 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
   // learning and deep dives.
   function shouldHide(verdict, strictness) {
     if (!verdict) return false;
+    if (verdict.user === "hide") return true;
     if (verdict.music) return strictness === "strict" && !verdict.user;
     const level = STRICTNESS[strictness] || STRICTNESS.balanced;
     return verdict.score < level.threshold;
@@ -364,6 +370,8 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
     SCORE_VERSION,
     KINDS,
     scoreKey,
+    userLiked,
+    userDisliked,
     normalTheme,
     parseThemes,
     parseWatchPage,

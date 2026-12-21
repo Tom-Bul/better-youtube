@@ -188,3 +188,49 @@ test("full checks save themes, and good videos rank them into goals", async () =
   assert.strictEqual(themes[0].weight, 4 + 3); // watched (1+1+2) + liked (1+2)
   assert.strictEqual(app.local["lib:a"].category !== undefined, true);
 });
+
+test("adjust: nudge, kind, hide, hide a channel, reset and undo", async () => {
+  const local = { "s6:a": { score: 4, kind: "light", quality: "mid", model: "gemma4:e2b-it-qat", t: 1 } };
+  const app = start({ local });
+  const a = { id: "a", title: "Thing a", channel: "Chan" };
+  const adjust = (m) => app.listener({ type: "adjust", video: a, ...m }, { tab: { id: 1 } });
+
+  let { verdict } = await adjust({ action: "nudge", delta: 1 });
+  assert.strictEqual(verdict.score, 5);
+  assert.strictEqual(verdict.user, "up");
+  assert.strictEqual(verdict.kind, "light");
+  assert.strictEqual(verdict.ai.score, 4);
+  assert.ok(app.local["fb:a"]);
+
+  ({ verdict } = await adjust({ action: "kind", kind: "learn" }));
+  assert.strictEqual(verdict.kind, "learn");
+  assert.strictEqual(verdict.score, 5); // your own score stays
+
+  const before = verdict;
+  ({ verdict } = await adjust({ action: "hide" }));
+  assert.strictEqual(verdict.user, "hide");
+  ({ verdict } = await adjust({ action: "restore", previous: before }));
+  assert.strictEqual(verdict.kind, "learn");
+
+  ({ verdict } = await adjust({ action: "reset" }));
+  assert.strictEqual(verdict.user, undefined);
+  assert.strictEqual(verdict.score, 4);
+  assert.strictEqual(verdict.kind, "light");
+  assert.ok(!app.local["fb:a"]);
+
+  // Hiding one video teaches nothing.
+  const b = { id: "b", title: "Thing b", channel: "Other" };
+  await app.listener({ type: "adjust", video: b, action: "hide" }, {});
+  assert.ok(!app.local["fb:b"]);
+
+  // Hide the channel: seen videos and new ones from it.
+  await app.send("lookup", a, { id: "c", title: "Thing c", channel: "Chan" });
+  const res = await adjust({ action: "hideChannel" });
+  assert.strictEqual(res.channelHidden, 2);
+  assert.strictEqual(app.local["s6:c"].user, "hide");
+  const fresh = await app.send("lookup", { id: "d", title: "New d", channel: "chan" });
+  assert.strictEqual(fresh.verdicts.d.user, "hide");
+  await app.listener({ type: "adjust", action: "unhideChannel", channel: "Chan" }, {});
+  assert.strictEqual(app.local["s6:a"].kind, "light");
+  assert.ok(!app.local["block:chan"]);
+});

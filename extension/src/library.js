@@ -162,8 +162,8 @@
     for (const i of items) {
       const v = i.verdict;
       if (!v || v.music || !Array.isArray(v.themes) || !v.themes.length) continue;
-      const liked = v.user === "good";
-      if (v.user === "junk" || (!liked && !(v.score >= 6))) continue;
+      const liked = v.user === "good" || v.user === "up";
+      if (v.user === "junk" || v.user === "down" || v.user === "hide" || (!liked && !(v.score >= 6))) continue;
       const w = 1 + (i.watch && i.watch.opens ? 1 : 0) + (isWatched(i.watch) ? 2 : 0) + (liked ? 2 : 0);
       for (const t of v.themes) {
         const e = byTheme.get(t) || { theme: t, weight: 0, videos: 0, ids: [] };

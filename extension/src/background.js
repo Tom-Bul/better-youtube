@@ -559,7 +559,7 @@ async function fetchThumbnail(id, signal) {
 // Full checks: uncertain videos (1-7) to settle the score, and good ones
 // (8+) to learn their themes for the home page's goals.
 function wantsDeep(v) {
-  if (v && v.user === "good" && !v.themes) return true; // 👍: learn its themes
+  if (F.userLiked(v) && !v.themes && v.user !== "kind") return true; // liked: learn its themes
   return !!v && !v.deep && !v.music && !v.user && !v.rule && !v.quick && v.score >= 1;
 }
 const uncertain = (v) => !v.user && v.score <= 7;
@@ -760,6 +760,7 @@ async function lookup(videos, tabId) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
   const model = await getModel();
   const { known, old } = await readScores(unique.map((v) => v.id), model);
+  await hideBlocked(unique, known, old);
   let rest = unique.filter((v) => !known[v.id]);
   const guessed = await channelGuesses(rest, model);
   if (Object.keys(guessed).length) {
@@ -806,6 +807,7 @@ async function classify(videos, tabId) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
   const model = await getModel();
   const { known } = await readScores(unique.map((v) => v.id), model);
+  await hideBlocked(unique, known, {});
   let todo = unique.filter((v) => !known[v.id]);
   const guessed = await channelGuesses(todo, model);
   if (Object.keys(guessed).length) {
@@ -901,6 +903,158 @@ async function benchmark(models, strictness) {
   }
 }
 
+// ---------- Your adjustments ----------
+// The badge's −/+ and menu: nudge the score, hide a video or a whole
+// channel, set the kind, go back to the AI's score, or undo. Only −/+ and
+// the kind teach the word model and the prompt; hiding teaches nothing. The AI's own
+// verdict is kept under "ai" so "Back to the AI's score" works.
+const blockKey = (channel) => `block:${String(channel || "").trim().toLowerCase()}`;
+const aiPart = (v) => {
+  if (!v) return null;
+  if (v.ai) return v.ai;
+  if (v.user) return v.aiScore != null ? { score: v.aiScore, ...(v.kind ? { kind: v.kind } : {}) } : null;
+  const { t, checking, ...rest } = v;
+  return rest;
+};
+const clampScore = (n) => Math.max(0, Math.min(10, Math.round(n)));
+
+async function saveAdjusted(video, verdict, vote, weight = 3) {
+  await writeCache({ [video.id]: verdict });
+  if (vote) {
+    await browser.storage.local.set({
+      [`fb:${video.id}`]: { ...video, vote, action: verdict.user, aiScore: verdict.aiScore, at: new Date().toISOString() },
+    });
+    correctionsMemo = null;
+    learn([video], { [video.id]: { ...verdict, user: vote } }, weight);
+  }
+  log({ type: "feedback", vote: verdict.user, score: verdict.score, aiScore: verdict.aiScore, title: video.title, channel: video.channel });
+}
+
+async function channelVideos(channel) {
+  const name = String(channel || "").trim().toLowerCase();
+  const all = await browser.storage.local.get(null);
+  return Object.entries(all)
+    .filter(([k, r]) => k.startsWith(L.LIB) && r && String(r.channel || "").trim().toLowerCase() === name)
+    .map(([, r]) => ({ id: r.id, title: r.title, channel: r.channel, verdict: all[cacheKey(r.id)] }));
+}
+
+async function adjust(msg, tabId) {
+  const video = msg.video || {};
+  const { action } = msg;
+  if (!video.id && action !== "unhideChannel") return { error: "no video" };
+  const cur = video.id ? (await readCache([video.id]))[video.id] || null : null;
+  const ai = aiPart(cur);
+  const base = { ...(ai || {}), ai, aiScore: ai ? ai.score : undefined };
+  delete base.quick;
+  let verdict;
+
+  if (action === "nudge") {
+    const delta = msg.delta > 0 ? 1 : -1;
+    const score = clampScore(((cur && cur.score) ?? 5) + delta);
+    verdict = { ...base, ...(cur && cur.kind ? { kind: cur.kind } : {}), score, user: delta > 0 ? "up" : "down", userScore: score };
+    if (cur && cur.themes) verdict.themes = cur.themes;
+    delete verdict.music;
+    const clear = Q.labelForScore(score);
+    await saveAdjusted(video, verdict, clear || (delta > 0 ? "good" : "junk"), clear ? 2 : 1);
+  } else if (action === "hide") {
+    verdict = { ...base, score: Math.min((cur && cur.score) ?? 1, 1), user: "hide" };
+    delete verdict.music;
+    await saveAdjusted(video, verdict, null); // hiding teaches nothing: you hide for many reasons
+  } else if (action === "kind") {
+    if (!(msg.kind in F.KINDS)) return { error: "unknown kind" };
+    const keepScore = cur && cur.userScore != null;
+    if (msg.kind === "music") verdict = { ...base, ...F.MUSIC, user: "kind" };
+    else {
+      const score = keepScore ? cur.userScore : F.KINDS[msg.kind].scores[1];
+      verdict = { ...base, kind: msg.kind, score, user: "kind", ...(keepScore ? { userScore: score } : {}) };
+      delete verdict.music;
+    }
+    if (cur && cur.themes) verdict.themes = cur.themes;
+    await saveAdjusted(video, verdict, verdict.music ? null : Q.labelForScore(verdict.score), 3);
+  } else if (action === "reset") {
+    await browser.storage.local.remove(`fb:${video.id}`);
+    correctionsMemo = null;
+    if (ai && (ai.kind || ai.music || ai.score != null)) {
+      verdict = { ...ai };
+      if (cur && cur.themes && !verdict.themes) verdict.themes = cur.themes;
+      await writeCache({ [video.id]: verdict });
+    } else {
+      // No AI score was kept (an old vote): score it again.
+      await browser.storage.local.remove(cacheKey(video.id));
+      memory.delete(video.id);
+      verdict = { score: 5, quick: F.OLD_MODEL };
+    }
+    log({ type: "feedback", vote: "reset", title: video.title, channel: video.channel });
+  } else if (action === "restore") {
+    if (msg.previous) {
+      verdict = msg.previous;
+      await writeCache({ [video.id]: verdict });
+    } else {
+      await browser.storage.local.remove(cacheKey(video.id));
+      memory.delete(video.id);
+      verdict = null;
+    }
+  } else if (action === "hideChannel") {
+    const channel = video.channel;
+    if (!channel || !channel.trim()) return { error: "no channel" };
+    await browser.storage.local.set({ [blockKey(channel)]: { channel, at: Date.now() } });
+    const hidden = {};
+    for (const v of await channelVideos(channel)) {
+      const before = v.verdict || null;
+      if (before && before.user && before.user !== "hide") continue; // your own marks stay
+      const a = aiPart(before);
+      hidden[v.id] = { ...(a || {}), ai: a, aiScore: a ? a.score : undefined, score: 0, user: "hide", byChannel: true };
+      delete hidden[v.id].music;
+      delete hidden[v.id].quick;
+    }
+    if (!hidden[video.id]) hidden[video.id] = { ...base, score: 0, user: "hide", byChannel: true };
+    await writeCache(hidden);
+    log({ type: "feedback", vote: "hide channel", channel, videos: Object.keys(hidden).length });
+    if (tabId != null) notifyTab(tabId, hidden);
+    return { verdict: hidden[video.id], channelHidden: Object.keys(hidden).length };
+  } else if (action === "unhideChannel") {
+    const channel = msg.channel || video.channel;
+    await browser.storage.local.remove(blockKey(channel));
+    const back = {};
+    for (const v of await channelVideos(channel)) {
+      if (!v.verdict || !v.verdict.byChannel) continue;
+      if (v.verdict.ai) back[v.id] = { ...v.verdict.ai };
+      else {
+        await browser.storage.local.remove(cacheKey(v.id));
+        memory.delete(v.id);
+        back[v.id] = { score: 5, quick: F.OLD_MODEL };
+      }
+    }
+    await writeCache(Object.fromEntries(Object.entries(back).filter(([, v]) => !v.quick)));
+    log({ type: "feedback", vote: "unhide channel", channel });
+    if (tabId != null) notifyTab(tabId, back);
+    return { verdict: video.id ? back[video.id] || null : null, channelShown: Object.keys(back).length };
+  } else {
+    return { error: "unknown action" };
+  }
+  return { verdict };
+}
+
+async function hideBlocked(videos, known, old) {
+  const blocked = await blockedVerdicts(videos.filter((v) => !(known[v.id] && known[v.id].user)));
+  if (!Object.keys(blocked).length) return;
+  for (const id of Object.keys(blocked)) delete old[id];
+  Object.assign(known, blocked);
+  await writeCache(blocked);
+}
+
+// Videos from channels you hid are hidden before anything else.
+async function blockedVerdicts(videos) {
+  const names = [...new Set(videos.map((v) => v.channel).filter((c) => c && c.trim()))];
+  if (!names.length) return {};
+  const blocks = await browser.storage.local.get(names.map(blockKey));
+  const out = {};
+  for (const v of videos) {
+    if (v.channel && blocks[blockKey(v.channel)]) out[v.id] = { score: 0, user: "hide", byChannel: true };
+  }
+  return out;
+}
+
 // ---------- Your corrections ----------
 // A thumbs up/down on a video overrides its score at once and is kept,
 // with the AI's original score, as labelled data for tuning the prompt
@@ -964,6 +1118,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
       .get({ strictness: "balanced" })
       .then(({ strictness }) => benchmark(msg.models || [], strictness));
   }
+  if (msg && msg.type === "adjust") return adjust(msg, tabId);
   if (msg && msg.type === "feedback") return feedback(msg.video, msg.vote, msg.aiScore);
   if (msg && msg.type === "getLog") {
     return Promise.all([logLoaded, browser.storage.local.get(null)]).then(([, all]) => ({
