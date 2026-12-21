@@ -33,7 +33,7 @@
     { "title": "Jazz for those who carry too many thoughts.", "channel": "SILEO", "label": "keep", "target": 5 },
     { "title": "Schubert - Piano sonata D.960 - Richter studio", "channel": "incontrario motu", "label": "keep", "target": 8 },
     { "title": "Bill Evans Playlist: Weight of Sadness", "channel": "Daeyeon Pianist", "label": "keep", "target": 6 },
-    { "title": "Heroes 3 Remake – Tower faction trailer", "channel": "Heroes 3.5: WoG Portal", "label": "keep", "target": 4 },
+    { "title": "Heroes 3 Remake – Tower faction trailer", "channel": "Heroes 3.5: WoG Portal", "label": "junk", "target": 2 },
     { "title": "Arrested Development | The Best of Tobias Fünke (Part 1)", "channel": "Pickle Rick", "label": "keep", "target": 4 },
     { "title": "Oblivion Remastered - One Year Later", "channel": "The Old Knight", "label": "keep", "target": 5 },
     { "title": "The Ultimate \"Dune\" Recap Cartoon", "channel": "Cas van de Pol", "label": "keep", "target": 5 },
