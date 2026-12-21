@@ -1,0 +1,88 @@
+/* Every rule is gated by a class on <html>, so each switch works on its own. */
+
+/* ---------- Shorts ---------- */
+html.byt-shorts ytd-reel-shelf-renderer,
+html.byt-shorts ytd-rich-shelf-renderer[is-shorts],
+html.byt-shorts ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
+html.byt-shorts ytd-rich-section-renderer:has(ytm-shorts-lockup-view-model),
+html.byt-shorts grid-shelf-view-model:has(ytm-shorts-lockup-view-model),
+html.byt-shorts ytd-item-section-renderer:has(grid-shelf-view-model ytm-shorts-lockup-view-model),
+html.byt-shorts ytd-video-renderer:has(a[href^="/shorts/"]),
+html.byt-shorts ytd-rich-item-renderer:has(a[href^="/shorts/"]),
+html.byt-shorts ytd-grid-video-renderer:has(a[href^="/shorts/"]),
+html.byt-shorts ytd-guide-entry-renderer:has(a[title="Shorts"]),
+html.byt-shorts ytd-mini-guide-entry-renderer[aria-label="Shorts"],
+html.byt-shorts yt-tab-shape[tab-title="Shorts"],
+html.byt-shorts yt-chip-cloud-chip-renderer:has([title="Shorts"]) {
+  display: none !important;
+}
+
+/* ---------- Home feed ---------- */
+html.byt-homeFeed ytd-browse[page-subtype="home"] ytd-rich-grid-renderer,
+html.byt-homeFeed ytd-browse[page-subtype="home"] #header,
+html.byt-homeFeed ytd-browse[page-subtype="home"] ytd-feed-filter-chip-bar-renderer {
+  display: none !important;
+}
+
+#byt-calm-home {
+  max-width: 560px;
+  margin: 18vh auto 0;
+  text-align: center;
+  font-family: "Roboto", "Arial", sans-serif;
+  color: var(--yt-spec-text-primary, #0f0f0f);
+}
+#byt-calm-home h1 {
+  font-size: 2.6rem;
+  font-weight: 500;
+  margin: 0 0 24px;
+}
+#byt-calm-home input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 18px;
+  font-size: 1.6rem;
+  border-radius: 24px;
+  border: 1px solid var(--yt-spec-10-percent-layer, #ccc);
+  background: var(--yt-spec-base-background, #fff);
+  color: inherit;
+}
+#byt-calm-home p {
+  margin-top: 20px;
+  font-size: 1.4rem;
+}
+#byt-calm-home a {
+  color: var(--yt-spec-call-to-action, #065fd4);
+  text-decoration: none;
+}
+
+/* ---------- Recommendations beside the video (playlists stay) ---------- */
+html.byt-sidebar ytd-watch-flexy #secondary #related,
+html.byt-sidebar ytd-watch-flexy #below #related {
+  display: none !important;
+}
+
+/* ---------- End screens ---------- */
+html.byt-endscreen .ytp-endscreen-content,
+html.byt-endscreen .ytp-ce-element,
+html.byt-endscreen .videowall-endscreen,
+html.byt-endscreen .ytp-fullscreen-grid,
+html.byt-endscreen .ytp-fullscreen-grid-peeking .ytp-fullscreen-grid-stills-container {
+  display: none !important;
+}
+
+/* ---------- Autoplay toggle (content.js switches it off) ---------- */
+html.byt-autoplay .ytp-autonav-toggle-button-container {
+  display: none !important;
+}
+
+/* ---------- Notification count ---------- */
+html.byt-notifications ytd-notification-topbar-button-renderer .yt-spec-icon-badge-shape__badge,
+html.byt-notifications ytd-notification-topbar-button-renderer #notification-count {
+  display: none !important;
+}
+
+/* ---------- Comments ---------- */
+html.byt-comments ytd-comments#comments,
+html.byt-comments ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-comments-section"] {
+  display: none !important;
+}

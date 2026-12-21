@@ -1,0 +1,72 @@
+// Shared between the content script, the popup and the tests.
+// Each feature is a switch. When a switch is on, the content script puts
+// the class `byt-<key>` on <html>, and hide.css does the hiding.
+
+(function (root) {
+  const FEATURES = [
+    {
+      key: "shorts",
+      label: "Hide Shorts",
+      hint: "Removes Shorts shelves, the Shorts tab and Shorts in search. Opening a Shorts link plays it as a normal video instead.",
+      default: true,
+    },
+    {
+      key: "homeFeed",
+      label: "Replace the home feed",
+      hint: "No endless wall of recommendations on the home page. Search, or go to your subscriptions.",
+      default: true,
+    },
+    {
+      key: "sidebar",
+      label: "Hide recommendations next to videos",
+      hint: "Removes the 'up next' column on the watch page. Playlists stay.",
+      default: true,
+    },
+    {
+      key: "endscreen",
+      label: "Hide end screens",
+      hint: "No video wall or clickable thumbnails when a video finishes.",
+      default: true,
+    },
+    {
+      key: "autoplay",
+      label: "Turn off autoplay",
+      hint: "The next video does not start by itself.",
+      default: true,
+    },
+    {
+      key: "notifications",
+      label: "Hide the notification count",
+      hint: "The bell stays, the red number goes.",
+      default: true,
+    },
+    {
+      key: "comments",
+      label: "Hide comments",
+      hint: "Comment sections are often where the negativity lives.",
+      default: false,
+    },
+  ];
+
+  const DEFAULTS = Object.fromEntries(FEATURES.map((f) => [f.key, f.default]));
+
+  function withDefaults(stored) {
+    const out = { ...DEFAULTS };
+    for (const key of Object.keys(DEFAULTS)) {
+      if (stored && typeof stored[key] === "boolean") out[key] = stored[key];
+    }
+    return out;
+  }
+
+  // /shorts/<id> -> /watch?v=<id>, or null if the URL is not a Short.
+  function shortsToWatch(url) {
+    const u = new URL(url);
+    const m = u.pathname.match(/^\/shorts\/([A-Za-z0-9_-]{6,})\/?$/);
+    if (!m) return null;
+    return `${u.origin}/watch?v=${m[1]}`;
+  }
+
+  const api = { FEATURES, DEFAULTS, withDefaults, shortsToWatch };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.BYT = api;
+})(globalThis);

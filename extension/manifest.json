@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Better YouTube",
+  "version": "0.1.0",
+  "description": "Strips the attention traps out of YouTube: Shorts, autoplay, endless recommendations and more.",
+  "icons": {
+    "48": "icons/icon.svg",
+    "96": "icons/icon.svg"
+  },
+  "permissions": ["storage"],
+  "host_permissions": ["https://www.youtube.com/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["src/settings.js", "src/content.js"],
+      "css": ["src/hide.css"],
+      "run_at": "document_start"
+    }
+  ],
+  "action": {
+    "default_title": "Better YouTube",
+    "default_popup": "popup/popup.html",
+    "default_icon": "icons/icon.svg"
+  },
+  "options_ui": {
+    "page": "popup/popup.html",
+    "open_in_tab": true
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "better-youtube@tom-bul",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  }
+}
