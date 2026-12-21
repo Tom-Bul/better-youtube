@@ -59,6 +59,7 @@
     const junk = BYT_FILTER.shouldHide(v, settings.strictness);
     card.dataset.bytVerdict = junk ? "junk" : "keep";
     card.dataset.bytScore = String(v.score);
+    card.dataset.bytBadge = `${v.score}/10 · ${v.reason || ""}`;
     card.dataset.bytReason = junk ? `Filtered: ${v.reason || "low value"} (click to show)` : "";
   }
 
@@ -80,6 +81,7 @@
     if (pending.size && !timer && Date.now() >= pausedUntil) {
       timer = setTimeout(flush, 250);
     }
+    renderStatus();
   }
 
   async function flush() {
@@ -93,6 +95,8 @@
       answer = await browser.runtime.sendMessage({ type: "classify", videos: batch });
     } catch (e) {
       pausedUntil = Date.now() + 60000;
+      stats.error = `can't reach the extension's background (${e.message || e})`;
+      renderStatus();
       return;
     }
     for (const [id, v] of Object.entries((answer && answer.verdicts) || {})) {
@@ -100,20 +104,50 @@
     }
     // If the model is unreachable, leave the page alone for a minute
     // instead of asking again on every scroll.
-    if (answer && answer.error) pausedUntil = Date.now() + 60000;
+    stats.error = answer && answer.error ? answer.error : null;
+    if (stats.error) pausedUntil = Date.now() + 60000;
     refresh();
+  }
+
+  // A small chip in the corner that says what the filter is doing, so
+  // problems are visible without opening developer tools.
+  let stats = { scored: 0, hidden: 0, error: null };
+  function renderStatus() {
+    let chip = document.getElementById("byt-status");
+    if (!settings.aiFilter || !settings.showScores) {
+      if (chip) chip.remove();
+      return;
+    }
+    if (!chip) {
+      chip = document.createElement("div");
+      chip.id = "byt-status";
+      (document.body || document.documentElement).append(chip);
+    }
+    if (stats.error) {
+      chip.textContent = `Better YouTube AI: ${stats.error}`;
+      chip.dataset.state = "error";
+    } else {
+      chip.textContent = `Better YouTube AI: ${stats.scored} scored, ${stats.hidden} filtered${
+        pending.size || timer ? " · scoring…" : ""
+      }`;
+      chip.dataset.state = "ok";
+    }
   }
 
   function refresh() {
     for (const card of document.querySelectorAll("[data-byt-id]")) {
       apply(card, card.dataset.bytId);
     }
+    stats.scored = document.querySelectorAll("[data-byt-score]").length;
+    stats.hidden = document.querySelectorAll('[data-byt-verdict="junk"]').length;
+    renderStatus();
   }
 
   function applyMode() {
     const html = document.documentElement;
     html.classList.toggle("byt-ai-blur", settings.filterMode === "blur");
     html.classList.toggle("byt-ai-hide", settings.filterMode !== "blur");
+    html.classList.toggle("byt-show-scores", settings.showScores);
   }
 
   // Click on a blurred card shows it, once.

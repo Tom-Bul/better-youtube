@@ -38,6 +38,9 @@ browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
   $("aiFilter").checked = settings.aiFilter;
   $("aiFilter").addEventListener("change", (e) => save("aiFilter", e.target.checked));
 
+  $("showScores").checked = settings.showScores;
+  $("showScores").addEventListener("change", (e) => save("showScores", e.target.checked));
+
   for (const [value, { label }] of Object.entries(BYT_FILTER.STRICTNESS)) {
     const opt = document.createElement("option");
     opt.value = value;

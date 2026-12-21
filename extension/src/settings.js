@@ -54,6 +54,7 @@
     strictness: "balanced", // lenient | balanced | strict (see filter.js)
     filterMode: "hide", // hide | blur
     model: "qwen3.5:4b",
+    showScores: true, // small score badge on each card and a status chip
   };
 
   const DEFAULTS = {
