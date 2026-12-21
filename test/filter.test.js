@@ -33,9 +33,13 @@ test("parseResponse survives junk and missing keys", () => {
   assert.deepStrictEqual(F.parseResponse(videos, list), { aaa111: { score: 2 }, bbb222: { score: 9 } });
 });
 
-test("the answer schema asks for one score per video id", () => {
-  const req = F.buildRequest(videos);
-  assert.deepStrictEqual(req.format.required, ["v0", "v1"]);
+test("buildRequest does not force a schema (it slowed the model down)", () => {
+  assert.strictEqual(F.buildRequest(videos).format, undefined);
+});
+
+test("parseResponse reads pairs out of messy answers", () => {
+  const fenced = { message: { content: '```json\n{"v0": 7,\n "v1": 2\n```' } };
+  assert.deepStrictEqual(F.parseResponse(videos, fenced), { aaa111: { score: 7 }, bbb222: { score: 2 } });
 });
 
 test("shouldHide follows the strictness threshold", () => {

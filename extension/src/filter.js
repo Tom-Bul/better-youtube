@@ -19,17 +19,11 @@
 3-5 neutral: entertainment, gaming, music, trailers, light hobbies.
 6-10 growth: teaches a skill, explains science/history/ideas, serious craft or art, thoughtful long conversations, health done properly.
 Examples: "Pro-Choice Student DESTROYED by Logic!" 1. "I Played 100% of Some Game" 3. "Movie Reaction! First Time Watching" 2. "How Index Funds Work" 8. "The Making of Outer Wilds - Documentary" 7.
-Reply with JSON only: a score for each video id.`;
+Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7}.`;
 
-  // The answer is keyed by video id ("v0", "v1", ...) so a skipped or extra
+  // Scores are keyed by video id ("v0", "v1", ...) so a skipped or extra
   // item can't shift every score onto the wrong video.
   const key = (i) => `v${i}`;
-
-  function responseSchema(n) {
-    const properties = {};
-    for (let i = 0; i < n; i++) properties[key(i)] = { type: "integer", minimum: 0, maximum: 10 };
-    return { type: "object", properties, required: Object.keys(properties) };
-  }
 
   function clean(text, max) {
     return String(text || "")
@@ -47,7 +41,9 @@ Reply with JSON only: a score for each video id.`;
       model: model || DEFAULT_MODEL,
       stream: false,
       think: false,
-      format: responseSchema(videos.length),
+      // No "format" schema: Ollama's grammar-constrained sampling slowed
+      // output to ~11 tokens/s on an M3. The parser below copes with
+      // whatever shape comes back.
       keep_alive: "30m",
       // Cap the answer length: some models never stop when forced into JSON.
       options: { temperature: 0, num_predict: 8 * videos.length + 20 },
@@ -59,31 +55,30 @@ Reply with JSON only: a score for each video id.`;
   }
 
   // Returns { [videoId]: { score } } for the videos the model rated.
+  // Reads "v3": 7 style pairs wherever they appear, so stray text, code
+  // fences or a missing brace don't lose the answer.
   function parseResponse(videos, body) {
     const content = body && body.message && body.message.content;
     if (typeof content !== "string") return {};
-    let data;
-    try {
-      data = JSON.parse(content);
-    } catch (e) {
-      const m = content.match(/\{[\s\S]*\}/);
-      if (!m) return {};
-      try {
-        data = JSON.parse(m[0]);
-      } catch (e2) {
-        return {};
-      }
-    }
     const out = {};
-    if (!data || typeof data !== "object") return out;
-    // Older answer shape, kept for safety: {"scores": [...]}.
-    const list = Array.isArray(data.scores) ? data.scores : null;
-    videos.forEach((video, i) => {
-      const score = Number(list ? list[i] : data[key(i)]);
-      if (data[key(i)] == null && !list) return;
-      if (!Number.isFinite(score)) return;
+    const pairs = content.matchAll(/"?v(\d+)"?\s*[:=]\s*"?(-?\d+(?:\.\d+)?)/g);
+    for (const [, index, value] of pairs) {
+      const video = videos[Number(index)];
+      const score = Number(value);
+      if (!video || !Number.isFinite(score) || out[video.id]) continue;
       out[video.id] = { score: Math.max(0, Math.min(10, Math.round(score))) };
-    });
+    }
+    if (Object.keys(out).length) return out;
+    // Fallback: a bare list of scores, in order.
+    const list = content.match(/\[([\d\s,.]+)\]/);
+    if (list) {
+      list[1].split(",").forEach((raw, i) => {
+        const score = Number(raw.trim());
+        if (videos[i] && raw.trim() !== "" && Number.isFinite(score)) {
+          out[videos[i].id] = { score: Math.max(0, Math.min(10, Math.round(score))) };
+        }
+      });
+    }
     return out;
   }
 
