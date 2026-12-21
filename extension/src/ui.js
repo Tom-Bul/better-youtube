@@ -48,6 +48,12 @@
 
   function renderBadge(card, v) {
     let badge = card.querySelector(":scope > .byt-badge");
+    // A badge from an older version (e.g. a tab left open across an
+    // update) has different markup: replace it.
+    if (badge && !badge.querySelector(":scope > .byt-badge-score")) {
+      badge.remove();
+      badge = null;
+    }
     if (!badge) {
       badge = document.createElement("div");
       badge.className = "byt-badge";
