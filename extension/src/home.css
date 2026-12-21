@@ -9,7 +9,10 @@
   --byt-line: rgba(0, 0, 0, 0.12);
   --byt-chip: rgba(0, 0, 0, 0.05);
   --byt-raised: #ffffff;
+  --byt-field: #ffffff;
+  --byt-bg: #ffffff;
   --byt-accent: #2e7d5b;
+  color-scheme: light;
 }
 html[dark] #byt-home,
 html[dark] #byt-mypage {
@@ -18,7 +21,10 @@ html[dark] #byt-mypage {
   --byt-line: rgba(255, 255, 255, 0.2);
   --byt-chip: rgba(255, 255, 255, 0.1);
   --byt-raised: #3f3f3f;
+  --byt-field: #121212;
+  --byt-bg: #0f0f0f;
   --byt-accent: #4fbf8b;
+  color-scheme: dark;
 }
 #byt-home {
   box-sizing: border-box;
@@ -211,9 +217,12 @@ html[dark] #byt-mypage {
   font-weight: 500;
   cursor: pointer;
 }
+.byt-home-chip:hover {
+  background: color-mix(in srgb, var(--byt-text) 15%, transparent);
+}
 .byt-home-chip.on {
   background: var(--byt-text);
-  color: var(--byt-raised) !important;
+  color: var(--byt-bg) !important;
 }
 .byt-home-tools {
   display: flex;
@@ -223,21 +232,33 @@ html[dark] #byt-mypage {
   margin-bottom: 8px;
   font-size: 1.4rem;
 }
+.byt-home-search:focus,
+.byt-home-tools select:focus {
+  outline: none;
+  border-color: var(--byt-accent);
+}
 .byt-home-search {
   flex: 1 1 240px;
   max-width: 420px;
   padding: 8px 14px;
   border: 1px solid var(--byt-line);
   border-radius: 20px;
-  background: var(--byt-raised);
+  background: var(--byt-field);
   font-size: 1.4rem !important;
 }
 .byt-home-tools select {
   padding: 7px 10px;
   border: 1px solid var(--byt-line);
   border-radius: 8px;
-  background: var(--byt-raised);
+  background: var(--byt-field);
   font-size: 1.4rem !important;
+  cursor: pointer;
+}
+.byt-home-check input {
+  accent-color: var(--byt-accent);
+  width: 16px;
+  height: 16px;
+  margin: 0;
 }
 .byt-home-check {
   display: flex;
