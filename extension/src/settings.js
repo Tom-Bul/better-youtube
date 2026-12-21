@@ -14,13 +14,13 @@
       key: "homeFeed",
       label: "Replace the home feed",
       hint: "No endless wall of recommendations on the home page. Search, or go to your subscriptions.",
-      default: true,
+      default: false,
     },
     {
       key: "sidebar",
       label: "Hide recommendations next to videos",
       hint: "Removes the 'up next' column on the watch page. Playlists stay.",
-      default: true,
+      default: false,
     },
     {
       key: "endscreen",

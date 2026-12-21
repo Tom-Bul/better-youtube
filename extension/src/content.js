@@ -103,6 +103,15 @@
     onPageChange();
   });
 
+  // YouTube's own scripts rewrite the class list on <html>, which would drop
+  // ours, so put them back whenever that happens.
+  new MutationObserver(() => {
+    const missing = Object.keys(BYT.DEFAULTS).some(
+      (key) => settings[key] !== html.classList.contains(`byt-${key}`)
+    );
+    if (missing) applyClasses();
+  }).observe(html, { attributes: true, attributeFilter: ["class"] });
+
   applyClasses();
   redirectShorts();
   browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {

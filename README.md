@@ -10,8 +10,8 @@ Each switch can be turned on or off from the toolbar button:
 | Switch | Default |
 | --- | --- |
 | Hide Shorts (and play Shorts links as normal videos) | on |
-| Replace the home feed with a search box | on |
-| Hide recommendations next to videos | on |
+| Replace the home feed with a search box | off |
+| Hide recommendations next to videos | off |
 | Hide end screens | on |
 | Turn off autoplay | on |
 | Hide the notification count | on |
@@ -24,7 +24,7 @@ recommendations steered by your own goals.
 
 **Quick try (lasts until you restart the browser):**
 1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on…** and pick `better_youtube-0.1.0.zip`
+2. Click **Load Temporary Add-on…** and pick `better_youtube-0.1.1.zip`
    (or `extension/manifest.json`).
 
 **Permanent install:** Zen only keeps extensions signed by Mozilla, so the

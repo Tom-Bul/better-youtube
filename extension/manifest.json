@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Better YouTube",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Strips the attention traps out of YouTube: Shorts, autoplay, endless recommendations and more.",
   "icons": {
     "48": "icons/icon.svg",
