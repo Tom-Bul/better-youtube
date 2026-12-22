@@ -427,7 +427,7 @@ let activity = { state: "idle", since: Date.now() };
 function setActivity(next) {
   activity = { ...next, since: Date.now() };
 }
-const TASK_NAMES = { "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", goals: "goals", "second-opinion": "score", neutral: "shared score" };
+const TASK_NAMES = { "scout-vote": "second vote", "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", goals: "goals", "second-opinion": "score", neutral: "shared score" };
 
 async function askOllama(videos, model, opts = {}) {
   try {
@@ -808,11 +808,14 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   if (review) {
     result.refined = model;
     // Scout's own call, kept when Sage looks at its own older verdict again.
-    const scout = verdict.refined ? { kind: verdict.fast, score: verdict.fastScore, quality: verdict.fastQuality, model: verdict.fastModel } : verdict;
+    const scout = verdict.refined
+      ? { kind: verdict.fast, score: verdict.fastScore, quality: verdict.fastQuality, model: verdict.fastModel, pv: verdict.fastPv }
+      : verdict;
     result.fast = verdict.music ? "music" : scout.kind || scout.score;
     result.fastScore = verdict.music ? null : scout.score;
     result.fastQuality = scout.quality || null;
     result.fastModel = scout.model;
+    result.fastPv = scout.pv || 1; // the rules Scout's vote was given under
     if (!result.themes && verdict.themes) result.themes = verdict.themes;
     if (!result.goals && verdict.goals) result.goals = verdict.goals;
   }
@@ -1344,10 +1347,12 @@ async function runNextReview() {
   }
   if (await catchUpMissed()) return; // ran a batch; pump comes back here
   if (await recheckOld()) return; // old scores, sorted into the new categories
+  if (await scoutVote(false)) return; // a full batch of Scout's second votes
   if (await backfillGoals()) return; // ran one; pump comes back here
   // Sage's second looks open the video's page: with none left for today,
   // they wait for tomorrow instead of looking with less.
   if (!(await pagesLeft())) {
+    if (await scoutVote(true)) return;
     setActivity({ state: "idle" });
     if (!REVIEW_TIMING.idle && REVIEW_TIMING.idle !== 0) scheduleReview(30 * 60000);
     return;
@@ -1365,6 +1370,7 @@ async function runNextReview() {
     reviewStarting = false;
   }
   if (!item) {
+    if (await scoutVote(true)) return; // Sage is done: the rest of Scout's votes
     // Spare time only: share.js scores a batch for the shared list, then
     // pump comes back here. Otherwise lookups and classify wake it again.
     if (globalThis.BYT_SHARE_IDLE) await globalThis.BYT_SHARE_IDLE();
@@ -1459,6 +1465,83 @@ async function recheckOld() {
     return true;
   } finally {
     rechecking = false;
+    if (running) {
+      running = false;
+      if (waiting.length) pump();
+      else scheduleReview(REVIEW_REST_MS);
+    }
+  }
+}
+
+// ---------- Scout's vote under the current rules ----------
+// A 9 or 10 needs Scout and Sage to agree under the same rules. Videos
+// Sage re-checked carry Scout's vote from older rules (fastPv < 3), so
+// Scout looks at the ones Sage now rates high or top again, card only,
+// 12 at a time. Only Scout's vote (fast*) is written; Sage's kind,
+// quality, goals and themes stay. To spare model swaps it waits for a
+// full batch, or for Sage to have nothing left.
+const needsScoutVote = (v) => {
+  if (!v || v.user || !v.refined || (v.pv || 1) < F.PROMPT_VERSION || (v.fastPv || 1) >= F.PROMPT_VERSION) return false;
+  const shown = F.capScore(v);
+  return F.GROWTH.includes(shown.kind) && (shown.quality === "high" || shown.quality === "top");
+};
+const voteSkip = new Set();
+let voting = false;
+async function scoutVote(anyCount) {
+  if (running || voting || waiting.length || aiDownSince) return false;
+  voting = true;
+  try {
+    await memoryLoaded;
+    const ids = [...memory.entries()]
+      .filter(([id, v]) => needsScoutVote(v) && !voteSkip.has(id))
+      .sort(([, a], [, b]) => (b.score || 0) - (a.score || 0))
+      .slice(0, 40)
+      .map(([id]) => id);
+    if (!ids.length || (!anyCount && ids.length < BATCH)) return false;
+    const libs = await browser.storage.local.get(ids.map(L.libKey));
+    const batch = [];
+    for (const id of ids) {
+      const rec = libs[L.libKey(id)];
+      if (rec && rec.title) batch.push({ id, title: rec.title, channel: rec.channel, duration: rec.durationText, meta: [rec.viewsText, rec.ageText].filter(Boolean).join(", ") });
+      else voteSkip.add(id);
+      if (batch.length === BATCH) break;
+    }
+    if (!batch.length) return false;
+    running = true;
+    const model = await getModel();
+    let answer = {};
+    try {
+      answer = stamp(await askOllama(batch, model, { kind: "scout-vote" }), model);
+    } catch (e) {
+      log({ type: "error", kind: "scout-vote", error: String(e.message || e) });
+      for (const v of batch) voteSkip.add(v.id);
+      return false;
+    }
+    const updated = {};
+    for (const v of batch) {
+      const a = answer[v.id];
+      const cur = memory.get(v.id); // read again: you may have marked it meanwhile
+      if (!a || !needsScoutVote(cur)) {
+        voteSkip.add(v.id);
+        continue;
+      }
+      updated[v.id] = F.capScore({
+        ...cur,
+        fast: a.music ? "music" : a.kind,
+        fastScore: a.music ? null : a.score,
+        fastQuality: a.quality || null,
+        fastModel: model,
+        fastPv: F.PROMPT_VERSION,
+      });
+    }
+    if (Object.keys(updated).length) {
+      await writeCache(updated);
+      notifyTab(null, updated);
+      log({ type: "scout-vote", videos: Object.keys(updated).length });
+    }
+    return true;
+  } finally {
+    voting = false;
     if (running) {
       running = false;
       if (waiting.length) pump();

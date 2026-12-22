@@ -270,7 +270,7 @@
         for (const { lib, neutral } of picked) {
           const a = answer[lib.id];
           if (!a) giveUp(lib);
-          else if (second) entries[neutralKey(lib.id)] = { ...neutral, fast: a.kind || "music", fastScore: a.score, fastQuality: a.quality || null, fastModel: model };
+          else if (second) entries[neutralKey(lib.id)] = { ...neutral, fast: a.kind || "music", fastScore: a.score, fastQuality: a.quality || null, fastModel: model, fastPv: F.PROMPT_VERSION };
           else entries[neutralKey(lib.id)] = { ...a, model, level: sage ? 2 : 1, ...(sage ? { refined: model } : {}), pv: F.PROMPT_VERSION, t: Date.now() };
         }
         await browser.storage.local.set(entries);

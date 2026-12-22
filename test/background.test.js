@@ -485,3 +485,23 @@ test("old scores are sorted into the new categories by Scout when idle, best fir
   await app.send("lookup", video("f"));
   await until(() => app.local["s6:f"].pv === 3);
 });
+
+test("Scout votes again on what Sage rates high under the new rules; your marks aren't asked", async () => {
+  const sage = { kind: "deep", quality: "high", refined: "gemma4:e4b-it-qat", model: "gemma4:e4b-it-qat", fast: "deep", fastScore: 10, goals: ["science"], t: 1 };
+  const local = {
+    "s6:both": { ...sage, kind: "learn", pv: 3, fastPv: undefined },
+    "s6:mine": { ...sage, kind: "learn", pv: 3, user: "up", score: 9 },
+    "lib:both": { id: "both", title: "Both" },
+    "lib:mine": { id: "mine", title: "Mine" },
+  };
+  const app = start({ local, kind: "learn:high" });
+  await until(() => app.local["s6:both"].fastPv === 3);
+  assert.strictEqual(app.local["s6:both"].fastQuality, "high");
+  assert.strictEqual(app.local["s6:both"].score, 9);
+  assert.strictEqual(app.local["s6:both"].kind, "learn"); // Sage's own answer stays
+  assert.strictEqual(app.local["s6:mine"].fastPv, undefined);
+
+  const mid = start({ local: { "s6:x": { ...sage, kind: "learn", pv: 3, score: 8 }, "lib:x": { id: "x", title: "X" } }, kind: "learn:mid" });
+  await until(() => mid.local["s6:x"].fastPv === 3);
+  assert.strictEqual(mid.local["s6:x"].score, 8);
+});
