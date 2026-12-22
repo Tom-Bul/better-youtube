@@ -426,70 +426,112 @@ html.byt-myhome #byt-calm-home {
 }
 
 /* ---------- Music switch in the top bar ---------- */
+/* Three icons; a thumb slides under the chosen one with a springy
+   overshoot, stretching the way it travels. */
 #byt-music {
   --byt-text: #0f0f0f;
-  --byt-muted: #606060;
   --byt-seg: rgba(0, 0, 0, 0.05);
   --byt-seg-on: #0f0f0f;
   --byt-seg-on-text: #fff;
+  --byt-i: 0;
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 2px;
   height: 36px;
   margin-left: 12px;
   padding: 3px;
+  box-sizing: border-box;
   border-radius: 18px;
   background: var(--byt-seg);
-  font: 500 1.3rem/1 "Roboto", "Arial", sans-serif;
 }
 html[dark] #byt-music {
   --byt-text: #f1f1f1;
-  --byt-muted: #aaa;
   --byt-seg: rgba(255, 255, 255, 0.1);
   --byt-seg-on: #f1f1f1;
   --byt-seg-on-text: #0f0f0f;
 }
-.byt-music-icon {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  color: var(--byt-muted);
+.byt-music-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 38px;
+  height: 30px;
+  transform: translateX(calc(var(--byt-i) * 38px));
+  transition: transform 0.55s cubic-bezier(0.34, 1.32, 0.64, 1);
+  pointer-events: none;
 }
-.byt-music-icon svg,
-#byt-music svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.byt-music-thumb::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 15px;
+  background: var(--byt-seg-on);
+}
+.byt-music-thumb.moving[data-dir="right"]::before {
+  transform-origin: left center;
+  animation: byt-stretch 0.5s cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+.byt-music-thumb.moving[data-dir="left"]::before {
+  transform-origin: right center;
+  animation: byt-stretch 0.5s cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+@keyframes byt-stretch {
+  0% { transform: scale(1, 1); }
+  30% { transform: scale(1.45, 0.82); }
+  60% { transform: scale(0.92, 1.06); }
+  80% { transform: scale(1.03, 0.98); }
+  100% { transform: scale(1, 1); }
 }
 #byt-music button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
   height: 30px;
-  padding: 0 12px;
+  padding: 0;
   border: 0;
   border-radius: 15px;
   background: transparent;
   color: var(--byt-text);
-  font: inherit;
-  white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: color 0.25s ease;
 }
-#byt-music button:hover {
+#byt-music button:hover:not(.on) {
   background: var(--byt-seg);
 }
 #byt-music button.on {
-  background: var(--byt-seg-on);
   color: var(--byt-seg-on-text);
 }
-/* Narrow windows: just the icon and short words. */
-@media (max-width: 1100px) {
-  .byt-music-icon { display: none; }
-  #byt-music button { padding: 0 9px; }
+#byt-music button:focus-visible {
+  outline: 2px solid #3ea6ff;
+  outline-offset: 1px;
 }
-@media (max-width: 860px) {
+#byt-music svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+#byt-music button.on svg {
+  transform: scale(1.12);
+}
+#byt-music button:active svg {
+  transform: scale(0.85);
+}
+@media (prefers-reduced-motion: reduce) {
+  .byt-music-thumb,
+  #byt-music svg {
+    transition: none;
+  }
+  .byt-music-thumb.moving::before {
+    animation: none;
+  }
+}
+@media (max-width: 760px) {
   #byt-music { display: none; }
 }
