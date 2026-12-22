@@ -254,6 +254,7 @@
           else asked.add(v.id);
         }
         await browser.storage.local.set(entries);
+        sendWhenReady().catch((e) => console.warn("sharing", e));
       } catch (e) {
         // Cancelled, or the AI is off: these get their turn later.
         const later = abort.signal.aborted || UNREACHABLE.test(String(e.message || e));
@@ -295,6 +296,7 @@
     const run = await getRun();
     const today = { ...run, day, videos: run.day === day ? run.videos : 0 };
     let done = 0;
+    let stop = false; // no use trying again by itself
     try {
       for (let i = 0; i < queue.length && i < PER_REQUEST * PER_RUN && today.videos < PER_DAY; i += PER_REQUEST) {
         share = await getShare();
@@ -309,10 +311,36 @@
       }
     } catch (e) {
       const error = String(e.message || e);
-      await setShare({ error, ...(error === "not joined" ? { joined: false, on: false } : {}) });
+      stop = error === "not joined";
+      await setShare({ error, ...(stop ? { joined: false, on: false } : {}) });
       log({ type: "error", kind: "sharing", error });
     }
-    if (done) log({ type: "shared", videos: done, waiting: queue.length - done });
+    if (done < queue.length && !stop && today.videos < PER_DAY) await planRound();
+    if (!done) return;
+    log({ type: "shared", videos: done, waiting: queue.length - done });
+    // The saved copy of the list lacks these: the next look asks again.
+    const { shared } = await browser.storage.local.get({ shared: null });
+    if (shared) await browser.storage.local.set({ shared: { ...shared, stale: true } });
+  }
+
+  // The first videos go out as soon as they have a neutral score, so you
+  // see it work. After that there's a round every ten minutes, and an alarm
+  // wakes the background for it when no YouTube tab does.
+  const ALARM = "share";
+  const nextRound = async () => Math.max(Date.now(), ((await getRun()).at || 0) + SEND_EVERY_MS);
+  async function planRound() {
+    if (browser.alarms) browser.alarms.create(ALARM, { when: (await nextRound()) + 1000 });
+  }
+  async function sendWhenReady() {
+    const share = await getShare();
+    if (!share.on || !share.joined) return;
+    if (share.lastSent) await planRound();
+    else sendIfDue(true);
+  }
+  if (browser.alarms) {
+    browser.alarms.onAlarm.addListener((alarm) => {
+      if (alarm.name === ALARM) sendIfDue();
+    });
   }
 
   let lastRun = 0;
@@ -320,8 +348,12 @@
     if (!SERVER || (!now && Date.now() - lastRun < SEND_EVERY_MS)) return;
     lastRun = Date.now();
     inTurn(async () => {
-      const run = await getRun();
-      if (!now && Date.now() - (run.at || 0) < SEND_EVERY_MS) return;
+      const [run, share] = await Promise.all([getRun(), getShare()]);
+      if (!share.on || !share.joined) return;
+      if (!now && Date.now() - (run.at || 0) < SEND_EVERY_MS) {
+        lastRun = run.at; // the background slept since: due ten minutes after that round
+        return;
+      }
       await browser.storage.local.set({ shareRun: { ...run, at: Date.now() } });
       await send();
     }).catch((e) => console.warn("sharing", e));
@@ -389,13 +421,15 @@
 
   async function shareStatus() {
     if (!SERVER) return { available: false, on: false, joined: false, sent: 0, waiting: 0, checking: 0, lastSent: null, people: null, error: null };
-    const [share, found, { shared }] = await Promise.all([getShare(), gather(), browser.storage.local.get({ shared: null })]);
+    const [share, found, { shared }, next] = await Promise.all([getShare(), gather(), browser.storage.local.get({ shared: null }), nextRound()]);
+    const waiting = toSend(found).length;
     return {
       available: true,
       on: !!share.on,
       joined: !!share.joined,
       sent: Object.values(found.sent).filter((h) => h !== LOW).length,
-      waiting: toSend(found).length,
+      waiting,
+      nextAt: share.on && share.joined && waiting ? next : null, // when they go out
       checking: found.unasked.length, // still to get a neutral score
       lastSent: share.lastSent || null,
       people: shared ? shared.people : null,
@@ -430,7 +464,7 @@
   let reading = null;
   async function readShared(force) {
     const { shared } = await browser.storage.local.get({ shared: null });
-    if (!force && shared && Date.now() - shared.at < READ_EVERY_MS) return { shared, error: null };
+    if (!force && shared && !shared.stale && Date.now() - shared.at < READ_EVERY_MS) return { shared, error: null };
     try {
       const videos = [];
       let next = null;

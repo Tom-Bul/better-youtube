@@ -309,10 +309,16 @@ async function showShare() {
     const parts = [`${st.sent} shared`];
     if (st.waiting) parts.push(`${st.waiting} waiting`);
     if (st.checking) parts.push(`${st.checking} getting a fair score first`);
-    line = `${parts.join(", ")}.${st.lastSent ? ` Last sent ${ago(st.lastSent)}.` : ""}${people}`;
+    const next = st.nextAt ? ` Next round around ${clockTime(st.nextAt)}.` : "";
+    line = `${parts.join(", ")}.${next}${st.lastSent ? ` Last sent ${ago(st.lastSent)}.` : ""}${people}`;
   } else line = `Off. You can still look at everyone's videos on your Sprout page.${people}`;
   $("shareStatus").textContent = line;
 }
+
+// Kept up to date while the panel is open.
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.share) showShare();
+});
 
 async function showSharePreview() {
   let r = null;
@@ -428,6 +434,7 @@ async function showInstall() {
     $("backupInfo").textContent = `Last saved ${ago(info.lastBackup)} to Downloads/better-youtube.`;
   }
 }
+const clockTime = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 function ago(t) {
   const min = Math.round((Date.now() - t) / 60000);
   if (min < 1) return "just now";
