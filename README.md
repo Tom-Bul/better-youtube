@@ -64,14 +64,17 @@ Saved scores remember which model gave them. After switching models, the
 old scores still show at once, as provisional ("~7"), until the new model
 has scored those videos again.
 
-Kinds and their score bands: junk 0–2, entertainment 3–5, gaming 3–5,
-news & commentary 3–5, learning 6–8, deep dive 7–9, music (🎵, no score).
-A 10 needs Sage and Scout to both call it a top deep dive. Deep dives whose
-themes are about films, games or fiction count as entertainment.
-The model also says whether a video is low, mid or high for its kind, which
-picks the score inside the band. Lenient hides junk; Balanced also hides
-low-effort entertainment, gaming and news; "Growth only" keeps just learning
-and deep dives. Music is up to the music switch in the top bar.
+Kinds (0.28.0, "what do I get from this video?") and their score bands:
+learn, make and think 6–8, news 3–5, fun 3–5, junk 0–2, music (🎵, no
+score). The model also rates a video low, mid, high or top for its kind,
+which picks the score inside the band; 9 and 10 need Scout and Sage to
+both rate a learn, make or think video highly. Learn or think videos whose
+themes are about films, games or fiction count as fun. Lenient hides junk;
+Balanced also hides low-effort fun and news; "Growth only" keeps just
+learn, make and think. Music is up to the music switch in the top bar.
+Scores from before 0.28.0 ("deep dive", "gaming") are renamed when read
+and sorted again in the background. Small models asked directly for a 0–10
+number put almost everything at 6, hence kinds plus a rating.
 History, Watch later and playlists show badges but hide nothing. Small models asked directly for
 a 0–10 number put almost everything at 6, hence kinds plus a rating.
 
