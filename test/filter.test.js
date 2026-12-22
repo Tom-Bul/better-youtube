@@ -46,7 +46,7 @@ test("goals are read per video, and unknown ones are dropped", () => {
 test("parseResponse reads pairs out of messy answers", () => {
   const fenced = { message: { content: '```json\n{"v0": "deep:high",\n "v1": "junk:low"\n```' } };
   assert.deepStrictEqual(F.parseResponse(videos, fenced), {
-    aaa111: { score: 10, kind: "deep", quality: "high" },
+    aaa111: { score: 9, kind: "deep", quality: "high" },
     bbb222: { score: 0, kind: "junk", quality: "low" },
   });
 });
@@ -208,13 +208,19 @@ test("goals match without case", () => {
   assert.deepStrictEqual(out.x.goals, ["crafts & DIY"]);
 });
 
-test("10 needs Sage: the fast model's best is 9, saved 10s too", () => {
+test("10 is rare: Sage and Scout both said top deep dive; otherwise deep is 7/8/9, saved scores too", () => {
   const F = require("../extension/src/filter.js");
+  const sage = { kind: "deep", quality: "high", refined: "m", pv: F.PROMPT_VERSION };
+  assert.strictEqual(F.capScore({ ...sage, score: 10, fast: "deep", fastQuality: "high" }).score, 10);
+  assert.strictEqual(F.capScore({ ...sage, score: 10, fast: "deep", fastScore: 10 }).score, 10); // saved before fastQuality
+  assert.strictEqual(F.capScore({ ...sage, score: 10, fast: "deep", fastScore: 8 }).score, 9); // Scout thought less of it
+  assert.strictEqual(F.capScore({ ...sage, score: 10, pv: 1, fast: "deep", fastScore: 10 }).score, 9); // older Sage rules
+  assert.strictEqual(F.capScore({ score: 10, kind: "deep", quality: "high" }).score, 9); // Scout alone
+  assert.strictEqual(F.capScore({ score: 9, kind: "deep", quality: "mid" }).score, 8);
+  assert.strictEqual(F.capScore({ score: 8, kind: "deep", quality: "low" }).score, 7);
   assert.strictEqual(F.capScore({ score: 10, kind: "deep" }).score, 9);
-  assert.strictEqual(F.capScore({ score: 10, kind: "deep", refined: "m", pv: F.PROMPT_VERSION }).score, 10);
-  assert.strictEqual(F.capScore({ score: 10, kind: "deep", refined: "old" }).score, 9); // older Sage rules
   assert.strictEqual(F.capScore({ score: 10, user: "up" }).score, 10); // yours stays
-  assert.strictEqual(F.forModel({ score: 10, kind: "deep", model: F.DEFAULT_MODEL }, F.DEFAULT_MODEL).score, 9);
+  assert.strictEqual(F.forModel({ score: 10, kind: "deep", quality: "high", model: F.DEFAULT_MODEL }, F.DEFAULT_MODEL).score, 9);
 });
 
 test("plain-line answers are read, with markdown, colons, brackets and odd case", () => {

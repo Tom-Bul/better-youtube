@@ -44,7 +44,8 @@
     gaming: { scores: [3, 4, 5], label: "gaming" },
     news: { scores: [3, 4, 5], label: "news & commentary" },
     learn: { scores: [6, 7, 8], label: "learning" },
-    deep: { scores: [8, 9, 10], label: "deep dive" },
+    // A 10 is earned on top of "high" (see capScore), not given by the band.
+    deep: { scores: [7, 8, 9], label: "deep dive" },
     music: { scores: [5, 5, 5], label: "music" },
   };
   for (const k of Object.values(KINDS)) k.score = k.scores[1];
@@ -364,12 +365,21 @@ Then one more line: themes: topic, topic`;
   const userLiked = (v) => !!v && (v.user === "good" || v.user === "up");
   const userDisliked = (v) => !!v && (v.user === "junk" || v.user === "down" || v.user === "hide");
 
-  // A 10 is only for a deep dive that the bigger model (Sage) also judged
-  // top quality; the fast model's best is 9. Applied to saved scores too.
+  // A 10 is rare: a deep dive that Sage (under the current rules) and
+  // Scout, each on its own, judged top quality. Otherwise the deep band is
+  // low 7, mid 8, high 9. Applied to saved scores when they're read, so
+  // older ones follow without being scored again (they were 8/9/10).
+  function scoutSaidHigh(v) {
+    if (v.fastQuality) return v.fast === "deep" && v.fastQuality === "high";
+    return v.fast === "deep" && v.fastScore >= 10; // before fastQuality: 10 was deep:high
+  }
   function capScore(v) {
-    if (!v || v.user || v.music || !(v.score > 9)) return v;
-    if (v.refined && (v.pv || 1) >= PROMPT_VERSION) return v;
-    return { ...v, score: 9 };
+    if (!v || v.user || v.music || v.kind !== "deep" || !QUALITIES.includes(v.quality)) {
+      return v && !v.user && !v.music && v.score > 9 ? { ...v, score: 9 } : v;
+    }
+    const top = v.quality === "high" && !!v.refined && (v.pv || 1) >= PROMPT_VERSION && scoutSaidHigh(v);
+    const score = top ? 10 : KINDS.deep.scores[QUALITIES.indexOf(v.quality)];
+    return score === v.score ? v : { ...v, score };
   }
 
   function forModel(verdict, model) {

@@ -817,13 +817,16 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   result.pv = F.PROMPT_VERSION;
   if (review) {
     result.refined = model;
-    result.fast = verdict.music ? "music" : verdict.kind || verdict.score;
-    result.fastScore = verdict.music ? null : verdict.score;
-    result.fastModel = verdict.model;
+    // Scout's own call, kept when Sage looks at its own older verdict again.
+    const scout = verdict.refined ? { kind: verdict.fast, score: verdict.fastScore, quality: verdict.fastQuality, model: verdict.fastModel } : verdict;
+    result.fast = verdict.music ? "music" : scout.kind || scout.score;
+    result.fastScore = verdict.music ? null : scout.score;
+    result.fastQuality = scout.quality || null;
+    result.fastModel = scout.model;
     if (!result.themes && verdict.themes) result.themes = verdict.themes;
     if (!result.goals && verdict.goals) result.goals = verdict.goals;
   }
-  if (!review) result = F.capScore(result); // 10 needs Sage
+  result = F.capScore(result); // 10 needs Sage and Scout to agree
   // A vote you gave while the check ran wins.
   const current = (await readCache([video.id]))[video.id];
   if (current && current.refined && !review) {
