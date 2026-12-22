@@ -377,9 +377,35 @@ async function useModel(model) {
   loadedModel = model;
 }
 
+// What the AI is doing right now, for the panel and the corner pill:
+// { state: "idle" | "waiting" | "starting" | "working", task, model,
+//   title, videos, since, until }. "starting" means the model is being
+// loaded into memory (the bigger one takes ~20 s the first time).
+let activity = { state: "idle", since: Date.now() };
+function setActivity(next) {
+  activity = { ...next, since: Date.now() };
+}
+const TASK_NAMES = { scored: "score", "full-check": "full check", review: "second look", goals: "goals", "second-opinion": "score" };
+
 async function askOllama(videos, model, opts = {}) {
+  try {
+    return await askOllamaOnce(videos, model, opts);
+  } finally {
+    setActivity({ state: "idle" });
+  }
+}
+
+async function askOllamaOnce(videos, model, opts = {}) {
   const { queuedAt = Date.now(), kind = "scored" } = opts;
+  const cold = loadedModel !== model;
   await useModel(model);
+  setActivity({
+    state: cold ? "starting" : "working",
+    task: TASK_NAMES[kind] || kind,
+    model,
+    title: videos.length === 1 ? videos[0].title : null,
+    videos: videos.length,
+  });
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
   const started = Date.now();
@@ -985,7 +1011,7 @@ async function benchmark(models, strictness) {
 // on-screen work stops it at once (it's picked up again later), and it
 // rests between videos so the fanless laptop doesn't heat up.
 const REVIEW_TIMING = globalThis.BYT_REVIEW_TIMING || {}; // tests only
-const REVIEW_IDLE_MS = REVIEW_TIMING.idle ?? 15000; // after the last on-screen request
+const REVIEW_IDLE_MS = REVIEW_TIMING.idle ?? 8000; // after the last on-screen request
 const REVIEW_REST_MS = REVIEW_TIMING.rest ?? 3000; // between reviews
 let lastFastWork = 0;
 let reviewTimer = null;
@@ -1059,7 +1085,10 @@ let reviewStarting = false;
 async function runNextReview() {
   if (running || reviewStarting || waiting.length || deepQueue.size) return;
   const idle = Date.now() - lastFastWork;
-  if (idle < REVIEW_IDLE_MS) return scheduleReview(REVIEW_IDLE_MS - idle);
+  if (idle < REVIEW_IDLE_MS) {
+    setActivity({ state: "waiting", task: "second look", until: Date.now() + REVIEW_IDLE_MS - idle });
+    return scheduleReview(REVIEW_IDLE_MS - idle);
+  }
   if (await backfillGoals()) return; // ran one; pump comes back here
   reviewStarting = true;
   let item = null;
@@ -1166,7 +1195,17 @@ async function reviewStatus() {
     else if (wantsReview(v)) left++;
   }
   const installed = review.on ? await reviewModelInstalled(review.model, true) : false;
-  return { ...review, installed, problem: reviewInstalled.problem, found: reviewInstalled.name, done, left, running: !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null) };
+  const reviewing = !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null);
+  let phase;
+  let startsInMs = null;
+  if (!review.on) phase = "off";
+  else if (reviewing) phase = activity.state === "starting" ? "loading" : "working";
+  else if (!left) phase = "done";
+  else {
+    phase = "waiting";
+    if (activity.state === "waiting" && activity.until) startsInMs = Math.max(0, activity.until - Date.now());
+  }
+  return { ...review, phase, startsInMs, activity, installed, problem: reviewInstalled.problem, found: reviewInstalled.name, done, left, running: !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null) };
 }
 
 // ---------- Your adjustments ----------
@@ -1399,6 +1438,9 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   }
   if (msg && msg.type === "adjust") return adjust(msg, tabId);
   if (msg && msg.type === "reviewStatus") return reviewStatus();
+  if (msg && msg.type === "activity") {
+    return Promise.resolve({ ...activity, queued: waiting.length, fullChecks: deepQueue.size });
+  }
   if (msg && msg.type === "feedback") return feedback(msg.video, msg.vote, msg.aiScore);
   if (msg && msg.type === "getLog") {
     return Promise.all([logLoaded, browser.storage.local.get(null)]).then(([, all]) => ({
