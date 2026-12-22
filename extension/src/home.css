@@ -796,13 +796,18 @@ html.byt-myhome #byt-home .byt-home-row .byt-home-card {
   box-shadow: none;
 }
 
-/* Top picks: the best one big, the next four in a column beside it. */
+/* Top picks: the best one big, the next four in a column beside it.
+   The big card sets the height and the column fills exactly that height
+   (it is taken out of the layout), so both end on the same line at any
+   width. Small thumbnails keep 16:9 and size from the tile's height. */
 .byt-home-picks {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
   gap: 18px;
-  align-items: start;
   margin-bottom: 34px;
+}
+.byt-home-picks .byt-home-card.big {
+  align-self: start;
 }
 .byt-home-picks .byt-home-card.big .byt-home-title {
   margin-top: 14px;
@@ -810,31 +815,54 @@ html.byt-myhome #byt-home .byt-home-row .byt-home-card {
   line-height: 2.8rem;
 }
 .byt-home-picks-side {
+  position: relative;
+}
+.byt-home-picks-side-in {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 html.byt-myhome #byt-home .byt-home-picks-side .byt-home-card {
-  display: grid;
-  grid-template-columns: minmax(120px, 44%) minmax(0, 1fr);
-  grid-template-rows: auto 1fr;
-  column-gap: 0;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
   padding: 0;
+  overflow: hidden;
 }
 html.byt-myhome #byt-home .byt-home-picks-side .byt-home-thumb {
-  grid-row: span 2;
+  flex: none;
+  height: 100%;
+  width: auto;
+  aspect-ratio: 16 / 9;
+  max-width: 50%;
   border-radius: 16px 0 0 16px;
 }
+html.byt-myhome #byt-home .byt-home-picks-side .byt-home-card > :not(.byt-home-thumb):not(.byt-badge):not(.byt-menu) {
+  min-width: 0;
+}
+html.byt-myhome #byt-home .byt-home-picks-side .byt-home-text {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0;
+  overflow: hidden;
+}
 html.byt-myhome #byt-home .byt-home-picks-side .byt-home-title {
-  margin: 12px 0 4px;
+  margin: 0 0 4px;
   font-size: 1.5rem;
   line-height: 2rem;
-}
-html.byt-myhome #byt-home .byt-home-picks-side .byt-home-meta {
-  white-space: normal;
 }
 @media (max-width: 1000px) {
   .byt-home-picks {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .byt-home-picks-side-in {
+    position: static;
+  }
+  html.byt-myhome #byt-home .byt-home-picks-side .byt-home-card {
+    flex: none;
+    height: 96px;
   }
 }

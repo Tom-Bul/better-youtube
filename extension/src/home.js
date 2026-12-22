@@ -373,7 +373,22 @@
       "section",
       { className: "byt-home-picks" },
       big,
-      h("div", { className: "byt-home-picks-side" }, list.slice(1).map(card))
+      h(
+        "div",
+        { className: "byt-home-picks-side" },
+        h(
+          "div",
+          { className: "byt-home-picks-side-in" },
+          list.slice(1).map((it) => {
+            // Title and meta side by side with the thumbnail.
+            const el = card(it);
+            const text = h("div", { className: "byt-home-text" });
+            for (const x of [...el.querySelectorAll(":scope > .byt-home-title, :scope > .byt-home-meta")]) text.append(x);
+            el.querySelector(":scope > .byt-home-thumb").after(text);
+            return el;
+          })
+        )
+      )
     );
   }
 
