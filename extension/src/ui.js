@@ -112,12 +112,44 @@
     return `hsl(${hue} 50% 34%)`;
   }
 
-  // Which AI scored it: ✓ the quick AI, ✓✓ the bigger AI as well.
-  // Guesses (~), rules and channel guesses get no mark.
-  function mark(v) {
-    if (v.refined) return " ✓✓";
-    if (v.quick || v.rule || v.fromChannel) return "";
-    return " ✓";
+  // The two AIs, by the names people see. Real model names live under
+  // Advanced in the panel.
+  const SCOUT = "Scout";
+  const SAGE = "Sage";
+
+  // Which AI scored it: "scout" (the quick AI), "sage" (the deeper AI
+  // checked it again) or "" (a guess, a rule or a channel guess).
+  function markOf(v) {
+    if (v.refined) return "sage";
+    if (v.quick || v.rule || v.fromChannel || isHidden(v) || v.user === "kind") return "";
+    return "scout";
+  }
+
+  // Scout: a plain check. Sage: a check on a solid round seal.
+  const MARK_PATHS = { scout: ["M5 12.5l4.5 4.5L19 7.5"], sage: ["M7.5 12.3l3 3 6-6.3"] };
+  function setMark(span, key) {
+    if (span.dataset.mark === key) return;
+    span.dataset.mark = key;
+    span.textContent = "";
+    if (!MARK_PATHS[key]) return;
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    if (key === "sage") {
+      const c = document.createElementNS(NS, "circle");
+      c.setAttribute("cx", "12");
+      c.setAttribute("cy", "12");
+      c.setAttribute("r", "10");
+      c.setAttribute("class", "seal");
+      svg.append(c);
+    }
+    for (const d of MARK_PATHS[key]) {
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("d", d);
+      svg.append(path);
+    }
+    span.append(svg);
   }
 
   // Short text on the badge, next to its icon chip: "learning · 7".
@@ -125,17 +157,16 @@
     if (isHidden(v)) return "hidden";
     const k = kindOf(v);
     const guess = v.quick ? "?" : "";
-    const tick = mark(v);
-    if (k === "music") return `music${tick}`;
+    if (k === "music") return "music";
     // Tom wants the number too, for now: "📚 learning · 7".
     if (k) {
       // A guess shows as "~7".
       const n = typeof v.score === "number" ? ` · ${v.quick ? "~" : ""}${v.score}` : guess;
-      return `${KIND_LOOK[k].name}${n}${tick}`;
+      return `${KIND_LOOK[k].name}${n}`;
     }
     if (v.quick === "words" && v.score >= 6) return "worth it?";
     if (v.quick) return `~${v.score}`;
-    return `${v.score}/10${tick}`;
+    return `${v.score}/10`;
   }
 
   // Name used in sentences ("Filtered · junk").
@@ -172,13 +203,13 @@
 
   const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 
-  // What the quick AI said before the bigger one changed its mind.
+  // What Scout said before Sage changed its mind.
   function earlier(v) {
     const f = v.fast;
     if (f == null || f === "") return "";
     const was = typeof v.fastScore === "number" && v.fastScore !== v.score ? ` · ${v.fastScore}` : "";
-    if (typeof f === "number") return f !== v.score ? ` The quick AI first gave it ${f}.` : "";
-    if (KIND_LOOK[f] && (f !== kindOf(v) || was)) return ` The quick AI first said ${KIND_LOOK[f].name}${was}.`;
+    if (typeof f === "number") return f !== v.score ? ` ${SCOUT} first gave it ${f}.` : "";
+    if (KIND_LOOK[f] && (f !== kindOf(v) || was)) return ` ${SCOUT} first said ${KIND_LOOK[f].name}${was}.`;
     return "";
   }
 
@@ -186,11 +217,11 @@
     const k = kindOf(v);
     const head = k ? cap(KIND_LOOK[k].name) + (v.quick ? " (guess)" : "") : `${v.quick ? "About " : ""}${v.score}/10`;
     const by = v.refined
-      ? `\n✓✓ Checked again by the bigger AI (${v.refined}).${earlier(v)}`
-      : mark(v)
-      ? `\n✓ Scored by the quick AI${v.model ? ` (${v.model})` : ""}${v.deep ? ", with the video page, transcript and thumbnail" : ""}.`
+      ? `\nChecked again by ${SAGE}, the deeper AI.${earlier(v)}`
+      : markOf(v)
+      ? `\nScored by ${SCOUT}, the quick AI${v.deep ? ", with the video page, transcript and thumbnail" : ""}.`
       : "";
-    const depth = v.checking && !v.refined ? `${by}\nThe bigger AI is checking it…` : by;
+    const depth = v.checking && !v.refined ? `${by}\n${SAGE} is taking a closer look…` : by;
     return `${head}: ${why(v)}${depth}\nPoint at it for − / + and more.`;
   }
 
@@ -203,7 +234,7 @@
     let badge = card.querySelector(":scope > .byt-badge");
     // A badge from an older version (e.g. a tab left open across an
     // update) has different markup: replace it.
-    if (badge && !badge.querySelector(":scope > .byt-badge-icon")) {
+    if (badge && !badge.querySelector(":scope > .byt-badge-mark")) {
       badge.remove();
       badge = null;
     }
@@ -227,7 +258,9 @@
         b.textContent = icon;
         votes.append(b);
       }
-      badge.append(iconChip(""), text, votes);
+      const mk = document.createElement("span");
+      mk.className = "byt-badge-mark";
+      badge.append(iconChip(""), text, mk, votes);
       card.append(badge);
     }
     return badge;
@@ -298,6 +331,9 @@
     setIcon(badge.firstChild, icon);
     badge.dataset.icon = icon;
     badge.style.setProperty("--byt-tone", tone(v));
+    const mk = badge.querySelector(":scope > .byt-badge-mark");
+    setMark(mk, markOf(v));
+    mk.title = "";
     if (badge.dataset.loading === "1") growFromPending(badge, label(v));
     else setLabel(badge, label(v));
     badge.title = tooltip(v);
@@ -491,26 +527,42 @@
   // details. In "Hide" mode a click peeks at what was filtered.
   // Whether the bigger model is double-checking right now (it isn't tied
   // to a tab, so we ask the background now and then).
-  let reviewing = false;
+  // Sage's line in the pill: what it's doing, in plain words.
+  let sageLine = "";
   let reviewTimer = null;
-  async function pollReview() {
-    let now = false;
-    try {
-      const r = await browser.runtime.sendMessage({ type: "reviewStatus" });
-      now = !!(r && r.on && r.running);
-    } catch (e) {
-      now = false;
+  function sageText(r) {
+    if (!r || !r.on) return "";
+    const left = typeof r.left === "number" && r.left > 0 ? ` · ${r.left} to go` : "";
+    const phase = r.phase || (r.running ? "working" : "");
+    if (phase === "loading") return `${SAGE} is waking up…`;
+    if (phase === "working") return `${SAGE} is double-checking videos${left}`;
+    if (phase === "waiting" && r.left > 0) {
+      if (typeof r.startsInMs === "number" && r.startsInMs > 0) return `${SAGE} starts in ${Math.ceil(r.startsInMs / 1000)} s${left}`;
+      return `${SAGE} waits for ${SCOUT} to finish${left}`;
     }
-    if (now !== reviewing) {
-      reviewing = now;
+    return "";
+  }
+  async function pollReview() {
+    let r = null;
+    try {
+      r = await browser.runtime.sendMessage({ type: "reviewStatus" });
+    } catch (e) {
+      r = null;
+    }
+    const line = sageText(r);
+    // Check often while Sage is about to start or loading, else now and then.
+    const soon = r && (r.phase === "waiting" || r.phase === "loading");
+    clearTimeout(reviewTimer);
+    reviewTimer = setTimeout(pollReview, soon ? 5000 : 20000);
+    if (line !== sageLine) {
+      sageLine = line;
       if (root.BYT_UI.lastStatus) renderStatus(root.BYT_UI.lastStatus);
     }
   }
 
   function renderStatus({ enabled, stats, waitingSince, busy, filterMode }) {
     if (enabled && !reviewTimer && typeof browser !== "undefined") {
-      reviewTimer = setInterval(pollReview, 20000);
-      pollReview();
+      reviewTimer = setTimeout(pollReview, 0);
     }
     let chip = document.getElementById("byt-status");
     if (!enabled) {
@@ -598,14 +650,14 @@
     const review = chip.querySelector(".byt-status-review") || document.createElement("span");
     if (!review.parentNode) {
       review.className = "byt-status-review";
-      review.textContent = "Bigger AI is double-checking videos";
       chip.querySelector(".byt-status-text").append(review);
     }
-    review.hidden = !reviewing;
+    review.textContent = sageLine;
+    review.hidden = !sageLine;
     chip.dataset.peek = peeking ? "1" : "";
   }
 
-  const api = { toast, act, renderPending, KIND_LOOK, ICONS, iconOf, iconChip, tone, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
+  const api = { sageText, toast, act, renderPending, KIND_LOOK, ICONS, iconOf, iconChip, tone, markOf, SCOUT, SAGE, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_UI = api;
 })(globalThis);

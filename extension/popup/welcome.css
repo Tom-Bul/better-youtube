@@ -110,6 +110,9 @@ a { color: var(--accent); }
   color: var(--tone, #5b6470);
 }
 .badge .chip svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.badge .mark { width: 13px; height: 13px; margin-left: -2px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.badge .mark.sage { width: 15px; height: 15px; stroke: var(--tone); stroke-width: 3; }
+.badge .mark.sage circle { fill: #fff; stroke: none; }
 .badge.user { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9); }
 .badge.quick { background: #1b1b1b; box-shadow: inset 0 0 0 2px var(--tone); }
 .badge.quick .chip { background: transparent; color: #fff; box-shadow: inset 0 0 0 1.5px #fff; }

@@ -313,6 +313,42 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-loading="1"] {
 .byt-badge[data-loading="1"] .byt-badge-icon {
   display: none;
 }
+/* Which AI scored it: Scout = a plain check, Sage = a check on a white seal. */
+.byt-badge-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin: 0 6px 0 -3px;
+}
+.byt-badge-mark:empty {
+  display: none;
+}
+.byt-badge-mark svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.byt-badge-mark[data-mark="scout"] svg {
+  opacity: 0.85;
+}
+.byt-badge-mark[data-mark="sage"] svg {
+  width: 15px;
+  height: 15px;
+  stroke: var(--byt-tone, var(--byt-neutral));
+  stroke-width: 3;
+}
+.byt-badge-mark .seal {
+  fill: #fff;
+  stroke: none;
+}
+.byt-badge[data-loading="1"] .byt-badge-mark {
+  display: none;
+}
+
 /* Quick guesses: a dark pill ringed in the score's colour, with a
    hollow chip, until the AI confirms. */
 html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"] {
