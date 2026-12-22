@@ -352,26 +352,29 @@
 
   // "Top picks": the five best videos for you right now, the best one
   // big (Aurora look). They're not repeated in the shelves below.
+  // Same score: Sage's checked scores first, then Scout's, then quick
+  // guesses, so the big spot goes to a score the AI really checked.
+  const sure = (it) => {
+    const v = it.verdict || {};
+    return score(it) * 10 + (v.refined ? 2 : v.quick || v.rule ? 0 : 1);
+  };
   function picks(used) {
     const list = items
       .filter((it) => !hiddenByYou(it) && musicOk(it) && onGoal(it) && kind(it) !== "junk" && !isWatched(it))
-      .sort(byBest)
+      .sort((a, b) => sure(b) - sure(a) || byBest(a, b))
       .slice(0, 5);
     if (list.length < 3) return null;
     for (const it of list) used.add(it.id);
+    const big = card(list[0]);
+    big.classList.add("big");
+    // A sharper picture for the big card.
+    const img = big.querySelector(".byt-home-thumb img");
+    if (img) img.src = img.src.replace("/mqdefault.jpg", "/hqdefault.jpg");
     return h(
       "section",
-      { className: "byt-home-picks", dataset: { count: String(list.length) } },
-      list.map((it, i) => {
-        const el = card(it);
-        if (i === 0) {
-          el.classList.add("big");
-          // A sharper picture for the big card.
-          const img = el.querySelector(".byt-home-thumb img");
-          if (img) img.src = img.src.replace("/mqdefault.jpg", "/hqdefault.jpg");
-        }
-        return el;
-      })
+      { className: "byt-home-picks" },
+      big,
+      h("div", { className: "byt-home-picks-side" }, list.slice(1).map(card))
     );
   }
 
