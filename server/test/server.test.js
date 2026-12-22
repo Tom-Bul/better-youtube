@@ -19,15 +19,18 @@ let server;
 before(async () => (server = await start({ JOIN_CODE: CODE })));
 after(() => server.close());
 
+// Each request from its own address, or the tests run into the rate limit.
+let address = 0;
+const from = () => ({ "CF-Connecting-IP": `10.0.${address >> 8}.${address++ & 255}` });
 const token = (c) => c.repeat(64);
 const id = (n) => `vid${String(n).padStart(8, "0")}`;
 const video = (n, more) => ({ id: id(n), title: `Video ${n}`, channel: "Channel", seconds: 600, score: 7, kind: "learn", quality: "mid", goal: "history", themes: ["rome"], level: 1, rules: 2, ...more });
 async function post(where, body) {
-  const res = await server.fetch(`/v1/${where}`, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
+  const res = await server.fetch(`/v1/${where}`, { method: "POST", headers: from(), body: typeof body === "string" ? body : JSON.stringify(body) });
   return { status: res.status, ...(await res.json()) };
 }
 async function list(after) {
-  const res = await server.fetch(`/v1/videos${after ? `?after=${after}` : ""}`);
+  const res = await server.fetch(`/v1/videos${after ? `?after=${after}` : ""}`, { headers: from() });
   return { status: res.status, headers: res.headers, ...(await res.json()) };
 }
 const find = async (n) => (await list()).videos.find((v) => v.id === id(n));
@@ -61,7 +64,7 @@ test("only good videos are taken, and nobody is named", async () => {
   assert.ok(!("sprout" in (await find(1))));
 });
 
-test("the most thorough check wins, then the lower score", async () => {
+test("the closest check wins, then the lower of two scores", async () => {
   await post("join", { token: token("b"), code: CODE });
   await post("scores", { token: token("a"), videos: [video(3, { score: 8 })] });
   await post("scores", { token: token("b"), videos: [video(3, { score: 6 })] });
@@ -72,12 +75,36 @@ test("the most thorough check wins, then the lower score", async () => {
   assert.deepStrictEqual([v.score, v.kind, v.level, v.sprouts], [9, "deep", 2, 2]);
 });
 
+test("one Sprout alone can't take down or lift what several agree on", async () => {
+  for (const c of ["c", "d", "e"]) await post("join", { token: token(c), code: CODE });
+  for (const [c, score] of [["a", 7], ["b", 7], ["c", 7], ["d", 8]]) {
+    await post("scores", { token: token(c), videos: [video(11, { score, level: 2 })] });
+  }
+  await post("scores", { token: token("e"), videos: [{ id: id(11), low: true, level: 2, rules: 2 }] });
+  assert.deepStrictEqual([(await find(11)).score, (await find(11)).sprouts], [7, 4]);
+  for (const c of ["c", "d", "e"]) await post("forget", { token: token(c) });
+});
+
 test("a Sprout can take back one video", async () => {
-  await post("scores", { token: token("a"), videos: [video(9)] });
-  await post("scores", { token: token("b"), videos: [{ id: id(9), gone: true }] });
+  await post("scores", { token: token("a"), videos: [video(9, { level: 2 })] });
+  await post("scores", { token: token("b"), videos: [{ id: id(9), low: true, level: 1, rules: 2 }] });
   assert.strictEqual((await find(9)).sprouts, 1);
-  await post("scores", { token: token("a"), videos: [{ id: id(9), gone: true }] });
+  await post("scores", { token: token("a"), videos: [{ id: id(9), low: true }] });
   assert.strictEqual(await find(9), undefined);
+});
+
+test("a closer check that finds a video isn't good takes it off the list", async () => {
+  await post("scores", { token: token("a"), videos: [video(10, { level: 1 })] });
+  await post("scores", { token: token("b"), videos: [{ id: id(10), low: true, level: 2, rules: 2 }] });
+  assert.strictEqual(await find(10), undefined);
+  // Claiming rules that don't exist yet doesn't bring it back.
+  await post("scores", { token: token("a"), videos: [video(10, { level: 1, rules: 1000 })] });
+  assert.strictEqual(await find(10), undefined);
+  // An equally close check doesn't either: between equals the lower wins.
+  await post("scores", { token: token("a"), videos: [video(10, { level: 2, rules: 1000 })] });
+  assert.strictEqual(await find(10), undefined);
+  await post("scores", { token: token("b"), videos: [video(10, { level: 2 })] });
+  assert.strictEqual((await find(10)).sprouts, 2);
 });
 
 test("bad videos are dropped, the good ones in the batch are kept", async () => {
@@ -142,4 +169,16 @@ test("the browser may read answers from an extension", async () => {
   assert.strictEqual(res.status, 204);
   assert.strictEqual(res.headers.get("Access-Control-Allow-Origin"), "*");
   assert.strictEqual((await list()).headers.get("Access-Control-Allow-Origin"), "*");
+});
+
+test("one address can't flood the server", async () => {
+  const headers = { "CF-Connecting-IP": "192.0.2.1" };
+  const answers = [];
+  for (let i = 0; i < 70; i++) {
+    const res = await server.fetch("/v1/nothing", { headers });
+    answers.push(res.status);
+    await res.text();
+  }
+  assert.ok(answers.includes(429));
+  assert.strictEqual((await list()).status, 200);
 });

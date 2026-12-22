@@ -49,11 +49,16 @@
   let goals = [];
   let allGoals = false; // "More" opened on the goals strip
   let allSubs = false; // "More" opened on a goal's themes
+  // Mine / Everyone: your own library, or the shared list (share.js).
+  // The page renders `items` and `goals`; the two sources are swapped in.
+  let mine = { items: [], goals: [], total: 0 };
+  let everyone = { items: [], goals: [], people: 0, error: null, at: 0 };
+  let shareOk = false; // the shared list exists (shareStatus.available)
   let loadedAt = 0;
   let loading = null;
   // View state lives for the tab, so going to a video and back keeps it.
   const state = Object.assign(
-    { view: "home", filter: "all", goal: "", sub: "", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
+    { view: "home", source: "mine", filter: "all", goal: "", sub: "", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
     JSON.parse(sessionStorage.getItem("byt-home") || "{}")
   );
   const saveState = () => sessionStorage.setItem("byt-home", JSON.stringify({ ...state, shown: PAGE, feedOnly: false }));
@@ -120,10 +125,12 @@
       browser.runtime.sendMessage({ type: "library", limit: 5000 }),
       browser.runtime.sendMessage({ type: "themes" }).catch(() => null),
     ])
-      .then(([answer, themes]) => {
-        items = (answer && (answer.items || answer.videos)) || [];
-        total = (answer && answer.total) || items.length;
-        goals = (themes && Array.isArray(themes.themes) ? themes.themes : []).filter((g) => g && g.theme);
+      .then(async ([answer, themes]) => {
+        mine.items = (answer && (answer.items || answer.videos)) || [];
+        mine.total = (answer && answer.total) || mine.items.length;
+        mine.goals = (themes && Array.isArray(themes.themes) ? themes.themes : []).filter((g) => g && g.theme);
+        await loadShared(force);
+        useSource();
         if (state.goal && !goals.some((g) => g.theme === state.goal)) Object.assign(state, { goal: "", sub: "" });
         loadedAt = Date.now();
       })
@@ -135,6 +142,48 @@
       });
     return loading;
   }
+
+  // The shared list, when there is one. Fails quietly: the switch just
+  // stays hidden, or the Everyone side says it couldn't connect.
+  async function loadShared(force) {
+    const status = await browser.runtime.sendMessage({ type: "shareStatus" }).catch(() => null);
+    shareOk = !!(status && status.available);
+    if (!shareOk) {
+      state.source = "mine";
+      return;
+    }
+    if (state.source !== "everyone") return; // the server is only asked once you look
+    const answer = await browser.runtime.sendMessage({ type: "sharedVideos", force: !!force }).catch(() => null);
+    if (!answer) return;
+    everyone.error = answer.ok ? null : answer.error || "offline";
+    if (answer.ok || !everyone.at) {
+      everyone.items = answer.items || [];
+      everyone.people = answer.people || (status && status.people) || 0;
+      everyone.goals = goalsFrom(everyone.items);
+      everyone.at = Date.now();
+    }
+  }
+  // Goals for the shared list, counted from the videos themselves (the
+  // same shape as the "themes" answer: {theme, videos, sub:[…]}).
+  function goalsFrom(list) {
+    const map = new Map();
+    for (const it of list) {
+      const goal = goalsOf(it)[0] || themesOf(it)[0];
+      if (!goal) continue;
+      const g = map.get(goal) || { theme: goal, videos: 0, subs: new Map() };
+      g.videos++;
+      for (const t of themesOf(it)) if (t !== goal) g.subs.set(t, (g.subs.get(t) || 0) + 1);
+      map.set(goal, g);
+    }
+    return [...map.values()].map((g) => ({ theme: g.theme, videos: g.videos, sub: [...g.subs].map(([theme, videos]) => ({ theme, videos })) }));
+  }
+  function useSource() {
+    const from = shareOk && state.source === "everyone" ? everyone : mine;
+    items = from.items;
+    goals = from.goals;
+    total = from === mine ? mine.total : from.items.length;
+  }
+  const everyoneOn = () => shareOk && state.source === "everyone";
 
   // ---------- Cards ----------
   function card(it) {
@@ -153,6 +202,16 @@
       share > 0.02 ? h("span", { className: "byt-home-progress", style: `width:${Math.round(share * 100)}%` }) : null
     );
     const meta = [it.channel, it.viewsText, it.ageText].filter(Boolean).join(" · ");
+    // On the Everyone side: how many Sprouts scored it, and whether it's
+    // in your own library too.
+    const who = everyoneOn()
+      ? h(
+          "div",
+          { className: "byt-home-meta byt-home-who" },
+          everyone.people <= 1 && it.mine ? "only you so far" : it.by > 1 ? `scored by ${it.by} Sprouts` : "scored by 1 Sprout",
+          it.mine && everyone.people > 1 ? h("b", null, " · also in yours") : null
+        )
+      : null;
     const el = h(
       "div",
       {
@@ -168,7 +227,8 @@
       },
       thumb,
       h("a", { className: "byt-home-title", href, title: it.title || "" }, it.title || "Untitled video"),
-      h("div", { className: "byt-home-meta" }, meta, isWatched(it) ? h("span", { className: "byt-home-watched" }, " · watched") : null)
+      h("div", { className: "byt-home-meta" }, meta, isWatched(it) ? h("span", { className: "byt-home-watched" }, " · watched") : null),
+      who
     );
     if (it.verdict) BYT_UI.renderBadge(el, it.verdict);
     return el;
@@ -341,7 +401,7 @@
       return h(
         "div",
         { className: "byt-home-goals empty" },
-        h("span", { className: "byt-home-goals-label" }, "Your goals"),
+        h("span", { className: "byt-home-goals-label" }, everyoneOn() ? "Goals" : "Your goals"),
         h("span", { className: "byt-home-note" }, "They appear here once the AI has checked a few good videos in full.")
       );
     }
@@ -404,7 +464,7 @@
     return h(
       "div",
       { className: "byt-home-goals", role: "group", "aria-label": "Your goals" },
-      h("span", { className: "byt-home-goals-label", title: "Themes shared by the videos you rated well, opened and watched. The more they share, the higher they rank." }, "Your goals"),
+      h("span", { className: "byt-home-goals-label", title: everyoneOn() ? "What everyone's good videos are about." : "Themes shared by the videos you rated well, opened and watched. The more they share, the higher they rank." }, everyoneOn() ? "Goals" : "Your goals"),
       shown.map((g) =>
         h(
           "button",
@@ -463,7 +523,7 @@
   };
   function drawPicks() {
     const ok = (it) => !hiddenByYou(it) && musicOk(it) && onGoal(it) && kind(it) !== "junk" && !isWatched(it);
-    const key = `${state.goal}|${state.sub}|${settings.musicMode}`;
+    const key = `${state.source}|${state.goal}|${state.sub}|${settings.musicMode}`;
     if (drawn && drawn.key === key) {
       const kept = drawn.ids.map((id) => items.find((it) => it.id === id)).filter((it) => it && ok(it));
       if (kept.length >= Math.min(3, drawn.ids.length)) return kept;
@@ -549,6 +609,14 @@
       .filter(Boolean)
       .map((def) => shelf(def, used))
       .filter(Boolean);
+    if (everyoneOn() && !shelves.length && !state.goal) {
+      return h(
+        "div",
+        { className: "byt-home-empty" },
+        h("h2", null, everyone.error ? "Everyone's videos didn't load" : "Nothing shared yet"),
+        h("p", null, everyone.error ? sayError(everyone.error) : "Videos appear here once Sprouts start sharing. You can share yours in Sprout's panel.")
+      );
+    }
     if (!shelves.length && state.goal) {
       return h("div", { className: "byt-home-empty" }, h("p", null, "Nothing left to watch on this goal yet. Pick another, or browse YouTube's feed below."));
     }
@@ -564,7 +632,31 @@
         )
       );
     }
-    return h("div", null, top, shelves);
+    // Early days: only you have shared so far.
+    const early =
+      everyoneOn() && everyone.people <= 1
+        ? h(
+            "div",
+            { className: "byt-home-early" },
+            h("span", { className: "byt-home-early-ic" }, sprout()),
+            h(
+              "span",
+              null,
+              h("b", null, "You're the first one here"),
+              h("span", null, "Everyone's picks grow as more people use Sprout. Until then this side shows your own shared videos, marked “only you so far”.")
+            )
+          )
+        : null;
+    return h("div", null, early, top, shelves);
+  }
+  // The shared list's short error codes, in words.
+  function sayError(code) {
+    return (
+      {
+        offline: "Couldn't reach the shared list. Check your internet and try again in a bit.",
+        "slow down": "Too many requests at once. It'll try again on its own in a few minutes.",
+      }[code] || "Something went wrong reaching the shared list. It'll try again on its own."
+    );
   }
 
   // ---------- Library view ----------
@@ -659,7 +751,7 @@
           " Hide watched"
         )
       ),
-      h("p", { className: "byt-home-count" }, `${list.length} of ${total} saved videos${state.goal ? ` on ${state.sub || state.goal}` : ""}`),
+      h("p", { className: "byt-home-count" }, `${list.length} of ${total} ${everyoneOn() ? "shared" : "saved"} videos${state.goal ? ` on ${state.sub || state.goal}` : ""}`),
       list.length
         ? h("div", { className: "byt-home-grid" }, list.slice(0, state.shown).map(card))
         : h("div", { className: "byt-home-empty" }, h("p", null, "Nothing matches. Try another kind or length.")),
@@ -703,27 +795,69 @@
       );
     // The chosen tab's background slides over (springThumb, ui.js).
     requestAnimationFrame(() => {
-      const nav = document.querySelector(`#${ROOT_ID} .byt-home-top nav`);
+      const nav = document.querySelector(`#${ROOT_ID} .byt-home-tabs`);
       if (nav) BYT_UI.springThumb(nav, "home-tabs");
     });
+    const hello = !everyoneOn()
+      ? goals.length
+        ? `You've grown most in ${cap(goals[0].theme)} lately. Here's where to go next.`
+        : "What do you want to grow in today?"
+      : everyone.error && !everyone.items.length
+        ? "Couldn't reach everyone's videos right now. Your own are one click away."
+        : everyone.people > 1
+          ? `Shared by ${everyone.people} Sprouts. Best scores first.`
+          : "Right now it's only you. Your scores are the first ones here.";
     return h(
       "div",
       { className: "byt-home-top" },
       state.view === "library"
-        ? h("h1", null, "Your library")
-        : h(
-            "div",
-            { className: "byt-home-hello" },
-            h("h1", null, greeting()),
-            goals.length ? h("p", null, `You've grown most in ${cap(goals[0].theme)} lately. Here's where to go next.`) : h("p", null, "What do you want to grow in today?")
-          ),
-      h(
-        "nav",
-        null,
-        tab("home", "Shelves"),
-        tab("library", "Library")
-      )
+        ? h("div", { className: "byt-home-hello" }, h("h1", null, everyoneOn() ? "Everyone's library" : "Your library"))
+        : h("div", { className: "byt-home-hello" }, h("h1", null, greeting()), h("p", null, hello)),
+      h("div", { className: "byt-home-switches" }, shareOk ? sourceSwitch() : null, h("nav", { className: "byt-home-tabs" }, tab("home", "Shelves"), tab("library", "Library")))
     );
+  }
+
+  // Mine | Everyone, with the same sliding thumb as the other switches.
+  const PERSON = ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"];
+  const PEOPLE = ["M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M17 11.8a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6z", "M2.5 20c1-3.5 3.6-5.5 6.5-5.5s5.5 2 6.5 5.5", "M15 14.6c2.8-.3 5 1.4 6.5 4.9"];
+  function icon(paths) {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    for (const d of paths) {
+      const p = document.createElementNS(NS, "path");
+      p.setAttribute("d", d);
+      svg.append(p);
+    }
+    return svg;
+  }
+  function sourceSwitch() {
+    const pick = async (source) => {
+      if (state.source === source) return;
+      Object.assign(state, { source, goal: "", sub: "", shown: PAGE });
+      saveState();
+      if (source === "everyone") await loadShared(false);
+      useSource();
+      render();
+    };
+    const btn = (source, label, paths) =>
+      h(
+        "button",
+        {
+          type: "button",
+          className: `byt-home-tab${state.source === source ? " on" : ""}`,
+          "aria-pressed": String(state.source === source),
+          onclick: () => pick(source),
+        },
+        icon(paths),
+        label
+      );
+    requestAnimationFrame(() => {
+      const nav = document.querySelector(`#${ROOT_ID} .byt-home-source`);
+      if (nav) BYT_UI.springThumb(nav, "home-source");
+    });
+    return h("nav", { className: "byt-home-source", "aria-label": "Whose videos" }, btn("mine", "Mine", PERSON), btn("everyone", "Everyone", PEOPLE));
   }
 
   // YouTube's fixed top bar would cover our title and tabs: start below

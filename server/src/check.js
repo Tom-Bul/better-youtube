@@ -13,6 +13,9 @@ export const GOALS = [
   "cooking", "crafts & DIY", "games", "sports", "travel", "entertainment", "other",
 ];
 export const MAX_BATCH = 100;
+// The newest version of the scoring rules (PROMPT_VERSION in the extension's
+// filter.js; raise both). A Sprout can't claim newer ones to win every time.
+export const RULES = 2;
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const TOKEN = /^[a-f0-9]{64}$/;
@@ -33,8 +36,11 @@ const whole = (n, min, max) => (Number.isInteger(n) && n >= min && n <= max ? n 
 // A video as a Sprout sends it -> a clean row, or null when it's unusable.
 export function cleanVideo(v, now = Date.now()) {
   if (!v || typeof v !== "object" || typeof v.id !== "string" || !VIDEO_ID.test(v.id)) return null;
-  // It scored below 6 when it was checked again: take this Sprout's score back.
-  if (v.gone === true) return { id: v.id, gone: true };
+  // 1: Scout, the small model. 2: Sage, the bigger one.
+  const level = whole(v.level, 1, 2) ?? 1;
+  const rules = Math.min(whole(v.rules, 1, 1000) ?? 1, RULES);
+  // This Sprout finds it isn't good (below 6).
+  if (v.low === true) return { id: v.id, low: true, level, rules };
   const title = text(v.title, 200);
   const range = Object.hasOwn(KINDS, v.kind) ? KINDS[v.kind] : null;
   if (!title || !range) return null;
@@ -53,8 +59,7 @@ export function cleanVideo(v, now = Date.now()) {
     goal: GOALS.includes(v.goal) ? v.goal : null,
     themes: JSON.stringify(themes),
     model: text(v.model, 60),
-    // 1: Scout, the small model. 2: Sage, the bigger one.
-    level: whole(v.level, 1, 2) ?? 1,
-    rules: whole(v.rules, 1, 1000) ?? 1,
+    level,
+    rules,
   };
 }
