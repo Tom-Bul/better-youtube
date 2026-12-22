@@ -158,7 +158,7 @@
     const k = kindOf(v);
     const guess = v.quick ? "?" : "";
     if (k === "music") return "music";
-    // Tom wants the number too, for now: "📚 learning · 7".
+    // Tom wants the number too, for now: "learning · 7".
     if (k) {
       // A guess shows as "~7".
       const n = typeof v.score === "number" ? ` · ${v.quick ? "~" : ""}${v.score}` : guess;
@@ -267,7 +267,7 @@
   }
 
   // Changes the badge's words with a smooth width change and a fade, so
-  // "scoring" turning into "📚 learning · 7" (or ~7 into 8 ✓) doesn't pop.
+  // a guess turning into "learning · 7" (or ~7 into 8) doesn't pop.
   const textOf = (badge) => badge.querySelector(":scope > .byt-badge-score");
   function setLabel(badge, text) {
     const span = textOf(badge);

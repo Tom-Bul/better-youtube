@@ -18,9 +18,6 @@
     </label>
   </header>
 
-  <div id="temporary" class="problem" hidden>
-    <p>This copy is loaded temporarily, so Zen wipes it and your scores when it restarts. A backup is kept in Downloads/better-youtube; <a href="welcome.html#restore" target="_blank">bring it back</a> after reinstalling.</p>
-  </div>
   <div id="problem" class="problem" hidden>
     <p id="problemText"></p>
     <div id="problemCommand" class="command" hidden>
@@ -46,7 +43,7 @@
       <li>
         <label>
           <span><strong>Show scores</strong>
-            <small>A label on each video (📚 learning, 🍿 fun…) and a counter in the corner. Point at a badge to raise, lower or hide a video.</small></span>
+            <small>A badge on each video with its category and score, and a counter in the corner. Point at a badge to raise, lower or hide a video.</small></span>
           <span class="switch small"><input type="checkbox" id="showScores" role="switch"><span></span></span>
         </label>
       </li>
@@ -105,7 +102,7 @@
         <button id="clearCache" type="button">Re-score</button>
       </li>
       <li class="row">
-        <span><strong>Backup</strong><small id="backupInfo">Saved to Downloads/better-youtube automatically.</small></span>
+        <span><strong>Backup</strong><small id="backupInfo">Saved to Downloads/better-youtube automatically.</small><small id="temporary" hidden>This copy was loaded from about:debugging. If Zen ever drops it, restore from the backup.</small></span>
         <button id="backupNow" type="button">Back up now</button>
       </li>
       <li class="row">
