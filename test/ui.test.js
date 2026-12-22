@@ -42,7 +42,9 @@ test("fully checked videos get a tick", () => {
   assert.strictEqual(UI.label({ score: 8, deep: true }), "8/10");
   assert.strictEqual(UI.label({ score: 6, kind: "news" }), "news · 6");
   assert.strictEqual(UI.label({ score: 6, kind: "news", fromChannel: true }), "news · 6");
-  assert.match(UI.tooltip({ score: 8, deep: true, model: "m" }), /Scored by Scout, the quick AI, with the video page/);
+  // The tooltip names only what the check really used.
+  assert.match(UI.tooltip({ score: 8, deep: true, page: true, thumbnail: true, model: "m" }), /Scored by Scout, the quick AI, with the video page and thumbnail\./);
+  assert.match(UI.tooltip({ score: 8, deep: true, page: false, thumbnail: true, model: "m" }), /Scored by Scout, the quick AI, with the thumbnail\./);
 });
 
 test("kinds show as an icon and a word", () => {
