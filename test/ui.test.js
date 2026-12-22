@@ -76,3 +76,12 @@ test("which AI scored it", () => {
   assert.strictEqual(UI.markOf({ score: 7, quick: "words" }), "");
   assert.strictEqual(UI.markOf({ score: 7, fromChannel: true }), "");
 });
+
+test("Sage's line in the corner pill", () => {
+  assert.strictEqual(UI.sageText({ on: true, phase: "loading" }), "Sage is waking up…");
+  assert.strictEqual(UI.sageText({ on: true, phase: "working", left: 12 }), "Sage is double-checking videos · 12 to go");
+  assert.strictEqual(UI.sageText({ on: true, phase: "waiting", left: 3, startsInMs: 24100 }), "Sage starts in 25 s · 3 to go");
+  assert.strictEqual(UI.sageText({ on: true, phase: "waiting", left: 3 }), "Sage waits for Scout to finish · 3 to go");
+  assert.strictEqual(UI.sageText({ on: true, running: true }), "Sage is double-checking videos");
+  assert.strictEqual(UI.sageText({ on: false, phase: "working" }), "");
+});

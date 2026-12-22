@@ -121,7 +121,7 @@
   // checked it again) or "" (a guess, a rule or a channel guess).
   function markOf(v) {
     if (v.refined) return "sage";
-    if (v.quick || v.rule || v.fromChannel || isHidden(v)) return "";
+    if (v.quick || v.rule || v.fromChannel || isHidden(v) || v.user === "kind") return "";
     return "scout";
   }
 
@@ -527,26 +527,42 @@
   // details. In "Hide" mode a click peeks at what was filtered.
   // Whether the bigger model is double-checking right now (it isn't tied
   // to a tab, so we ask the background now and then).
-  let reviewing = false;
+  // Sage's line in the pill: what it's doing, in plain words.
+  let sageLine = "";
   let reviewTimer = null;
-  async function pollReview() {
-    let now = false;
-    try {
-      const r = await browser.runtime.sendMessage({ type: "reviewStatus" });
-      now = !!(r && r.on && r.running);
-    } catch (e) {
-      now = false;
+  function sageText(r) {
+    if (!r || !r.on) return "";
+    const left = typeof r.left === "number" && r.left > 0 ? ` · ${r.left} to go` : "";
+    const phase = r.phase || (r.running ? "working" : "");
+    if (phase === "loading") return `${SAGE} is waking up…`;
+    if (phase === "working") return `${SAGE} is double-checking videos${left}`;
+    if (phase === "waiting" && r.left > 0) {
+      if (typeof r.startsInMs === "number" && r.startsInMs > 0) return `${SAGE} starts in ${Math.ceil(r.startsInMs / 1000)} s${left}`;
+      return `${SAGE} waits for ${SCOUT} to finish${left}`;
     }
-    if (now !== reviewing) {
-      reviewing = now;
+    return "";
+  }
+  async function pollReview() {
+    let r = null;
+    try {
+      r = await browser.runtime.sendMessage({ type: "reviewStatus" });
+    } catch (e) {
+      r = null;
+    }
+    const line = sageText(r);
+    // Check often while Sage is about to start or loading, else now and then.
+    const soon = r && (r.phase === "waiting" || r.phase === "loading");
+    clearTimeout(reviewTimer);
+    reviewTimer = setTimeout(pollReview, soon ? 5000 : 20000);
+    if (line !== sageLine) {
+      sageLine = line;
       if (root.BYT_UI.lastStatus) renderStatus(root.BYT_UI.lastStatus);
     }
   }
 
   function renderStatus({ enabled, stats, waitingSince, busy, filterMode }) {
     if (enabled && !reviewTimer && typeof browser !== "undefined") {
-      reviewTimer = setInterval(pollReview, 20000);
-      pollReview();
+      reviewTimer = setTimeout(pollReview, 0);
     }
     let chip = document.getElementById("byt-status");
     if (!enabled) {
@@ -634,14 +650,14 @@
     const review = chip.querySelector(".byt-status-review") || document.createElement("span");
     if (!review.parentNode) {
       review.className = "byt-status-review";
-      review.textContent = `${SAGE} is double-checking videos`;
       chip.querySelector(".byt-status-text").append(review);
     }
-    review.hidden = !reviewing;
+    review.textContent = sageLine;
+    review.hidden = !sageLine;
     chip.dataset.peek = peeking ? "1" : "";
   }
 
-  const api = { toast, act, renderPending, KIND_LOOK, ICONS, iconOf, iconChip, tone, markOf, SCOUT, SAGE, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
+  const api = { sageText, toast, act, renderPending, KIND_LOOK, ICONS, iconOf, iconChip, tone, markOf, SCOUT, SAGE, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_UI = api;
 })(globalThis);
