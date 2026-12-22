@@ -152,6 +152,15 @@ function details(e) {
   if (e.type === "channel") return `${e.videos} scored from their channel's history, no model needed`;
   if (e.type === "feedback") return `you said ${e.vote} (AI gave ${e.aiScore}): ${e.title}`;
   if (e.type === "unreadable") return `answer: ${e.raw}`;
+  if (e.type === "bug") return `Sprout error in ${e.where || "?"}${e.kind ? ` (${e.kind})` : ""}: ${e.message}${e.stack ? `\n${e.stack}` : ""}`;
+  if (e.type === "ai-off") return "Ollama stopped answering: quick rules only until it's back";
+  if (e.type === "ai-back") return `Ollama is back after ${sec(e.offMs)}`;
+  if (e.type === "caught-up") return `scored ${e.videos} missed while the AI was off${e.left ? `, ${e.left} to go` : ""}`;
+  if (e.type === "format-fallback") return `${e.model}: ${e.missed} of ${e.videos} unreadable in the short format, asked again in JSON`;
+  if (e.type === "installed") return `version ${e.version}${e.reason ? ` (${e.reason})` : ""}${e.temporary ? ", temporary" : ""}`;
+  if (e.type === "browser-started") return `browser started, version ${e.version}`;
+  if (e.type === "backup-restore-start") return `restoring ${e.records} records${e.savedAt ? ` from a backup of ${new Date(e.savedAt).toLocaleString()}` : ""}`;
+  if (e.type === "backup-restore-refused") return `refused: not a Sprout backup${e.app ? ` (app "${e.app}")` : ""}`;
   if (e.results) {
     const lines = e.results.map(
       (r) => `${r.score == null ? "?" : r.score}${r.kind && r.kind !== "music" ? ` ${r.kind}` : ""}  ${r.title}${r.why ? `  (${r.why})` : ""}`
@@ -166,7 +175,7 @@ function render() {
   const entries = current.entries.slice().reverse();
   const scored = current.entries.filter(isRequest);
   const last = scored.slice(-20);
-  const errors = current.entries.filter((e) => e.type === "error" || e.type === "unreadable");
+  const errors = current.entries.filter((e) => ["error", "unreadable", "bug", "backup-restore-refused"].includes(e.type));
   // Averaged apart: a full check covers one video with its page and
   // thumbnail, so mixing them would hide how fast each one is.
   const perVideoOf = (list) => avg(list.slice(-20).map((e) => e.totalMs / e.videos));
@@ -196,7 +205,7 @@ function render() {
     tr.className = e.type;
     tr.append(
       td(new Date(e.at).toLocaleTimeString()),
-      td(e.type),
+      td(e.format ? `${e.type} · ${e.format}` : e.type),
       td(e.videos),
       td(sec(e.queueMs)),
       td(

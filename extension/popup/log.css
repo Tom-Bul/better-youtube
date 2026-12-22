@@ -128,8 +128,21 @@ td.details {
   font-size: 12px;
 }
 tr.error td,
-tr.unreadable td {
+tr.unreadable td,
+tr.bug td,
+tr.backup-restore-refused td {
   color: var(--bad);
+}
+tr.ai-off td,
+tr.format-fallback td {
+  color: #d9a54a;
+}
+tr.ai-back td,
+tr.caught-up td,
+tr.installed td,
+tr.browser-started td,
+tr.backup-restore-start td {
+  color: var(--muted);
 }
 
 /* ---------- Benchmark ---------- */

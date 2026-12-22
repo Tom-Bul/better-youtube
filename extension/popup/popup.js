@@ -19,7 +19,7 @@ const MODE_HINT = {
 
 const PROBLEMS = {
   offline: () => ({
-    text: "Ollama isn't running, so only the fast rules are filtering. Open the Ollama app on your Mac, then reopen this panel.",
+    text: "Ollama isn't running, so only the fast rules are filtering. Open the Ollama app on your Mac and Sprout picks it up by itself.",
   }),
   ollama: () => ({ text: "Ollama answered with an error. Quit and reopen the Ollama app." }),
   origin: () => ({
