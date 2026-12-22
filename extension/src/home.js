@@ -353,12 +353,14 @@
       render();
     };
     // The goal you picked opens a second row: its specific themes.
-    const subs = byCount(subOf(goalByName(state.goal)));
+    // Themes with a single video stay saved but only show once a second
+    // video joins them (the one you picked always shows).
+    const subs = byCount(subOf(goalByName(state.goal)).filter((x) => (x.videos || 0) >= 2 || x.theme === state.sub));
     const SUB_SHOW = 8;
     if (state.sub && subs.findIndex((x) => x.theme === state.sub) >= SUB_SHOW) allSubs = true;
     const subsShown = allSubs ? subs : subs.slice(0, SUB_SHOW);
     const subRow =
-      state.goal && subs.length > 1
+      state.goal && subs.length > 0
         ? h(
             "div",
             { className: "byt-home-subgoals", role: "group", "aria-label": `Narrow ${state.goal}` },
