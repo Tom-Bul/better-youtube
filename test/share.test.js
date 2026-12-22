@@ -47,7 +47,7 @@ function start({ local = {}, neutral = () => "learn:mid", consent = ["websiteCon
       const answer = (o, status = 200) => ({ ok: status === 200, status, json: async () => structuredClone(o) });
       if (where === "join") return body.code === "right code" ? answer({ ok: true }) : answer({ error: "wrong code" }, 403);
       if (where === "scores") {
-        for (const v of body.videos) v.gone ? list.delete(v.id) : list.set(v.id, v);
+        for (const v of body.videos) v.low ? list.delete(v.id) : list.set(v.id, v);
         return answer({ ok: true, saved: body.videos.length });
       }
       if (where === "forget") {
@@ -57,6 +57,7 @@ function start({ local = {}, neutral = () => "learn:mid", consent = ["websiteCon
       }
       return answer({ videos: [...list.values()].map((v) => ({ ...v, sprouts: 1 })), people: 1, next: null });
     }
+    if (net.aiDown && url.includes("localhost:11434")) throw new TypeError("NetworkError when attempting to fetch resource.");
     if (url.includes("/api/chat")) {
       const text = body.messages[1].content;
       prompts.push(body);
@@ -253,9 +254,10 @@ test("offline, the last list is still shown", async () => {
 // server/ is on main; a branch from before it has nothing to compare with.
 const noServer = !fs.existsSync(path.join(__dirname, "../server/src/check.js"));
 test("the server knows the same goals", { skip: noServer }, async () => {
-  const { GOALS } = await import("../server/src/check.js");
+  const { GOALS, RULES } = await import("../server/src/check.js");
   assert.deepStrictEqual(GOALS, F.GOALS);
   assert.strictEqual(S.GOOD, 6);
+  assert.strictEqual(RULES, F.PROMPT_VERSION);
 });
 
 test("on-screen videos cancel a neutral batch, which is done again later", async () => {
@@ -275,4 +277,53 @@ test("on-screen videos cancel a neutral batch, which is done again later", async
   const { verdicts } = await app.send("classify", { videos: [{ id: "b", title: "Title b", channel: "Other" }] });
   assert.strictEqual(verdicts.b.kind, "learn");
   await until(() => "nt:a" in local);
+});
+
+test("videos keep their turn when the AI was off", async () => {
+  const local = { share: { on: true, joined: true, token: "f".repeat(64) } };
+  for (let n = 0; n < 60; n++) Object.assign(local, { [`lib:${n}`]: lib(String(n)), [`s6:${n}`]: { ...learn, refined: "x" } });
+  const app = start({ local });
+  app.net.aiDown = true;
+  await app.context.BYT_SHARE_IDLE();
+  await sleep(50);
+  assert.ok(!Object.keys(local).some((k) => k.startsWith("nt:")));
+  app.net.aiDown = false;
+  await app.send("aiUp"); // the check that runs every 15 s
+  await until(() => Object.keys(local).filter((k) => k.startsWith("nt:")).length === 60);
+});
+
+test("the wait between sends and the daily limit survive the background's sleep", async () => {
+  const day = new Date().toISOString().slice(0, 10);
+  const make = (shareRun) => start({ local: { "lib:a": lib("a"), "nt:a": { ...learn, level: 2 }, share: { on: true, joined: true, token: "f".repeat(64) }, shareRun } });
+  const recent = make({ at: Date.now() - 60000, day, videos: 5 });
+  await recent.send("shareStatus");
+  await sleep(30);
+  assert.strictEqual(recent.list.size, 0);
+  const due = make({ at: Date.now() - 11 * 60000, day, videos: 5 });
+  await due.send("shareStatus");
+  await until(() => due.list.size === 1);
+  assert.strictEqual(due.local.shareRun.videos, 6);
+  const full = make({ at: 0, day, videos: 8000 });
+  await full.context.BYT_SHARE_SEND();
+  assert.strictEqual(full.list.size, 0);
+  const tomorrow = make({ at: 0, day: "2020-01-01", videos: 8000 });
+  await tomorrow.context.BYT_SHARE_SEND();
+  assert.strictEqual(tomorrow.list.size, 1);
+});
+
+test("your AI's no counts only for videos already on the list, and says nothing else", async () => {
+  const no = { score: 4, kind: "light", quality: "mid", model: "m", level: 2, pv: 2 };
+  const local = {
+    share: { on: true, joined: true, token: "f".repeat(64) },
+    shared: { at: Date.now(), people: 1, videos: [{ id: "listed" }, { id: "history" }] },
+    "lib:listed": lib("listed"), "nt:listed": no,
+    "lib:other": lib("other"), "nt:other": no,
+    "lib:history": lib("history", { shown: undefined }), "nt:history": no,
+  };
+  const app = start({ local });
+  await app.context.BYT_SHARE_SEND();
+  await app.context.BYT_SHARE_SEND();
+  const sent = app.requests.filter((r) => r.where === "scores");
+  assert.deepStrictEqual(sent.map((r) => r.body.videos), [[{ id: "listed", low: true, level: 2, rules: 2 }]]);
+  assert.strictEqual((await app.send("shareStatus")).sent, 0);
 });

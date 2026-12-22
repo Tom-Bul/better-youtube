@@ -48,9 +48,8 @@ export class Store extends DurableObject {
     const saved = [];
     this.ctx.storage.transactionSync(() => {
       for (const row of rows) {
-        if (row.gone) {
-          this.sql.exec("DELETE FROM scores WHERE id = ? AND sprout = ?", row.id, sprout);
-          this.settle(row.id);
+        if (row.low) {
+          this.low(sprout, row);
           saved.push(row.id);
           continue;
         }
@@ -69,22 +68,39 @@ export class Store extends DurableObject {
     return saved;
   }
 
-  // The answer everybody sees: the most thorough check wins, then the
-  // newest rules. Between equals the lower score wins, so one generous
-  // Sprout can't lift a video above what the others found.
+  // "Not good" only matters where someone else says it is: then it's kept as
+  // a score of 0 with nothing about the video, so a closer check can take a
+  // video off the list. Otherwise this Sprout's score is just removed.
+  low(sprout, { id, level, rules }) {
+    this.sql.exec("DELETE FROM scores WHERE id = ? AND sprout = ?", id, sprout);
+    if (this.count("SELECT COUNT(*) AS n FROM scores WHERE id = ? AND score > 0", id) > 0) {
+      this.sql.exec(
+        "INSERT INTO scores (id, sprout, title, channel, score, kind, themes, model, level, rules) VALUES (?, ?, '', '', 0, 'low', '[]', '', ?, ?)",
+        id, sprout, level, rules
+      );
+    }
+    this.settle(id);
+  }
+
+  // The answer everybody sees: among the closest checks (the bigger model,
+  // then the newest rules) the middle score, the lower of two. So neither
+  // one generous Sprout nor one spoilsport decides for everyone.
   settle(id) {
     const rows = this.sql
       .exec("SELECT * FROM scores WHERE id = ? ORDER BY level DESC, rules DESC, score ASC, sprout", id)
       .toArray();
-    if (!rows.length) {
+    const closest = rows.filter((r) => r.level === rows[0].level && r.rules === rows[0].rules); // lowest score first
+    const b = closest[Math.floor((closest.length - 1) / 2)];
+    const good = rows.filter((r) => r.score > 0).length;
+    if (!good) this.sql.exec("DELETE FROM scores WHERE id = ?", id);
+    if (!good || b.score === 0) {
       this.sql.exec("DELETE FROM videos WHERE id = ?", id);
       return;
     }
-    const b = rows[0];
     this.sql.exec(
       `INSERT OR REPLACE INTO videos (id, title, channel, seconds, uploaded, score, kind, quality, goal, themes, level, sprouts)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id, b.title, b.channel, b.seconds, b.uploaded, b.score, b.kind, b.quality, b.goal, b.themes, b.level, rows.length
+      id, b.title, b.channel, b.seconds, b.uploaded, b.score, b.kind, b.quality, b.goal, b.themes, b.level, good
     );
   }
 
@@ -115,7 +131,7 @@ export class Store extends DurableObject {
   }
 
   people() {
-    return this.count("SELECT COUNT(*) AS n FROM sprouts s WHERE EXISTS (SELECT 1 FROM scores WHERE sprout = s.id)");
+    return this.count("SELECT COUNT(*) AS n FROM sprouts s WHERE EXISTS (SELECT 1 FROM scores WHERE sprout = s.id AND score > 0)");
   }
 
   count(query, ...args) {

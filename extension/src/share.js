@@ -1,4 +1,4 @@
-/* global BYT_FILTER, BYT_LIBRARY, F, L, cacheKey, aiPart, blockKey, log, memoryLoaded, memory, browser, askOllama, getModel, getReview, reviewModelInstalled, reviewInstalled, scheduleReview, pump, waiting, deepQueue, running:writable, runningDeep:writable, BATCH, REVIEW_REST_MS */
+/* global BYT_FILTER, BYT_LIBRARY, F, L, cacheKey, aiPart, blockKey, log, memoryLoaded, memory, browser, askOllama, getModel, getReview, reviewModelInstalled, reviewInstalled, scheduleReview, pump, waiting, deepQueue, aiDownSince, UNREACHABLE, running:writable, runningDeep:writable, BATCH, REVIEW_REST_MS */
 // Sharing: sends the good videos (6 and up) your AI found to Sprout's shared
 // list, when you switch it on, and reads the good videos of everyone.
 //
@@ -19,7 +19,8 @@
 // Storage (storage.local):
 //   share      { on, joined, token, lastSent, error }  (kept in the backup)
 //   nt:<id>    the neutral score of a video
-//   shareSent  { <id>: short hash of what was last sent }
+//   shareSent  { <id>: short hash of what was last sent, or "low" }
+//   shareRun   { at, day, videos }  last run, and how many went out that day
 //   shared     { at, people, videos }  the last list read from the server
 
 (function (root) {
@@ -121,7 +122,7 @@
     };
   }
 
-  const api = { GOOD, candidate, record, fingerprint, item, clock, age };
+  const api = { GOOD, shownByYouTube, candidate, record, fingerprint, item, clock, age };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_SHARE = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
@@ -139,6 +140,7 @@
   const PER_RUN = 20; // requests
   const PER_DAY = 8000; // videos, so a big library spreads over a few days
   const MAX_VIDEOS = 2000;
+  const LOW = "low"; // in shareSent: told the server it isn't good
   const neutralKey = (id) => `nt:${id}`;
   // Firefox 140+ lists these under the add-on's permissions, where they can
   // be taken back at any time.
@@ -186,15 +188,16 @@
   }
 
   // unasked: videos that still need a neutral score. out: what's shared now.
-  // sent: hashes of what the server has. gone: ids it has that aren't good
-  // any more.
+  // sent: hashes of what the server has. low: videos on the shared list that
+  // your AI finds aren't good, so the server can weigh that too.
   async function gather() {
     await memoryLoaded;
     const all = await browser.storage.local.get(null);
     const sent = all.shareSent || {};
     const unasked = [];
     const out = [];
-    const gone = [];
+    const low = [];
+    const listed = new Set(((all.shared && all.shared.videos) || []).map((v) => v.id));
     for (const [k, lib] of Object.entries(all)) {
       if (!k.startsWith(L.LIB) || !lib) continue;
       const ai = aiPart(all[cacheKey(lib.id)]);
@@ -202,11 +205,13 @@
       if ((!neutral || neutral.pv < F.PROMPT_VERSION) && S.candidate(lib, ai)) unasked.push({ lib, ai });
       const rec = S.record(lib, neutral, ai);
       if (rec) out.push(rec);
-      else if (neutral && sent[lib.id]) gone.push(lib.id);
+      else if (neutral && S.shownByYouTube(lib) && sent[lib.id] !== LOW && (sent[lib.id] || listed.has(lib.id))) {
+        low.push({ id: lib.id, low: true, level: neutral.level || 1, rules: neutral.pv || 1 });
+      }
     }
-    return { unasked, out, sent, gone };
+    return { unasked, out, sent, low };
   }
-  const toSend = ({ out, sent, gone }) => [...out.filter((r) => sent[r.id] !== S.fingerprint(r)), ...gone.map((id) => ({ id, gone: true }))];
+  const toSend = ({ out, sent, low }) => [...out.filter((r) => sent[r.id] !== S.fingerprint(r)), ...low];
 
   // One batch of neutral scores while the AI has nothing else to do, best
   // videos first. background.js calls it; true means it ran a batch and has
@@ -214,7 +219,7 @@
   const asked = new Set(); // no answer this session: not again
   let asking = false;
   async function neutralBatch() {
-    if (!SERVER || asking || running) return false;
+    if (!SERVER || asking || running || aiDownSince) return false;
     asking = true;
     let started = false;
     try {
@@ -250,7 +255,9 @@
         }
         await browser.storage.local.set(entries);
       } catch (e) {
-        if (!abort.signal.aborted) for (const v of videos) asked.add(v.id);
+        // Cancelled, or the AI is off: these get their turn later.
+        const later = abort.signal.aborted || UNREACHABLE.test(String(e.message || e));
+        if (!later) for (const v of videos) asked.add(v.id);
       }
       return true;
     } finally {
@@ -271,7 +278,9 @@
   let turn = Promise.resolve();
   const inTurn = (job) => (turn = turn.then(job, job));
 
-  let today = { day: "", videos: 0 };
+  // When it last ran and how much went out today are saved: Firefox puts
+  // the background to sleep between uses, which clears its memory.
+  const getRun = async () => (await browser.storage.local.get({ shareRun: {} })).shareRun || {};
   async function send() {
     let share = await getShare();
     if (!SERVER || !share.on || !share.joined || !share.token) return;
@@ -283,7 +292,8 @@
     const { sent } = found;
     const queue = toSend(found);
     const day = new Date().toISOString().slice(0, 10);
-    if (today.day !== day) today = { day, videos: 0 };
+    const run = await getRun();
+    const today = { ...run, day, videos: run.day === day ? run.videos : 0 };
     let done = 0;
     try {
       for (let i = 0; i < queue.length && i < PER_REQUEST * PER_RUN && today.videos < PER_DAY; i += PER_REQUEST) {
@@ -291,13 +301,10 @@
         if (!share.on) break;
         const videos = queue.slice(i, i + PER_REQUEST);
         await request("scores", { token: share.token, videos });
-        for (const r of videos) {
-          if (r.gone) delete sent[r.id];
-          else sent[r.id] = S.fingerprint(r);
-        }
+        for (const r of videos) sent[r.id] = r.low ? LOW : S.fingerprint(r);
         done += videos.length;
         today.videos += videos.length;
-        await browser.storage.local.set({ shareSent: sent });
+        await browser.storage.local.set({ shareSent: sent, shareRun: today });
         await setShare({ lastSent: Date.now(), error: null });
       }
     } catch (e) {
@@ -309,10 +316,15 @@
   }
 
   let lastRun = 0;
-  function sendIfDue() {
-    if (!SERVER || Date.now() - lastRun < SEND_EVERY_MS) return;
+  function sendIfDue(now = false) {
+    if (!SERVER || (!now && Date.now() - lastRun < SEND_EVERY_MS)) return;
     lastRun = Date.now();
-    inTurn(send).catch((e) => console.warn("sharing", e));
+    inTurn(async () => {
+      const run = await getRun();
+      if (!now && Date.now() - (run.at || 0) < SEND_EVERY_MS) return;
+      await browser.storage.local.set({ shareRun: { ...run, at: Date.now() } });
+      await send();
+    }).catch((e) => console.warn("sharing", e));
   }
 
   // The code you typed while Firefox asks for permission: its prompt can
@@ -354,10 +366,7 @@
       await setShare({ on: true, joined: true, token, error: null });
       return { ok: true };
     });
-    if (result.ok) {
-      lastRun = 0;
-      sendIfDue();
-    }
+    if (result.ok) sendIfDue(true);
     return result;
   }
 
@@ -369,7 +378,7 @@
       try {
         const { removed } = await request("forget", { token: share.token });
         await changes;
-        await browser.storage.local.remove(["share", "shareSent", "shared"]);
+        await browser.storage.local.remove(["share", "shareSent", "shareRun", "shared"]);
         log({ type: "shared-deleted", videos: removed });
         return { ok: true, removed };
       } catch (e) {
@@ -385,7 +394,7 @@
       available: true,
       on: !!share.on,
       joined: !!share.joined,
-      sent: Object.keys(found.sent).length,
+      sent: Object.values(found.sent).filter((h) => h !== LOW).length,
       waiting: toSend(found).length,
       checking: found.unasked.length, // still to get a neutral score
       lastSent: share.lastSent || null,
