@@ -1456,9 +1456,11 @@ async function recheckOld() {
       }
     } catch (e) {
       log({ type: "error", kind: "re-sort", error: String(e.message || e) });
-      for (const v of batch) {
-        seenOld.delete(v.id);
-        recheckSkip.add(v.id);
+      if (!UNREACHABLE.test(String(e.message || e))) {
+        for (const v of batch) {
+          seenOld.delete(v.id);
+          recheckSkip.add(v.id);
+        }
       }
       return false;
     }
@@ -1514,7 +1516,8 @@ async function scoutVote(anyCount) {
       answer = stamp(await askOllama(batch, model, { kind: "scout-vote" }), model);
     } catch (e) {
       log({ type: "error", kind: "scout-vote", error: String(e.message || e) });
-      for (const v of batch) voteSkip.add(v.id);
+      // With Ollama closed they're asked again once it's back (aiBack).
+      if (!UNREACHABLE.test(String(e.message || e))) for (const v of batch) voteSkip.add(v.id);
       return false;
     }
     const updated = {};
