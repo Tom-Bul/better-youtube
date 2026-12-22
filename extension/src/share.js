@@ -304,8 +304,26 @@
     inTurn(send).catch((e) => console.warn("sharing", e));
   }
 
-  async function shareSet({ on, code }) {
+  // The code you typed while Firefox asks for permission: its prompt can
+  // close the panel, and then nobody else would finish the job.
+  let pending = null; // { code, at }
+  if (browser.permissions && browser.permissions.onAdded) {
+    browser.permissions.onAdded.addListener(async () => {
+      const p = pending;
+      if (!p || Date.now() - p.at > 5 * 60000 || !(await consented())) return;
+      pending = null;
+      const r = await shareSet({ on: true, code: p.code });
+      if (!r.ok) await setShare({ error: r.error });
+    });
+  }
+
+  async function shareSet({ on, code, waitForPermission }) {
     if (!SERVER) return { ok: false, error: "not available" };
+    if (on && waitForPermission) {
+      pending = { code, at: Date.now() };
+      return { ok: true, waiting: true };
+    }
+    pending = null;
     if (!on) {
       // At once, not in turn: a send in progress stops before its next request.
       await setShare({ on: false, error: null });

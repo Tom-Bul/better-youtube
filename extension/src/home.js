@@ -148,7 +148,7 @@
       state.source = "mine";
       return;
     }
-    if (state.source !== "everyone" && !force && everyone.at) return;
+    if (state.source !== "everyone") return; // the server is only asked once you look
     const answer = await browser.runtime.sendMessage({ type: "sharedVideos", force: !!force }).catch(() => null);
     if (!answer) return;
     everyone.error = answer.ok ? null : answer.error || "offline";

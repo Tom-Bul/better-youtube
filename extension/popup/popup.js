@@ -358,6 +358,9 @@ document.addEventListener("DOMContentLoaded", () => {
       $("shareCode").focus();
       return;
     }
+    // Firefox may close this panel to show its prompt, so the background
+    // gets the code first and finishes the job if we're gone.
+    if (dataPermission) browser.runtime.sendMessage({ type: "shareSet", on: true, code, waitForPermission: true }).catch(() => {});
     // Ask right away, inside the click, or Firefox won't show the prompt.
     const asked = dataPermission ? browser.permissions.request({ data_collection: ["websiteContent", "browsingActivity"] }) : Promise.resolve(true);
     asked

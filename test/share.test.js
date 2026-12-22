@@ -74,7 +74,7 @@ function start({ local = {}, neutral = () => "learn:mid", consent = ["websiteCon
     console, setTimeout, clearTimeout, AbortController, AbortSignal, btoa, fetch, URL, crypto,
     browser: {
       storage: { local: area(local), sync: area({}) },
-      permissions: { getAll: async () => ({ data_collection: data.list }) },
+      permissions: { getAll: async () => ({ data_collection: data.list }), onAdded: { addListener: (f) => (data.added = f) } },
       runtime: { getURL: (p) => p, getManifest: () => ({ version: "test" }), onMessage: { addListener: (f) => listeners.push(f) } },
       tabs: { sendMessage: async () => {} },
     },
@@ -187,6 +187,21 @@ test("taking the permission back in Firefox stops sharing", async () => {
   assert.strictEqual(app.list.size, 0);
   assert.strictEqual(local.share.on, false);
   assert.strictEqual((await app.send("shareSet", { on: true, code: "right code" })).error, "no permission");
+});
+
+test("sharing starts even when Firefox's prompt closed the panel", async () => {
+  const app = start({ consent: [] });
+  await app.send("shareSet", { on: true, code: "right code", waitForPermission: true });
+  assert.strictEqual((await app.send("shareStatus")).on, false);
+  assert.strictEqual(app.requests.length, 0);
+  app.data.list = ["websiteContent", "browsingActivity"];
+  await app.data.added({});
+  assert.strictEqual((await app.send("shareStatus")).on, true);
+  // Asked, then switched off again: a later permission changes nothing.
+  await app.send("shareSet", { on: true, code: "right code", waitForPermission: true });
+  await app.send("shareSet", { on: false });
+  await app.data.added({});
+  assert.strictEqual((await app.send("shareStatus")).on, false);
 });
 
 test("offline, the last list is still shown", async () => {
