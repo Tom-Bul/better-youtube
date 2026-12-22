@@ -31,7 +31,7 @@ const lib = (id, more) => ({ id, title: `Title ${id}`, channel: "Channel", durat
 const learn = { score: 7, kind: "learn", quality: "mid", goals: ["history"], model: "gemma4:e2b-it-qat", pv: 3 };
 
 // neutral: what the AI says when it isn't shown your marks.
-function start({ local = {}, neutral = () => "learn:mid", consent = ["websiteContent", "browsingActivity"], server = true } = {}) {
+function start({ local = {}, sync = {}, neutral = () => "learn:mid", consent = ["websiteContent", "browsingActivity"], server = true } = {}) {
   const prompts = [];
   const requests = [];
   const list = new Map();
@@ -60,10 +60,11 @@ function start({ local = {}, neutral = () => "learn:mid", consent = ["websiteCon
     }
     if (net.aiDown && url.includes("localhost:11434")) throw new TypeError("NetworkError when attempting to fetch resource.");
     if (url.includes("/api/chat")) {
+      const model = body.model;
       const text = body.messages[1].content;
       prompts.push(body);
       const titles = [...text.matchAll(/^v\d+: "Title ([^"]*)"/gm)].map((m) => m[1]);
-      return { ok: true, json: async () => ({ message: { content: titles.map((t, i) => `v${i} ${neutral(t)} history`).join("\n") } }) };
+      return { ok: true, json: async () => ({ message: { content: titles.map((t, i) => `v${i} ${neutral(t, model)} history`).join("\n") } }) };
     }
     if (url.includes("/api/tags")) return { ok: true, json: async () => ({ models: [{ name: "gemma4:e4b-it-qat" }, { name: "gemma4:e2b-it-qat" }] }) };
     if (url.includes("/watch?v=")) return { ok: true, text: async () => "" };
@@ -75,7 +76,7 @@ function start({ local = {}, neutral = () => "learn:mid", consent = ["websiteCon
     BYT_SHARE_SERVER: server ? "https://share.test" : "",
     console, setTimeout, clearTimeout, AbortController, AbortSignal, btoa, fetch, URL, crypto,
     browser: {
-      storage: { local: area(local), sync: area({}) },
+      storage: { local: area(local), sync: area(sync) },
       permissions: { getAll: async () => ({ data_collection: data.list }), onAdded: { addListener: (f) => (data.added = f) } },
       runtime: { getURL: (p) => p, getManifest: () => ({ version: "test" }), onMessage: { addListener: (f) => listeners.push(f) } },
       tabs: { sendMessage: async () => {} },
@@ -153,6 +154,41 @@ test("shares only good neutral scores, made without your marks", async () => {
   local["nt:good"] = { ...local["nt:good"], kind: "light", score: 4 };
   await vm.runInContext("BYT_SHARE_SEND()", app.context);
   assert.ok(!app.list.has("good"));
+});
+
+test("a shared 9 or 10 needs Sage and Scout, each without your marks", async () => {
+  const local = { share: { on: true, joined: true, token: "f".repeat(64) } };
+  const says = { both: ["top", "top"], sage: ["top", "mid"], close: ["high", "high"], fine: ["mid", "top"] };
+  for (const id of Object.keys(says)) Object.assign(local, { [`lib:${id}`]: lib(id), [`s6:${id}`]: { ...learn, refined: "x" } });
+  local["fb:z"] = { id: "z", title: "My secret taste", vote: "good", kind: "learn", at: "2026-12-22" };
+  const app = start({ local, neutral: (t, model) => `learn:${(says[t] || ["mid", "mid"])[model.includes("e4b") ? 0 : 1]}` });
+  await until(() => ["both", "sage", "close"].every((id) => local[`nt:${id}`] && "fast" in local[`nt:${id}`]));
+  assert.ok(!("fast" in local["nt:fine"]), "Scout can't change this one");
+  assert.deepStrictEqual([local["nt:both"].refined, local["nt:both"].fastModel, local["nt:both"].level], ["gemma4:e4b-it-qat", "gemma4:e2b-it-qat", 2]);
+  assert.ok(app.prompts.every((p) => !/both|close/.test(p.messages[1].content) || !p.messages[0].content.includes("My secret taste")));
+  await app.context.BYT_SHARE_SEND();
+  assert.deepStrictEqual(Object.keys(says).map((id) => app.list.get(id).score), [10, 8, 9, 7]);
+  assert.ok(!("fast" in app.list.get("both") || "refined" in app.list.get("both")), "only the outcome is sent");
+  // Nothing left to ask.
+  assert.strictEqual(app.context.BYT_SHARE_IDLE && (await app.context.BYT_SHARE_IDLE()), false);
+});
+
+test("Scout alone, or one model for both, gives no 9", async () => {
+  const top = { ...learn, quality: "top", model: "m", level: 1 };
+  assert.strictEqual(S.record(lib("a"), top, learn).score, 8);
+  assert.strictEqual(S.wantsScout(top, S.record(lib("a"), top, learn)), false);
+  const sage = { ...top, level: 2, refined: "m" };
+  assert.strictEqual(S.wantsScout(sage, S.record(lib("a"), sage, learn)), true);
+  for (const change of [{ fast: "light" }, { pv: 2 }, { quality: "mid" }, { kind: "news" }]) {
+    const n = { ...sage, ...change };
+    assert.strictEqual(S.wantsScout(n, S.record(lib("a"), n, learn)), false, JSON.stringify(change));
+  }
+  const local = { "lib:a": lib("a"), "s6:a": { ...learn, refined: "x" }, share: { on: true, joined: true, token: "f".repeat(64) } };
+  const app = start({ local, sync: { model: "gemma4:e4b-it-qat" }, neutral: () => "learn:top" });
+  await until(() => "nt:a" in local);
+  assert.strictEqual(await app.context.BYT_SHARE_IDLE(), false);
+  await app.context.BYT_SHARE_SEND();
+  assert.deepStrictEqual([app.list.get("a").score, "fast" in local["nt:a"]], [8, false]);
 });
 
 test("fiction that looks like a deep dive isn't shared", () => {

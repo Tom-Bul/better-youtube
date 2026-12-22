@@ -5,8 +5,9 @@
 // Everyone's list needs one yardstick, but your own scores lean towards your
 // taste: your marks are examples in the prompt. So a video that looks good
 // is scored once more by the same rules without your marks, 12 at a time
-// while the AI is idle, from what's already saved here. Only that neutral
-// score is shared; your own scores stay as they are, on this computer.
+// while the AI is idle, from what's already saved here. Sage gives it, and
+// what Sage rates high goes to Scout too: a 9 or 10 needs both. Only that
+// neutral score is shared; your own scores stay as they are, on this computer.
 //
 // Sent per video: YouTube's id, title, channel, length, upload time, and the
 // neutral score, kind, goal, themes and model. Never sent: what you watched,
@@ -61,6 +62,13 @@
     out.level = v.level || 1;
     out.rules = v.pv || 1;
     return out;
+  }
+
+  // Can Scout's own look still change the score? A 9 or 10 needs both AIs
+  // (growthScore in filter.js), so only what Sage alone rates high.
+  function wantsScout(neutral, rec) {
+    if (!rec || !neutral.refined || "fast" in neutral || (neutral.pv || 1) < F.PROMPT_VERSION) return false;
+    return F.GROWTH.includes(rec.kind) && (rec.quality === "high" || rec.quality === "top");
   }
 
   // Tells whether a record changed since it was sent. The upload time is
@@ -122,7 +130,7 @@
     };
   }
 
-  const api = { GOOD, shownByYouTube, candidate, record, fingerprint, item, clock, age };
+  const api = { GOOD, shownByYouTube, candidate, record, wantsScout, fingerprint, item, clock, age };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_SHARE = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
@@ -186,7 +194,8 @@
     return CONSENT.every((c) => given.includes(c));
   }
 
-  // unasked: videos that still need a neutral score. out: what's shared now.
+  // unasked: videos that still need a neutral score. half: Sage's alone, and
+  // Scout's could raise it. out: what's shared now.
   // sent: hashes of what the server has. low: videos on the shared list that
   // your AI finds aren't good, so the server can weigh that too.
   async function gather() {
@@ -194,6 +203,7 @@
     const all = await browser.storage.local.get(null);
     const sent = all.shareSent || {};
     const unasked = [];
+    const half = [];
     const out = [];
     const low = [];
     const listed = new Set(((all.shared && all.shared.videos) || []).map((v) => v.id));
@@ -203,12 +213,13 @@
       const neutral = all[neutralKey(lib.id)];
       if ((!neutral || neutral.pv < F.PROMPT_VERSION) && S.candidate(lib, ai)) unasked.push({ lib, ai });
       const rec = S.record(lib, neutral, ai);
+      if (S.wantsScout(neutral, rec)) half.push({ lib, neutral });
       if (rec) out.push(rec);
       else if (neutral && S.shownByYouTube(lib) && sent[lib.id] !== LOW && (sent[lib.id] || listed.has(lib.id))) {
         low.push({ id: lib.id, low: true, level: neutral.level || 1, rules: neutral.pv || 1 });
       }
     }
-    return { unasked, out, sent, low };
+    return { unasked, half, out, sent, low };
   }
   const toSend = ({ out, sent, low }) => [...out.filter((r) => sent[r.id] !== S.fingerprint(r)), ...low];
 
@@ -216,6 +227,15 @@
   // videos first. background.js calls it; true means it ran a batch and has
   // arranged what comes next. On-screen videos cancel it at once.
   const asked = new Set(); // no answer this session: not again
+  const forPrompt = ({ lib }) => ({
+    id: lib.id,
+    title: lib.title,
+    channel: lib.channel,
+    duration: lib.durationText,
+    meta: [lib.viewsText, lib.ageText].filter(Boolean).join(", "),
+    category: lib.category,
+    tags: lib.tags,
+  });
   let asking = false;
   async function neutralBatch() {
     if (!SERVER || asking || running || aiDownSince) return false;
@@ -224,40 +244,41 @@
     try {
       const share = await getShare();
       if (!share.on || !share.joined) return false;
-      const todo = (await gather()).unasked.filter(({ lib }) => !asked.has(lib.id));
-      if (!todo.length) return false;
-      const videos = todo
-        .sort((a, b) => b.ai.score - a.ai.score || (b.lib.lastSeen || 0) - (a.lib.lastSeen || 0))
-        .slice(0, BATCH)
-        .map(({ lib }) => ({
-          id: lib.id,
-          title: lib.title,
-          channel: lib.channel,
-          duration: lib.durationText,
-          meta: [lib.viewsText, lib.ageText].filter(Boolean).join(", "),
-          category: lib.category,
-          tags: lib.tags,
-        }));
+      const found = await gather();
+      const scout = await getModel();
+      const todo = found.unasked.filter(({ lib }) => !asked.has(lib.id));
+      // One model asked twice isn't two opinions.
+      const half = found.half.filter(({ lib, neutral }) => !asked.has(`scout:${lib.id}`) && neutral.model !== scout);
+      if (!todo.length && !half.length) return false;
+      // Swapping models takes a while, so Scout waits for a full batch.
+      const second = half.length >= BATCH || !todo.length;
+      const picked = second
+        ? half.slice(0, BATCH)
+        : todo.sort((a, b) => b.ai.score - a.ai.score || (b.lib.lastSeen || 0) - (a.lib.lastSeen || 0)).slice(0, BATCH);
+      const videos = picked.map(forPrompt);
       const review = await getReview();
-      const sage = review.on && (await reviewModelInstalled(review.model));
-      const model = sage ? reviewInstalled.name || review.model : await getModel();
+      const sage = !second && review.on && (await reviewModelInstalled(review.model));
+      const model = sage ? reviewInstalled.name || review.model : scout;
       if (running || waiting.length || deepQueue.size) return false;
+      const giveUp = (lib) => asked.add(second ? `scout:${lib.id}` : lib.id);
       running = started = true;
       const abort = new AbortController();
       runningDeep = { abort, item: null };
       try {
         const answer = await askOllama(videos, model, { kind: "neutral", neutral: true, keepAlive: "10m", signal: abort.signal });
         const entries = {};
-        for (const v of videos) {
-          if (answer[v.id]) entries[neutralKey(v.id)] = { ...answer[v.id], model, level: sage ? 2 : 1, pv: F.PROMPT_VERSION, t: Date.now() };
-          else asked.add(v.id);
+        for (const { lib, neutral } of picked) {
+          const a = answer[lib.id];
+          if (!a) giveUp(lib);
+          else if (second) entries[neutralKey(lib.id)] = { ...neutral, fast: a.kind || "music", fastScore: a.score, fastQuality: a.quality || null, fastModel: model };
+          else entries[neutralKey(lib.id)] = { ...a, model, level: sage ? 2 : 1, ...(sage ? { refined: model } : {}), pv: F.PROMPT_VERSION, t: Date.now() };
         }
         await browser.storage.local.set(entries);
         sendWhenReady().catch((e) => console.warn("sharing", e));
       } catch (e) {
         // Cancelled, or the AI is off: these get their turn later.
         const later = abort.signal.aborted || UNREACHABLE.test(String(e.message || e));
-        if (!later) for (const v of videos) asked.add(v.id);
+        if (!later) for (const { lib } of picked) giveUp(lib);
       }
       return true;
     } finally {
