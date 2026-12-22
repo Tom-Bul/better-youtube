@@ -10,7 +10,7 @@
     <header>
       <img src="../icons/icon.svg" alt="" width="56" height="56">
       <h1>YouTube that wants the best for you</h1>
-      <p class="lead">Sprout removes the attention traps and quietly filters out rage-bait, drama and empty time-fillers, so what's left helps you grow. Everything runs on your own Mac. Nothing is sent anywhere unless you choose to share good videos with everyone.</p>
+      <p class="lead">Sprout removes the attention traps and quietly filters out rage-bait, drama and empty time-fillers, so what's left helps you grow. Everything runs on your own computer. Nothing is sent anywhere unless you choose to share good videos with everyone.</p>
     </header>
 
     <section id="restore" class="restore">
@@ -68,30 +68,48 @@
 
     <section>
       <h2>Set up the local AI <span id="overall" class="pill">checking…</span></h2>
-      <p class="note">The traps are removed without this. The AI is what judges each video. It takes about five minutes, once.</p>
+      <p class="note">Sprout already works without it: the attention traps are gone and fast rules catch obvious junk. The AI is what judges every other video. It takes about five minutes, once, and this page ticks each step off by itself.</p>
       <ol class="steps">
         <li data-step="install">
           <div>
             <h3>Install Ollama</h3>
-            <p>Free app that runs AI models on your Mac. <a href="https://ollama.com/download" target="_blank" rel="noopener">Download Ollama</a>, open it, and leave it running in the menu bar.</p>
+            <p>Free app that runs AI models on your computer. <a href="https://ollama.com/download" target="_blank" rel="noopener">Download Ollama</a>, open it, and leave it running <span class="os-mac">in the menu bar</span><span class="os-win">in the taskbar, by the clock</span>.</p>
           </div>
         </li>
         <li data-step="origin">
           <div>
             <h3>Let the extension talk to it</h3>
-            <p>Paste this in Terminal, then quit and reopen Ollama:</p>
-            <div class="command"><code>launchctl setenv OLLAMA_ORIGINS "moz-extension://*"</code><button type="button" class="copy">Copy</button></div>
+            <div class="os-mac">
+              <p>Open Terminal (press ⌘ Space, type "Terminal"), paste this and press Return. Then quit Ollama from the menu bar and open it again:</p>
+              <div class="command"><code>launchctl setenv OLLAMA_ORIGINS "moz-extension://*"</code><button type="button" class="copy">Copy</button></div>
+              <p class="note">After restarting your Mac, run it once more if this step turns orange again.</p>
+            </div>
+            <div class="os-win">
+              <p>Open PowerShell (press the Windows key, type "PowerShell"), paste this and press Enter. Then quit Ollama from the taskbar icon by the clock and open it again:</p>
+              <div class="command"><code>setx OLLAMA_ORIGINS "moz-extension://*"</code><button type="button" class="copy">Copy</button></div>
+              <p class="note">Rather not use PowerShell? In Windows Settings, search "environment variables", open "Edit environment variables for your account", and add OLLAMA_ORIGINS with the value moz-extension://*</p>
+            </div>
           </div>
         </li>
         <li data-step="model">
           <div>
             <h3>Download the model</h3>
-            <p>About 3 GB. Paste this in Terminal:</p>
+            <p>About a 4 GB download. Paste this in <span class="os-mac">Terminal</span><span class="os-win">PowerShell</span>; it shows its progress and is done when it says "success":</p>
             <div class="command"><code id="pullCommand">ollama pull gemma4:e2b-it-qat</code><button type="button" class="copy">Copy</button></div>
           </div>
         </li>
       </ol>
       <p><button type="button" id="check" class="primary">Check again</button> <span id="checkResult" class="note"></span></p>
+    </section>
+
+    <section id="shareWelcome" hidden>
+      <h2>Join everyone's list <span class="pill">optional</span></h2>
+      <p class="note">Got a join code from a friend? Sprout then shares the good videos your AI finds, scored by the same rules for everyone, and you see theirs under Everyone on your Sprout page. Never what you watched, your goals or your own marks. You can stop or delete it any time in Sprout's panel.</p>
+      <form id="welcomeJoin" class="join">
+        <input type="text" id="welcomeCode" placeholder="Join code" autocomplete="off" spellcheck="false" aria-label="Join code">
+        <button type="submit" class="primary">Join</button>
+        <span id="welcomeJoinResult" class="note" aria-live="polite"></span>
+      </form>
     </section>
 
     <section>

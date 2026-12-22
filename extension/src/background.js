@@ -645,34 +645,9 @@ async function fetchVideoPage(id, signal) {
   return details.description || details.category || details.tags.length ? details : null;
 }
 
-// Transcripts: only the caption link on the video's own web page. It now
-// usually needs a token that only YouTube's player can make, so it's
-// often empty. (An earlier fallback posed as YouTube's Android app; it was
-// never switched on and is removed, since it bent YouTube's terms.)
-async function readCaptions(url, signal, init = {}) {
-  if (!url || !/^https:\/\/www\.youtube\.com\/api\/timedtext/.test(url)) return null;
-  const res = await fetchWithTimeout(`${url}&fmt=json3`, { ...init, signal });
-  if (!res) return null;
-  let body = "";
-  try {
-    body = await res.text();
-  } catch (e) {
-    body = "";
-  }
-  if (!body.trim()) return "";
-  try {
-    return F.parseTranscript(JSON.parse(body)).slice(0, 1500);
-  } catch (e) {
-    return "";
-  }
-}
-
-async function fetchTranscript(id, webUrl, signal) {
-  if (!webUrl) return { text: "", status: "no captions" };
-  const web = await readCaptions(webUrl, signal, { credentials: "include" });
-  if (web) return { text: web, status: "web" };
-  return { text: "", status: web === "" ? "web empty (YouTube wants its token)" : "caption request failed" };
-}
+// Transcripts aren't fetched any more: the caption link on a video's page
+// needs a token only YouTube's own player can make, so it came back empty
+// for every check in Tom's logs, and each try was one more request.
 // The old setting for the removed Android route.
 if (browser.storage.sync.remove) browser.storage.sync.remove("androidTranscripts").catch(() => {});
 
@@ -751,6 +726,21 @@ async function runNextDeep() {
   }
 }
 
+// Would the video's own page be worth opening for this look? See deepCheck.
+async function pageCouldChange(a, verdict, review) {
+  if (!(await pagesLeft())) return false;
+  const shown = F.capScore({ ...a, pv: F.PROMPT_VERSION });
+  const before = F.capScore(verdict) || {};
+  const strictness = await getStrictness();
+  if (F.shouldHide(shown, strictness) !== F.shouldHide(before, strictness)) return true;
+  if (!!shown.music !== !!(before.music || before.kind === "music")) return true;
+  if (review) {
+    if (F.GROWTH.includes(shown.kind) !== F.GROWTH.includes(before.kind)) return true;
+    if (F.GROWTH.includes(shown.kind) && (shown.quality === "high" || shown.quality === "top")) return true;
+  }
+  return false;
+}
+
 async function deepCheck({ video, tabId, verdict, review }, signal) {
   const model = review ? review.model : await getModel();
   // The model was switched since this was queued: the new one scores the
@@ -758,51 +748,45 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   if (!review && F.forModel(verdict, model).quick) return;
   if (signal.aborted) throw new Error("cancelled");
   notifyTab(tabId, { [video.id]: { ...verdict, checking: true } });
-  const [page, image] = await Promise.all([fetchVideoPage(video.id, signal), fetchThumbnail(video.id, signal)]);
+  // First a look at the card and the thumbnail (an image from YouTube's
+  // image server, not a page). The video's own page is opened only when
+  // that look could change the result: it disagrees with the card score
+  // about hiding, or (for Sage) about growth, or it's a 9/10 candidate.
+  // When the two looks agree, the page rarely changes anything, and each
+  // page opened is a request to YouTube (Tom's legal check: keep them few).
+  // Transcripts aren't fetched: without YouTube's own player token they
+  // came back empty for every check in Tom's logs.
+  const image = await fetchThumbnail(video.id, signal);
   if (signal.aborted) throw new Error("cancelled");
-  let result;
-  if (page && page.category === "Music") {
-    result = { ...F.MUSIC, deep: true, category: "Music" };
-  } else {
-    const { text: transcript, status: transcriptStatus } = page
-      ? await fetchTranscript(video.id, page.captionUrl, signal)
-      : { text: "", status: "no page" };
-    if (signal.aborted) throw new Error("cancelled");
-    const full = {
-      ...video,
-      description: (page && page.description) || video.description,
-      category: page && page.category,
-      tags: page && page.tags,
-      transcript,
-      transcriptStatus,
-    };
-    const askKind = review
-      ? { kind: "review", deep: true, keepAlive: "10m", fast: verdict.kind || verdict.score }
-      : { kind: "full-check", deep: true };
-    let answer;
+  const askKind = review
+    ? { kind: "review", deep: true, keepAlive: "10m", fast: verdict.kind || verdict.score }
+    : { kind: "full-check", deep: true };
+  const look = async (full, withImage) => {
     try {
-      answer = await askOllama([full], model, { ...askKind, images: image ? [image] : [], signal });
+      return (await askOllama([full], model, { ...askKind, images: withImage ? [withImage] : [], signal }))[video.id];
     } catch (e) {
-      if (!image || signal.aborted || !/image|vision|multimodal/i.test(String(e.message))) throw e;
+      if (!withImage || signal.aborted || !/image|vision|multimodal/i.test(String(e.message))) throw e;
       visionWorks = false; // this model can't see: carry on with text only
-      answer = await askOllama([full], model, { ...askKind, signal });
+      return (await askOllama([full], model, { ...askKind, signal }))[video.id];
     }
-    const a = answer[video.id];
-    if (!a) throw new Error("no score in the full check");
-    // The full check knows much more, so its kind replaces the one from the
-    // quick look at the card.
-    result = a.music
-      ? { ...F.MUSIC, deep: true }
-      : {
-          ...a,
-          deep: true,
-          fast: verdict.kind || verdict.score,
-          full: a.kind || a.score,
-          page: !!page,
-          transcript: !!full.transcript,
-          thumbnail: !!image,
-        };
+  };
+  let a = await look({ ...video, transcriptStatus: "not fetched" }, image);
+  if (!a) throw new Error("no score in the full check");
+  let page = null;
+  if (await pageCouldChange(a, verdict, review)) {
+    page = await fetchVideoPage(video.id, signal);
+    if (signal.aborted) throw new Error("cancelled");
+    if (page && page.category === "Music") a = { ...F.MUSIC };
+    else if (page) {
+      const full = { ...video, description: page.description || video.description, category: page.category, tags: page.tags, transcriptStatus: "not fetched" };
+      a = (await look(full, image)) || a;
+    }
   }
+  // The full check knows more than the card, so its kind replaces the one
+  // from the quick look at the card.
+  let result = a.music
+    ? { ...F.MUSIC, deep: true, ...(page && page.category === "Music" ? { category: "Music" } : {}) }
+    : { ...a, deep: true, fast: verdict.kind || verdict.score, full: a.kind || a.score, page: !!page, thumbnail: !!image };
   result.model = model;
   result.pv = F.PROMPT_VERSION;
   if (review) {

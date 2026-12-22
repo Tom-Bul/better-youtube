@@ -2,6 +2,8 @@
 // Checks the local AI setup and ticks off the steps that are done.
 const $ = (id) => document.getElementById(id);
 const ORDER = ["install", "origin", "model"];
+// Show the steps for this computer: Windows or Mac (the Mac's are the default).
+document.documentElement.dataset.os = /Win/i.test(navigator.platform || navigator.userAgent) ? "win" : "mac";
 // Which step a problem from the background's status check points at.
 const FIRST_UNDONE = { offline: "install", ollama: "install", origin: "origin", model: "model" };
 
@@ -40,6 +42,53 @@ for (const b of document.querySelectorAll(".copy")) {
 }
 $("check").addEventListener("click", check);
 check();
+// Keep checking by itself while a step is open, so each one ticks off
+// as soon as it's done (no need to come back and press a button).
+setInterval(() => {
+  if (document.visibilityState === "visible" && $("overall").dataset.state === "todo") check();
+}, 5000);
+
+// Joining the shared list, if there is one.
+const JOIN_ERRORS = {
+  "wrong code": "That code didn't work. Check it and try again.",
+  offline: "Couldn't reach the shared list. Check your internet and try again.",
+  "no permission": "Sharing needs your OK in Firefox's prompt. Press Join again to see it.",
+  "slow down": "Too many tries. Wait a few minutes and try again.",
+};
+browser.runtime
+  .sendMessage({ type: "shareStatus" })
+  .then((st) => {
+    if (!st || !st.available) return;
+    $("shareWelcome").hidden = false;
+    if (st.joined) {
+      $("welcomeJoin").hidden = true;
+      $("shareWelcome").querySelector(".note").textContent = "You're in. Sharing can be stopped or deleted any time in Sprout's panel.";
+    }
+  })
+  .catch(() => {});
+$("welcomeJoin").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const code = $("welcomeCode").value.trim();
+  const out = $("welcomeJoinResult");
+  if (!code) {
+    out.textContent = "Type the code first.";
+    return;
+  }
+  // The permission prompt has to come straight from the click.
+  const asked = browser.permissions ? browser.permissions.request({ data_collection: ["websiteContent", "browsingActivity"] }) : Promise.resolve(true);
+  asked
+    .catch(() => false)
+    .then(async (ok) => {
+      if (!ok) {
+        out.textContent = JOIN_ERRORS["no permission"];
+        return;
+      }
+      out.textContent = "Joining…";
+      const r = await browser.runtime.sendMessage({ type: "shareSet", on: true, code }).catch(() => ({ ok: false, error: "offline" }));
+      out.textContent = r && r.ok ? "You're in. Your good videos will be shared as your AI finds them." : JOIN_ERRORS[r && r.error] || "That didn't work. Try again in a bit.";
+      if (r && r.ok) $("welcomeCode").value = "";
+    });
+});
 
 // Icon chips on the legend's badges, drawn from the same icons as the real badges.
 if (globalThis.BYT_UI) {
