@@ -3,12 +3,12 @@ const assert = require("node:assert");
 const UI = require("../extension/src/ui.js");
 
 test("badge text", () => {
-  assert.strictEqual(UI.label({ score: 7 }), "7/10 ✓");
+  assert.strictEqual(UI.label({ score: 7 }), "7/10");
   assert.strictEqual(UI.label({ score: 7, quick: "words" }), "worth it?");
   assert.strictEqual(UI.label({ score: 6, quick: "old model" }), "~6");
-  assert.strictEqual(UI.label({ score: 5, music: true }), "music ✓");
+  assert.strictEqual(UI.label({ score: 5, music: true }), "music");
   assert.strictEqual(UI.label({ score: 1, user: "hide" }), "hidden");
-  assert.strictEqual(UI.label({ score: 8, kind: "learn", user: "up" }), "learning · 8 ✓");
+  assert.strictEqual(UI.label({ score: 8, kind: "learn", user: "up" }), "learning · 8");
 });
 
 test("colour bands", () => {
@@ -32,15 +32,15 @@ test("spots a page left over from an old version", () => {
 });
 
 test("fully checked videos get a tick", () => {
-  assert.strictEqual(UI.label({ score: 8, deep: true }), "8/10 ✓");
-  assert.strictEqual(UI.label({ score: 6, kind: "news" }), "news · 6 ✓");
+  assert.strictEqual(UI.label({ score: 8, deep: true }), "8/10");
+  assert.strictEqual(UI.label({ score: 6, kind: "news" }), "news · 6");
   assert.strictEqual(UI.label({ score: 6, kind: "news", fromChannel: true }), "news · 6");
-  assert.match(UI.tooltip({ score: 8, deep: true, model: "m" }), /Scored by the quick AI \(m\), with the video page/);
+  assert.match(UI.tooltip({ score: 8, deep: true, model: "m" }), /Scored by Scout, the quick AI, with the video page/);
 });
 
 test("kinds show as an icon and a word", () => {
-  assert.strictEqual(UI.label({ score: 7, kind: "learn" }), "learning · 7 ✓");
-  assert.strictEqual(UI.label({ score: 9, kind: "deep", deep: true }), "deep dive · 9 ✓");
+  assert.strictEqual(UI.label({ score: 7, kind: "learn" }), "learning · 7");
+  assert.strictEqual(UI.label({ score: 9, kind: "deep", deep: true }), "deep dive · 9");
   assert.strictEqual(UI.label({ score: 4, kind: "gaming", quick: "words" }), "gaming · ~4");
   assert.strictEqual(UI.label({ score: 1, quick: "rule", reason: "rage-bait title" }), "junk · ~1");
   assert.strictEqual(UI.band({ score: 5, kind: "news" }), "neutral");
@@ -65,7 +65,14 @@ test("badge colour follows the score", () => {
 });
 
 test("second look shows a tick and what changed", () => {
-  assert.strictEqual(UI.label({ score: 8, kind: "learn", refined: "gemma4:12b", fast: "news" }), "learning · 8 ✓✓");
-  assert.match(UI.tooltip({ score: 8, kind: "learn", refined: "gemma4:12b", fast: "news", fastScore: 5 }), /bigger AI \(gemma4:12b\)\. The quick AI first said news · 5\./);
+  assert.strictEqual(UI.label({ score: 8, kind: "learn", refined: "gemma4:12b", fast: "news" }), "learning · 8");
+  assert.match(UI.tooltip({ score: 8, kind: "learn", refined: "gemma4:12b", fast: "news", fastScore: 5 }), /by Sage, the deeper AI\. Scout first said news · 5\./);
   assert.doesNotMatch(UI.tooltip({ score: 8, kind: "learn", refined: "m", fast: "learn", fastScore: 8 }), /first said/);
+});
+
+test("which AI scored it", () => {
+  assert.strictEqual(UI.markOf({ score: 7, kind: "learn" }), "scout");
+  assert.strictEqual(UI.markOf({ score: 7, kind: "learn", refined: "big" }), "sage");
+  assert.strictEqual(UI.markOf({ score: 7, quick: "words" }), "");
+  assert.strictEqual(UI.markOf({ score: 7, fromChannel: true }), "");
 });

@@ -61,5 +61,21 @@ if (globalThis.BYT_UI) {
     const score = Number(badge.dataset.score);
     const v = badge.dataset.kind === "music" ? { music: true, score: 5 } : { score, kind: badge.dataset.kind };
     badge.style.setProperty("--tone", BYT_UI.tone(v));
+    if (badge.dataset.mark) {
+      const mark = document.createElementNS(NS, "svg");
+      mark.setAttribute("viewBox", "0 0 24 24");
+      mark.setAttribute("class", `mark ${badge.dataset.mark}`);
+      if (badge.dataset.mark === "sage") {
+        const c = document.createElementNS(NS, "circle");
+        c.setAttribute("cx", "12");
+        c.setAttribute("cy", "12");
+        c.setAttribute("r", "10");
+        mark.append(c);
+      }
+      const p = document.createElementNS(NS, "path");
+      p.setAttribute("d", badge.dataset.mark === "sage" ? "M7.5 12.3l3 3 6-6.3" : "M5 12.5l4.5 4.5L19 7.5");
+      mark.append(p);
+      badge.append(mark);
+    }
   }
 }

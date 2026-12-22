@@ -54,7 +54,7 @@ async function showStatus(settings) {
   try {
     const s = await browser.runtime.sendMessage({ type: "status" });
     if (s.ok) {
-      setStatus("ok", `Filtering with ${s.model}, on your Mac`);
+      setStatus("ok", "Scout is sorting videos, on your Mac");
       showProblem(null);
     } else {
       setStatus("bad", "AI not connected, rules only");
@@ -239,21 +239,21 @@ async function showReview() {
     return;
   }
   if (!r.on) {
-    line.textContent = "Off. Only the quick AI scores videos.";
+    line.textContent = "Off. Only Scout sorts videos.";
     return;
   }
   if (!r.installed && r.problem) {
-    line.textContent = "Can't reach Ollama right now, so the bigger model can't be checked. Is Ollama running?";
+    line.textContent = "Can't reach Ollama right now, so Sage can't start. Is Ollama running?";
     return;
   }
   if (!r.installed) {
-    line.textContent = `The bigger model isn't downloaded yet. Paste this in Terminal:`;
+    line.textContent = `Sage's model isn't downloaded yet. Paste this in Terminal:`;
     $("reviewCode").textContent = `ollama pull ${r.model}`;
     cmd.hidden = false;
     return;
   }
-  const parts = [`${r.done} checked again`];
+  const parts = [`${r.done} checked by Sage`];
   if (r.left) parts.push(`${r.left} to go`);
-  parts.push(r.running ? "working now" : r.left ? "waits until the quick AI is idle" : "all caught up");
+  parts.push(r.running ? "working now" : r.left ? "waits until Scout is idle" : "all caught up");
   line.textContent = parts.join(" · ");
 }

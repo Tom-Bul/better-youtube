@@ -53,6 +53,7 @@
   );
   const saveState = () => sessionStorage.setItem("byt-home", JSON.stringify({ ...state, shown: PAGE, feedOnly: false }));
 
+  const hiddenByYou = (it) => !!it.verdict && (it.verdict.user === "hide" || it.verdict.user === "junk");
   const kind = (it) => (it.verdict && it.verdict.kind) || null;
   const score = (it) => (it.verdict && typeof it.verdict.score === "number" ? it.verdict.score : -1);
   const themesOf = (it) => (it.verdict && Array.isArray(it.verdict.themes) ? it.verdict.themes : []);
@@ -161,19 +162,36 @@
   document.addEventListener("byt-verdict", (e) => {
     const { id, verdict } = e.detail || {};
     const it = items.find((x) => x.id === id);
-    if (it && verdict) it.verdict = verdict;
+    if (!it || !verdict) return;
+    it.verdict = verdict;
+    // Every copy of the video on the page shows the change at once…
+    for (const other of document.querySelectorAll(`#${ROOT_ID} [data-byt-home-id="${CSS.escape(id)}"]`)) {
+      BYT_UI.renderBadge(other, verdict);
+    }
+    // …and a moment later the shelves are rebuilt, so a video that no
+    // longer fits a shelf (or is hidden) leaves it.
+    clearTimeout(reshelve);
+    reshelve = setTimeout(() => {
+      if (document.querySelector(`#${ROOT_ID} .byt-menu`)) return; // a menu is open: wait
+      render();
+    }, 1200);
   });
+  let reshelve = null;
 
   // ---------- Home view: shelves ----------
   function byBest(a, b) {
     return score(b) - score(a) || (b.lastSeen || 0) - (a.lastSeen || 0);
   }
 
-  function shelf(def) {
+  // used: ids already shown higher up, so a video sits in one shelf only.
+  function shelf(def, used = new Set()) {
     const list = items
-      .filter((it) => def.test(it) && onGoal(it) && (!isWatched(it) || isAbandoned(it)))
+      .filter((it) => !hiddenByYou(it) && def.test(it) && onGoal(it) && (!isWatched(it) || isAbandoned(it)))
       .sort(def.sort || byBest);
     if (!list.length) return null;
+    const row = list.filter((it) => !used.has(it.id)).slice(0, 8);
+    if (!row.length) return null;
+    for (const it of row) used.add(it.id);
     return h(
       "section",
       { className: "byt-home-shelf", dataset: { shelf: def.key } },
@@ -196,7 +214,7 @@
           `Show all ${list.length}`
         )
       ),
-      h("div", { className: "byt-home-row" }, list.slice(0, 8).map(card))
+      h("div", { className: "byt-home-row" }, row.map(card))
     );
   }
 
@@ -321,7 +339,11 @@
 
   function homeView() {
     const first = goalShelf();
-    const shelves = [first, ...SHELVES].filter(Boolean).map(shelf).filter(Boolean);
+    const used = new Set();
+    const shelves = [first, ...SHELVES]
+      .filter(Boolean)
+      .map((def) => shelf(def, used))
+      .filter(Boolean);
     if (!shelves.length && state.goal) {
       return h("div", { className: "byt-home-empty" }, h("p", null, "Nothing left to watch on this goal yet. Pick another, or browse YouTube's feed below."));
     }
@@ -348,6 +370,7 @@
     const list = items.filter(
       (it) =>
         kind(it) !== "junk" &&
+        !hiddenByYou(it) &&
         (!def || def.test(it)) &&
         onGoal(it) &&
         len.test(seconds(it)) &&
