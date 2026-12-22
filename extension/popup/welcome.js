@@ -91,10 +91,7 @@ if (backupFile && typeof browser !== "undefined") {
     try {
       const data = JSON.parse(await file.text());
       const r = await browser.runtime.sendMessage({ type: "importBackup", file: data });
-      restoreResult.textContent =
-        r && r.ok
-          ? `Done: ${r.scores} scores and ${r.records} saved videos are back. Reload YouTube to see them.`
-          : `That didn't work: ${(r && r.error) || "unknown error"}.`;
+      restoreResult.textContent = r && r.ok ? restoredText(r) : `That didn't work: ${(r && r.error) || "unknown error"}.`;
       restoreResult.className = r && r.ok ? "note ok" : "note bad";
     } catch (e) {
       restoreResult.textContent = "That file isn't a Better YouTube backup.";
@@ -111,4 +108,23 @@ if (backupFile && typeof browser !== "undefined") {
       if (info.reason === "install") document.getElementById("restore").classList.add("first");
     })
     .catch(() => {});
+}
+
+// Says what really happened: what came back, and what was already here.
+function restoredText(r) {
+  const c = r.counts;
+  if (!c) return `Done: ${r.scores} scores and ${r.records} saved videos are back. Reload YouTube to see them.`;
+  const NAMES = { videos: "videos", scores: "scores", marks: "of your marks", watched: "watched records" };
+  const list = (pick) =>
+    Object.keys(NAMES)
+      .filter((k) => c[k] && pick(c[k]) > 0)
+      .map((k) => `${pick(c[k])} ${NAMES[k]}`)
+      .join(", ");
+  const back = list((x) => x.restored || 0);
+  const here = Object.values(c).reduce((sum, x) => sum + ((x && x.alreadyHere) || 0), 0);
+  if (!back) {
+    const all = list((x) => x.alreadyHere || 0);
+    return `Nothing was missing. Everything was still here${all ? `: ${all}` : ""}.`;
+  }
+  return `Brought back ${back}${here ? ` (${here} were already here)` : ""}. Reload YouTube to see them.`;
 }
