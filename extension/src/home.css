@@ -419,3 +419,72 @@ html.byt-myhome #byt-calm-home {
   padding: 0 5px 0 12px;
   font-size: 1.3rem;
 }
+
+/* ---------- Music switch in the top bar ---------- */
+#byt-music {
+  --byt-text: #0f0f0f;
+  --byt-muted: #606060;
+  --byt-seg: rgba(0, 0, 0, 0.05);
+  --byt-seg-on: #0f0f0f;
+  --byt-seg-on-text: #fff;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  margin-left: 12px;
+  padding: 3px;
+  border-radius: 18px;
+  background: var(--byt-seg);
+  font: 500 1.3rem/1 "Roboto", "Arial", sans-serif;
+}
+html[dark] #byt-music {
+  --byt-text: #f1f1f1;
+  --byt-muted: #aaa;
+  --byt-seg: rgba(255, 255, 255, 0.1);
+  --byt-seg-on: #f1f1f1;
+  --byt-seg-on-text: #0f0f0f;
+}
+.byt-music-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  color: var(--byt-muted);
+}
+.byt-music-icon svg,
+#byt-music svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#byt-music button {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 15px;
+  background: transparent;
+  color: var(--byt-text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+#byt-music button:hover {
+  background: var(--byt-seg);
+}
+#byt-music button.on {
+  background: var(--byt-seg-on);
+  color: var(--byt-seg-on-text);
+}
+/* Narrow windows: just the icon and short words. */
+@media (max-width: 1100px) {
+  .byt-music-icon { display: none; }
+  #byt-music button { padding: 0 9px; }
+}
+@media (max-width: 860px) {
+  #byt-music { display: none; }
+}

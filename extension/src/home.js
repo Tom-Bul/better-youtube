@@ -14,6 +14,7 @@
     { key: "news", title: "News", note: "News and commentary", test: (it) => kind(it) === "news" },
     { key: "light", title: "Fun", note: "Entertainment, for when you want a break", test: (it) => kind(it) === "light" },
     { key: "gaming", title: "Gaming", note: "Games and game culture", test: (it) => kind(it) === "gaming" },
+    { key: "music", title: "Music", note: "Songs, albums, mixes", test: (it) => isMusic(it) },
   ];
   const FILTERS = [
     { key: "all", label: "All" },
@@ -22,6 +23,7 @@
     { key: "news", label: "News", icon: "news" },
     { key: "light", label: "Fun", icon: "light" },
     { key: "gaming", label: "Gaming", icon: "gaming" },
+    { key: "music", label: "Music", icon: "music" },
     { key: "liked", label: "Rated up" },
   ];
   const LENGTHS = [
@@ -53,6 +55,9 @@
   );
   const saveState = () => sessionStorage.setItem("byt-home", JSON.stringify({ ...state, shown: PAGE, feedOnly: false }));
 
+  const isMusic = (it) => !!it.verdict && (it.verdict.music || it.verdict.kind === "music");
+  // The music switch in the top bar decides whether music shows here too.
+  const musicOk = (it) => (settings.musicMode === "hide" ? !isMusic(it) : settings.musicMode === "only" ? isMusic(it) : true);
   const hiddenByYou = (it) => !!it.verdict && (it.verdict.user === "hide" || it.verdict.user === "junk");
   const kind = (it) => (it.verdict && it.verdict.kind) || null;
   const score = (it) => (it.verdict && typeof it.verdict.score === "number" ? it.verdict.score : -1);
@@ -147,6 +152,7 @@
           bytTitle: it.title || "",
           bytChannel: it.channel || "",
           bytVerdict: "keep",
+          bytMusic: it.verdict && (it.verdict.music || it.verdict.kind === "music") ? "1" : "",
           bytScore: String(score(it)),
         },
       },
@@ -186,7 +192,7 @@
   // used: ids already shown higher up, so a video usually sits in one shelf.
   function shelf(def, used = new Set()) {
     const list = items
-      .filter((it) => !hiddenByYou(it) && def.test(it) && onGoal(it) && (!isWatched(it) || isAbandoned(it)))
+      .filter((it) => !hiddenByYou(it) && musicOk(it) && def.test(it) && onGoal(it) && (!isWatched(it) || isAbandoned(it)))
       .sort(def.sort || byBest);
     if (!list.length) return null;
     // Prefer videos not shown higher up, but a shelf never disappears or
@@ -373,6 +379,7 @@
       (it) =>
         kind(it) !== "junk" &&
         !hiddenByYou(it) &&
+        musicOk(it) &&
         (!def || def.test(it)) &&
         onGoal(it) &&
         len.test(seconds(it)) &&
@@ -640,18 +647,87 @@
       : "Your page: the best videos you've been shown";
   }
 
+  // ---------- Music switch ----------
+  // All / No music / Only music, in YouTube's top bar next to the
+  // microphone, so it works on YouTube's pages and on yours. The cards
+  // carry data-byt-music; hide.css does the hiding.
+  const MUSIC_ID = "byt-music";
+  const MUSIC_MODES = [
+    { key: "all", label: "All", title: "Show everything" },
+    { key: "hide", label: "No music", title: "Hide music videos and mixes" },
+    { key: "only", label: "Music", title: "Show only music" },
+  ];
+  function note() {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    for (const d of ["M9 18V5l11-2v13", "M6 21a3 3 0 100-6 3 3 0 000 6z", "M17 19a3 3 0 100-6 3 3 0 000 6z"]) {
+      const p = document.createElementNS(NS, "path");
+      p.setAttribute("d", d);
+      svg.append(p);
+    }
+    return svg;
+  }
+  function syncMusic() {
+    const mode = settings.musicMode || "all";
+    const html = document.documentElement;
+    html.classList.toggle("byt-music-hide", mode === "hide");
+    html.classList.toggle("byt-music-only", mode === "only");
+    const box = document.getElementById(MUSIC_ID);
+    if (!box) return;
+    for (const b of box.querySelectorAll("button")) {
+      const on = b.dataset.mode === mode;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-checked", on ? "true" : "false");
+    }
+  }
+  function ensureMusicSwitch() {
+    const center = document.querySelector("ytd-masthead #center");
+    if (!center || document.getElementById(MUSIC_ID)) return;
+    const box = h(
+      "div",
+      { id: MUSIC_ID, role: "radiogroup", "aria-label": "Music videos" },
+      h("span", { className: "byt-music-icon", title: "Music videos" }, note()),
+      MUSIC_MODES.map((m) =>
+        h(
+          "button",
+          {
+            type: "button",
+            role: "radio",
+            title: m.title,
+            dataset: { mode: m.key },
+            onclick: async (e) => {
+              e.preventDefault();
+              settings = { ...settings, musicMode: m.key };
+              syncMusic();
+              if (document.getElementById(ROOT_ID)) render();
+              await browser.storage.sync.set({ musicMode: m.key });
+            },
+          },
+          m.label
+        )
+      )
+    );
+    center.append(box);
+    syncMusic();
+  }
+
   // The home container and the masthead appear late, and YouTube
   // re-renders them.
   let pending = false;
   new MutationObserver(() => {
     if (pending) return;
     const needPage = onHome() && !state.feedOnly && !document.getElementById(ROOT_ID);
-    const needButton = !document.getElementById(BUTTON_ID) && document.querySelector("ytd-masthead #start");
+    const needButton =
+      (!document.getElementById(BUTTON_ID) && document.querySelector("ytd-masthead #start")) ||
+      (!document.getElementById(MUSIC_ID) && document.querySelector("ytd-masthead #center"));
     if (!needPage && !needButton) return;
     pending = true;
     requestAnimationFrame(() => {
       pending = false;
       ensureButton();
+      ensureMusicSwitch();
       if (needPage && document.querySelector('ytd-browse[page-subtype="home"]')) show(false);
     });
   }).observe(document.documentElement, { childList: true, subtree: true });
@@ -670,10 +746,16 @@
     for (const [key, change] of Object.entries(changes)) next[key] = change.newValue;
     settings = BYT.withDefaults(next);
     if ("myHome" in changes) show(true);
+    if ("musicMode" in changes) {
+      syncMusic();
+      if (document.getElementById(ROOT_ID)) render();
+    }
   });
 
   browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
     settings = BYT.withDefaults(stored);
+    syncMusic();
+    ensureMusicSwitch();
     show(true);
   });
 })();

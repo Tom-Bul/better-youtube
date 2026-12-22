@@ -114,7 +114,11 @@
     card.dataset.bytScore = String(v.score);
     renderBadge(card, v);
     if (card.dataset.bytVerdict === "revealed" && card.dataset.bytId === id) return;
-    const junk = BYT_FILTER.shouldHide(v, settings.strictness);
+    // Music is up to the switch in the top bar (home.js, hide.css), not
+    // to how picky the filter is; only your own "hide" still hides it.
+    const music = !!(v.music || v.kind === "music");
+    card.dataset.bytMusic = music ? "1" : "";
+    const junk = music ? v.user === "hide" : BYT_FILTER.shouldHide(v, settings.strictness);
     // A video you can already see isn't pulled out of the grid (that made
     // the page jump): it fades into a placeholder that keeps its space.
     // Videos off screen are removed before you get to them.
