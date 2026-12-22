@@ -753,8 +753,10 @@ html.byt-myhome #byt-home .byt-home-title,
 html.byt-myhome #byt-home .byt-home-meta {
   padding: 0 14px;
 }
-html.byt-myhome #byt-home .byt-home-row {
-  padding-bottom: 14px; /* room for the card shadow */
+/* No extra room under a shelf row: it would let the hidden second row
+   peek out. The shadow stays small instead. */
+html.byt-myhome #byt-home .byt-home-row .byt-home-card {
+  box-shadow: none;
 }
 
 /* Top picks: the best one big, the next four in a column beside it. */
