@@ -1,0 +1,925 @@
+/* "Your home page" (home.js). YouTube's own variables keep it in step
+   with light and dark mode. */
+/* Our own colours: YouTube's theme variables have been renamed before,
+   and a missing one left titles black on black in dark mode. */
+#byt-home,
+#byt-mypage {
+  --byt-text: #0f0f0f;
+  --byt-muted: #606060;
+  --byt-line: rgba(0, 0, 0, 0.12);
+  --byt-chip: rgba(0, 0, 0, 0.05);
+  --byt-raised: #ffffff;
+  --byt-field: #ffffff;
+  --byt-bg: #ffffff;
+  --byt-accent: #2e7d5b;
+  color-scheme: light;
+}
+html[dark] #byt-home,
+html[dark] #byt-mypage {
+  --byt-text: #f1f1f1;
+  --byt-muted: #aaaaaa;
+  --byt-line: rgba(255, 255, 255, 0.2);
+  --byt-chip: rgba(255, 255, 255, 0.1);
+  --byt-raised: #3f3f3f;
+  --byt-field: #121212;
+  --byt-bg: #0f0f0f;
+  --byt-accent: #4fbf8b;
+  color-scheme: dark;
+}
+#byt-home {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 2200px;
+  margin: 0 auto;
+  padding: 24px 24px 8px;
+  font-family: "Roboto", "Arial", sans-serif;
+  color: var(--byt-text);
+}
+#byt-home * {
+  box-sizing: border-box;
+}
+#byt-home h1,
+#byt-home h2,
+#byt-home a {
+  font-family: "Roboto", "Arial", sans-serif;
+  -webkit-text-fill-color: currentColor;
+}
+#byt-home h1,
+#byt-home h2 {
+  color: var(--byt-text);
+}
+#byt-home button,
+#byt-home select,
+#byt-home input {
+  font: inherit;
+  color: inherit;
+}
+
+/* Title and Shelves / Library / YouTube's feed switch. */
+.byt-home-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.byt-home-top h1 {
+  margin: 0;
+  font-size: 2.4rem;
+  font-weight: 600;
+}
+.byt-home-top nav {
+  position: relative;
+  --byt-thumb-bg: var(--byt-raised);
+  --byt-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--byt-chip);
+}
+.byt-home-tab {
+  position: relative;
+  z-index: 1;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 1.4rem !important;
+  font-weight: 500;
+  cursor: pointer;
+}
+.byt-home-top nav .byt-thumb {
+  border-radius: 8px;
+}
+.byt-home-tab.on {
+  color: var(--byt-accent) !important;
+}
+
+/* Shelves. */
+.byt-home-shelf {
+  margin-bottom: 28px;
+}
+.byt-home-shelf header,
+.byt-home-fresh {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+.byt-home-shelf h2,
+.byt-home-fresh h2,
+.byt-home-empty h2 {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 600;
+}
+.byt-home-note {
+  font-size: 1.4rem;
+  color: var(--byt-muted);
+}
+.byt-home-link {
+  margin-left: auto;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  font-size: 1.4rem !important;
+  font-weight: 500;
+  color: var(--byt-accent) !important;
+  cursor: pointer;
+}
+.byt-home-link:hover {
+  background: var(--byt-chip);
+}
+/* One row only: extra cards fall into zero-height rows and stay hidden,
+   so a wide window shows more of them. */
+.byt-home-row,
+.byt-home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 24px 16px;
+}
+.byt-home-row {
+  grid-template-rows: auto;
+  grid-auto-rows: 0;
+  row-gap: 0;
+  overflow: hidden;
+}
+
+/* Cards, shaped like YouTube's. */
+.byt-home-card {
+  position: relative;
+  min-width: 0;
+}
+.byt-home-thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--byt-chip);
+}
+.byt-home-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.byt-home-time {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+  font-size: 1.2rem;
+  font-weight: 500;
+}
+.byt-home-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  background: #f00;
+}
+.byt-home-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin: 10px 0 4px;
+  font-size: 1.6rem;
+  font-weight: 500;
+  line-height: 2.2rem;
+  color: var(--byt-text) !important;
+  text-decoration: none;
+}
+.byt-home-meta {
+  font-size: 1.4rem;
+  line-height: 2rem;
+  color: var(--byt-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Library controls. */
+.byt-home-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.byt-home-chip {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--byt-chip);
+  font-size: 1.4rem !important;
+  font-weight: 500;
+  cursor: pointer;
+}
+.byt-home-chip:hover {
+  background: color-mix(in srgb, var(--byt-text) 15%, transparent);
+}
+.byt-home-chip.on {
+  background: var(--byt-text);
+  color: var(--byt-bg) !important;
+}
+.byt-home-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+  font-size: 1.4rem;
+}
+.byt-home-search:focus,
+.byt-home-tools select:focus {
+  outline: none;
+  border-color: var(--byt-accent);
+}
+.byt-home-search {
+  flex: 1 1 240px;
+  max-width: 420px;
+  padding: 8px 14px;
+  border: 1px solid var(--byt-line);
+  border-radius: 20px;
+  background: var(--byt-field);
+  font-size: 1.4rem !important;
+}
+.byt-home-tools select {
+  padding: 7px 10px;
+  border: 1px solid var(--byt-line);
+  border-radius: 8px;
+  background: var(--byt-field);
+  font-size: 1.4rem !important;
+  cursor: pointer;
+}
+.byt-home-check input {
+  accent-color: var(--byt-accent);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.byt-home-check {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.byt-home-count {
+  margin: 4px 0 16px;
+  font-size: 1.3rem;
+  color: var(--byt-muted);
+}
+.byt-home-more {
+  display: block;
+  margin: 24px auto 8px;
+  padding: 9px 18px;
+  border: 1px solid var(--byt-line);
+  border-radius: 18px;
+  background: transparent;
+  font-size: 1.4rem !important;
+  font-weight: 500;
+  cursor: pointer;
+}
+.byt-home-empty {
+  padding: 32px 0;
+  max-width: 560px;
+  font-size: 1.5rem;
+  line-height: 2.2rem;
+  color: var(--byt-muted);
+}
+.byt-home-empty h2 {
+  color: var(--byt-text);
+  margin-bottom: 8px;
+}
+
+/* Divider above YouTube's own feed. */
+.byt-home-fresh {
+  margin: 24px 0 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--byt-line);
+}
+/* The feed's chips and the calm-home box make no sense under our page. */
+/* YouTube keeps a tall frosted strip under the top bar for its chips row,
+   which is hidden on your page: shrink it to the top bar alone. */
+html.byt-myhome #frosted-glass {
+  height: 56px !important;
+}
+html.byt-myhome ytd-browse[page-subtype="home"] ytd-feed-filter-chip-bar-renderer,
+html.byt-myhome #byt-calm-home {
+  display: none !important;
+}
+
+/* "My page" button next to the YouTube logo: the sprout mark in a ring;
+   filled green while you're on your page. */
+#byt-mypage {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 36px;
+  height: 36px;
+  margin-left: 12px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--byt-line);
+  color: var(--byt-accent);
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, margin 0.5s var(--byt-spring), padding 0.5s var(--byt-spring), transform 0.4s var(--byt-spring);
+}
+#byt-mypage svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+#byt-mypage:hover {
+  background: var(--byt-chip);
+}
+#byt-mypage.on {
+  background: #2e7d5b;
+  box-shadow: none;
+  color: #fff;
+}
+#byt-mypage.on:hover {
+  background: #2a7051;
+}
+
+/* ---------- Your goals ---------- */
+.byt-home-goals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 20px;
+  font-size: 1.4rem;
+}
+.byt-home-goals-label {
+  margin-right: 4px;
+  font-size: 1.4rem;
+  font-weight: 500;
+  color: var(--byt-muted);
+  cursor: help;
+}
+.byt-home-goals.empty .byt-home-goals-label {
+  cursor: default;
+}
+.byt-home-goal {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 6px 0 14px;
+  border: 1px solid var(--byt-line);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--byt-text);
+  font: 500 1.4rem/1 "Roboto", "Arial", sans-serif;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.byt-home-goal:hover {
+  background: var(--byt-chip);
+}
+.byt-home-goal-n {
+  min-width: 20px;
+  padding: 3px 6px;
+  border-radius: 10px;
+  background: var(--byt-chip);
+  font-size: 1.2rem;
+  color: var(--byt-muted);
+  text-align: center;
+}
+.byt-home-goal.on {
+  border-color: var(--byt-accent);
+  background: color-mix(in srgb, var(--byt-accent) 18%, transparent);
+}
+.byt-home-goal.on .byt-home-goal-n {
+  background: var(--byt-accent);
+  color: #fff;
+}
+/* Category chips in the library carry the same icons as the badges. */
+.byt-home-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.byt-home-chip .byt-badge-icon {
+  margin: 0 0 0 -4px;
+}
+.byt-home-goals .byt-home-link {
+  margin-left: 0;
+}
+.byt-home-subgoals {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 0 86px;
+}
+.byt-home-goal.small {
+  height: 28px;
+  padding: 0 5px 0 12px;
+  font-size: 1.3rem;
+}
+
+/* ---------- Music switch in the top bar ---------- */
+/* Three icons; a thumb slides under the chosen one with a springy
+   overshoot, stretching the way it travels. */
+#byt-music {
+  --byt-text: #0f0f0f;
+  --byt-seg: rgba(0, 0, 0, 0.05);
+  --byt-seg-on: #0f0f0f;
+  --byt-seg-on-text: #fff;
+  --byt-i: 0;
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  margin-left: 12px;
+  padding: 3px;
+  box-sizing: border-box;
+  border-radius: 18px;
+  background: var(--byt-seg);
+}
+html[dark] #byt-music {
+  --byt-text: #f1f1f1;
+  --byt-seg: rgba(255, 255, 255, 0.1);
+  --byt-seg-on: #f1f1f1;
+  --byt-seg-on-text: #0f0f0f;
+}
+.byt-music-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 38px;
+  height: 30px;
+  transform: translateX(calc(var(--byt-i) * 38px));
+  transition: transform var(--byt-spring-time) var(--byt-spring);
+  pointer-events: none;
+}
+.byt-music-thumb::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 15px;
+  background: var(--byt-seg-on);
+}
+.byt-music-thumb.moving[data-dir="right"]::before {
+  transform-origin: left center;
+  animation: byt-stretch 0.45s cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+.byt-music-thumb.moving[data-dir="left"]::before {
+  transform-origin: right center;
+  animation: byt-stretch 0.45s cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+#byt-music button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 15px;
+  background: transparent;
+  color: var(--byt-text);
+  cursor: pointer;
+  transition: color 0.25s ease;
+}
+#byt-music button:hover:not(.on) {
+  background: var(--byt-seg);
+}
+#byt-music button.on {
+  color: var(--byt-seg-on-text);
+}
+#byt-music button:focus-visible {
+  outline: 2px solid #3ea6ff;
+  outline-offset: 1px;
+}
+#byt-music svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.45s var(--byt-spring);
+}
+#byt-music button.on svg {
+  transform: scale(1.12);
+}
+#byt-music button:active svg {
+  transform: scale(0.85);
+}
+@media (prefers-reduced-motion: reduce) {
+  .byt-music-thumb,
+  #byt-music svg {
+    transition: none;
+  }
+  .byt-music-thumb.moving::before {
+    animation: none;
+  }
+}
+@media (max-width: 760px) {
+  #byt-music { display: none; }
+}
+
+/* ---------- Your page takes over the frame ----------
+   On your page YouTube's side strip, menu button, logo, microphone and
+   Create button step aside, and the Sprout button grows into the Sprout
+   name where the logo was. Going back plays it in reverse. */
+ytd-masthead #start #guide-button,
+ytd-masthead #start ytd-topbar-logo-renderer,
+ytd-masthead #voice-search-button,
+ytd-masthead #end :is(ytd-button-renderer, ytd-topbar-menu-button-renderer):has(button[aria-label="Create"], a[aria-label="Create"]) {
+  max-width: 220px;
+  transition: max-width 0.5s var(--byt-spring), opacity 0.25s ease, transform 0.5s var(--byt-spring), margin 0.5s var(--byt-spring);
+}
+html.byt-myhome ytd-masthead #start #guide-button,
+html.byt-myhome ytd-masthead #start ytd-topbar-logo-renderer,
+html.byt-myhome ytd-masthead #voice-search-button,
+html.byt-myhome ytd-masthead #end :is(ytd-button-renderer, ytd-topbar-menu-button-renderer):has(button[aria-label="Create"], a[aria-label="Create"]) {
+  max-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  opacity: 0;
+  overflow: hidden;
+  transform: scale(0.6);
+  pointer-events: none;
+}
+html.byt-myhome ytd-masthead #start ytd-topbar-logo-renderer {
+  transform: translateX(-24px) scale(0.8);
+}
+/* The side strip slides away and the page takes its room. */
+ytd-mini-guide-renderer,
+ytd-page-manager {
+  transition: transform 0.5s var(--byt-spring), opacity 0.25s ease, margin-left 0.5s var(--byt-spring);
+}
+html.byt-myhome ytd-mini-guide-renderer {
+  transform: translateX(-100%);
+  opacity: 0;
+  pointer-events: none;
+}
+html.byt-myhome tp-yt-app-drawer#guide {
+  display: none !important;
+}
+html.byt-myhome ytd-app ytd-page-manager {
+  margin-left: 0 !important;
+}
+/* The button becomes the Sprout name. */
+.byt-mypage-word {
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  white-space: nowrap;
+  font: 700 1.8rem/1 "Roboto", "Arial", sans-serif;
+  letter-spacing: -0.3px;
+  transform: translateX(-6px);
+  transition: max-width 0.55s var(--byt-spring), opacity 0.3s ease 0.08s, transform 0.55s var(--byt-spring), margin 0.55s var(--byt-spring);
+}
+html.byt-myhome #byt-mypage {
+  margin-left: 4px;
+  padding: 0 14px 0 8px;
+}
+html.byt-myhome #byt-mypage .byt-mypage-word {
+  max-width: 90px;
+  margin-left: 6px;
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  ytd-masthead #start #guide-button,
+  ytd-masthead #start ytd-topbar-logo-renderer,
+  ytd-masthead #voice-search-button,
+  ytd-mini-guide-renderer,
+  ytd-page-manager,
+  #byt-mypage,
+  .byt-mypage-word {
+    transition: none !important;
+  }
+}
+
+/* =====================================================================
+   Aurora look (Tom picked mockup B1, 2026-12-22): your page on a deep
+   green night sky with soft mint and teal glows, goals as bright colour
+   cards, and the best videos in a grid where the top pick is biggest.
+   The look before this is kept on the branch claude/before-aurora.
+   ===================================================================== */
+html.byt-myhome {
+  --byt-aurora-bg: #08140f;
+  --yt-spec-base-background: var(--byt-aurora-bg);
+  --yt-spec-general-background-a: var(--byt-aurora-bg);
+}
+html.byt-myhome body,
+html.byt-myhome ytd-app,
+html.byt-myhome ytd-browse[page-subtype="home"] {
+  background: var(--byt-aurora-bg) !important;
+}
+/* The top bar turns into tinted glass over the glow. */
+html.byt-myhome ytd-masthead,
+html.byt-myhome ytd-masthead #background,
+html.byt-myhome #masthead-container,
+html.byt-myhome #frosted-glass {
+  background: rgba(8, 20, 15, 0.72) !important;
+  backdrop-filter: blur(14px);
+}
+html.byt-myhome #byt-home {
+  --byt-text: #e8f5ee;
+  --byt-head: #ffffff;
+  --byt-muted: #9cc2b0;
+  --byt-line: rgba(255, 255, 255, 0.12);
+  --byt-chip: rgba(255, 255, 255, 0.07);
+  --byt-raised: #1d3d30;
+  --byt-field: #0e2119;
+  --byt-bg: #08140f;
+  --byt-accent: #5ee0a0;
+  --byt-card: #10241b;
+  color-scheme: dark;
+  position: relative;
+  isolation: isolate;
+}
+/* The glow: two soft lights behind the top of the page. */
+html.byt-myhome #byt-home::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: -24px;
+  right: -24px;
+  top: -80px;
+  height: 640px;
+  background:
+    radial-gradient(60% 70% at 12% 10%, rgba(110, 231, 160, 0.22), transparent 70%),
+    radial-gradient(50% 60% at 88% 0%, rgba(56, 189, 190, 0.18), transparent 70%);
+  pointer-events: none;
+}
+html.byt-myhome #byt-home h1,
+html.byt-myhome #byt-home h2 {
+  color: var(--byt-head);
+}
+
+/* Greeting. */
+.byt-home-hello h1 {
+  margin: 0;
+  font-size: 3.6rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+}
+.byt-home-hello p {
+  margin: 6px 0 0;
+  font-size: 1.5rem;
+  color: var(--byt-muted);
+}
+
+/* Goals as glass tiles (Tom picked "Glass tiles"): the page's dark glass,
+   each goal's colour only as a dot and a soft glow in the corner. The
+   picked one lights up in its colour. */
+html.byt-myhome #byt-home .byt-home-goals {
+  gap: 10px;
+  margin-bottom: 24px;
+}
+html.byt-myhome #byt-home .byt-home-goals-label {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 1.3rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+html.byt-myhome #byt-home .byt-home-goal:not(.small) {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 166px;
+  max-width: 220px;
+  height: 78px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.045);
+  color: #ffffff !important;
+  font: 600 1.5rem/1.2 "Roboto", "Arial", sans-serif;
+  text-align: left;
+}
+/* The colour dot before the name. */
+html.byt-myhome #byt-home .byt-home-goal:not(.small)::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  top: 18px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--byt-goal, #6ee7a0);
+}
+html.byt-myhome #byt-home .byt-home-goal:not(.small) {
+  padding-left: 30px;
+}
+/* The soft glow in the corner. */
+html.byt-myhome #byt-home .byt-home-goal:not(.small)::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: -30px;
+  bottom: -40px;
+  width: 120px;
+  height: 90px;
+  border-radius: 50%;
+  background: var(--byt-goal, #6ee7a0);
+  opacity: 0.22;
+  filter: blur(28px);
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+}
+html.byt-myhome #byt-home .byt-home-goal:not(.small):hover {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+html.byt-myhome #byt-home .byt-home-goal:not(.small):hover::after {
+  opacity: 0.34;
+}
+html.byt-myhome #byt-home .byt-home-goal:not(.small) .byt-home-goal-n {
+  margin-left: -16px; /* line up under the dot */
+  min-width: 0;
+  padding: 0;
+  background: none;
+  color: var(--byt-muted);
+  font: 400 1.3rem/1 "Roboto", "Arial", sans-serif;
+  text-align: left;
+}
+html.byt-myhome #byt-home .byt-home-goal.on:not(.small) {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--byt-goal);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--byt-goal) 35%, transparent);
+}
+html.byt-myhome #byt-home .byt-home-goal.on:not(.small)::after {
+  opacity: 0.45;
+}
+html.byt-myhome .byt-home-subgoals {
+  margin: 4px 0 0;
+}
+
+/* Cards sit on a soft green surface. */
+html.byt-myhome #byt-home .byt-home-card {
+  padding-bottom: 12px;
+  border-radius: 16px;
+  background: var(--byt-card);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+}
+html.byt-myhome #byt-home .byt-home-thumb {
+  border-radius: 16px 16px 0 0;
+  background: #163428;
+}
+html.byt-myhome #byt-home .byt-home-title,
+html.byt-myhome #byt-home .byt-home-meta {
+  padding: 0 14px;
+}
+/* No extra room under a shelf row: it would let the hidden second row
+   peek out. The shadow stays small instead. */
+html.byt-myhome #byt-home .byt-home-row .byt-home-card {
+  box-shadow: none;
+}
+
+/* Top picks: the best one big, the next four in a column beside it.
+   The big card sets the height and the column fills exactly that height
+   (it is taken out of the layout), so both end on the same line at any
+   width. Small thumbnails keep 16:9 and size from the tile's height. */
+.byt-home-picks {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 18px;
+  margin-bottom: 34px;
+}
+.byt-home-picks .byt-home-card.big {
+  align-self: start;
+}
+.byt-home-picks .byt-home-card.big .byt-home-title {
+  margin-top: 14px;
+  font-size: 2.2rem;
+  line-height: 2.8rem;
+}
+.byt-home-picks-side {
+  position: relative;
+}
+.byt-home-picks-side-in {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+html.byt-myhome #byt-home .byt-home-picks-side .byt-home-card {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  padding: 0;
+  overflow: hidden;
+}
+html.byt-myhome #byt-home .byt-home-picks-side .byt-home-thumb {
+  flex: none;
+  height: 100%;
+  width: auto;
+  aspect-ratio: 16 / 9;
+  max-width: 50%;
+  border-radius: 16px 0 0 16px;
+}
+html.byt-myhome #byt-home .byt-home-picks-side .byt-home-card > :not(.byt-home-thumb):not(.byt-badge):not(.byt-menu) {
+  min-width: 0;
+}
+html.byt-myhome #byt-home .byt-home-picks-side .byt-home-text {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0;
+  overflow: hidden;
+}
+html.byt-myhome #byt-home .byt-home-picks-side .byt-home-title {
+  margin: 0 0 4px;
+  font-size: 1.5rem;
+  line-height: 2rem;
+}
+@media (max-width: 1000px) {
+  .byt-home-picks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .byt-home-picks-side-in {
+    position: static;
+  }
+  html.byt-myhome #byt-home .byt-home-picks-side .byt-home-card {
+    flex: none;
+    height: 96px;
+  }
+}
+
+/* Hover preview (home.js): frames cross-fade over the thumbnail. */
+.byt-preview {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.byt-preview-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transform: scale(1.02);
+  transition: opacity 0.45s ease, transform 1.4s ease-out;
+}
+.byt-preview-frame.on {
+  opacity: 1;
+  transform: scale(1.06);
+}
+.byt-preview-steps {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 6px;
+  display: flex;
+  gap: 4px;
+}
+.byt-preview-steps span {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.35);
+  transition: background-color 0.3s ease;
+}
+.byt-preview-steps span.on {
+  background: #fff;
+}
+/* The time label stays on top. */
+.byt-home-thumb .byt-home-time {
+  z-index: 2;
+}
+.byt-previewing .byt-home-time {
+  bottom: 14px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .byt-preview-frame {
+    transition: none;
+    transform: none;
+  }
+}
+
+.byt-home-subgoals .byt-home-link {
+  margin-left: 0;
+}

@@ -2,11 +2,18 @@
 // read its answer. Shared by the background script and the tests.
 
 (function (root) {
-  const DEFAULT_MODEL = "gemma3:4b";
+  const DEFAULT_MODEL = "gemma4:e2b-it-qat";
+  // The slower, better model that checks videos again when the fast one
+  // has nothing to do, best scores first.
+  const DEFAULT_REVIEW_MODEL = "gemma4:e4b-it-qat";
   // Bump when the prompt or answer format changes, so old scores are redone.
   // Saved scores live in storage.local under "s<version>:<videoId>".
   const SCORE_VERSION = 6;
   const scoreKey = (id) => `s${SCORE_VERSION}:${id}`;
+  // Bumped when the prompt's rules change in a way that should reach saved
+  // scores: Sage checks older ones again (only those the change affects).
+  // 2: films/games analysis is light, "high" is rare, 10 needs Sage.
+  const PROMPT_VERSION = 2;
   // Scores saved before 0.8.1 don't say which model gave them; it was this one.
   const LEGACY_MODEL = "gemma3:4b";
   const OLD_MODEL = "old model";
@@ -15,40 +22,106 @@
   // A video is hidden when its score is below the threshold for the
   // chosen strictness. Scores run from 0 (pure junk) to 10 (life-changing).
   const STRICTNESS = {
-    lenient: { label: "Lenient: only obvious junk", threshold: 2 },
+    lenient: { label: "Lenient: only obvious junk", threshold: 3 },
     balanced: { label: "Balanced", threshold: 4 },
     strict: { label: "Strict: only clearly worthwhile videos", threshold: 6 },
   };
 
+  // The model sorts each video into a kind instead of picking a number:
+  // small models asked for 0-10 hedged at 6 for almost everything, while a
+  // kind is a clearer question. Each kind has a fixed score, so the
+  // strictness levels mean something: Lenient hides junk, Balanced also
+  // hides nothing else, Growth only keeps just "learn" and "deep".
+  // Each kind owns a band of scores, and the model also says how good the
+  // video is for its kind (low, mid, high), which picks the score in the
+  // band. So scores tell videos of one kind apart, and the bands keep the
+  // strictness levels meaningful: Lenient (below 3) hides junk, Balanced
+  // (below 4) also hides low-effort entertainment, gaming and news, and
+  // Growth only (below 6) keeps just learning and deep dives.
+  const KINDS = {
+    junk: { scores: [0, 1, 2], label: "junk" },
+    light: { scores: [3, 4, 5], label: "entertainment" },
+    gaming: { scores: [3, 4, 5], label: "gaming" },
+    news: { scores: [3, 4, 5], label: "news & commentary" },
+    learn: { scores: [6, 7, 8], label: "learning" },
+    // A 10 is earned on top of "high" (see capScore), not given by the band.
+    deep: { scores: [7, 8, 9], label: "deep dive" },
+    music: { scores: [5, 5, 5], label: "music" },
+  };
+  for (const k of Object.values(KINDS)) k.score = k.scores[1];
+  const QUALITIES = ["low", "mid", "high"];
+  const KIND_NAMES = Object.keys(KINDS);
+  // What the model may answer: "learn:high", ..., and plain "music".
+  const ANSWERS = [
+    ...KIND_NAMES.filter((k) => k !== "music").flatMap((k) => QUALITIES.map((q) => `${k}:${q}`)),
+    "music",
+  ];
+
+  // Broad goals: every video is put in one, so a few goals cover most of
+  // what you watch. The specific themes of a full check ("roman history")
+  // sit under them ("history").
+  const GOALS = [
+    "history", "science", "space", "nature", "technology", "programming", "engineering", "maths",
+    "health & fitness", "psychology", "philosophy", "self-improvement", "business", "money",
+    "politics & society", "art & design", "filmmaking", "music making", "writing & books", "languages",
+    "cooking", "crafts & DIY", "games", "sports", "travel", "entertainment", "other",
+  ];
+  const goalKey = (i) => `g${i}`;
+  // Matched without case: the model may write "crafts & diy".
+  const GOAL_BY_LOWER = Object.fromEntries(GOALS.map((g) => [g.toLowerCase(), g]));
+
   // Kept short: on a laptop every prompt token costs time on each request.
-  const SYSTEM_PROMPT = `You rate YouTube videos for someone who wants to grow, not to be hooked. Judge what the title promises.
-0-2 junk: rage-bait, outrage/"DESTROYED"/"DISMANTLES" debates, drama, gossip, clickbait, pranks, memes, compilations, reaction videos, shouting titles.
-3-5 neutral: entertainment, gaming, trailers, light hobbies.
--1 music: songs, albums, DJ mixes, jazz/lo-fi/ambient/study playlists, concerts. Music is not scored, answer -1. (A documentary or lesson ABOUT music is scored normally.)
-6-10 growth: teaches a skill, explains science/history/ideas, serious craft or art, thoughtful long conversations, health done properly.
-Use the length too: a clip under 2 minutes is rarely growth; a long lecture, interview or documentary often is. A description, when given, says more than the title.
-Also junk (0-2): conspiracy and fear hooks ("They hid...", "turned down $X to warn you", "nobody is telling you"); streamer and YouTuber drama (rage quits, feuds, "X fails to understand Y"); arrests and outrage stories; manifestation, "frequency healing", astrology and other pseudo-science; meme and slang origins, sound effects; AI hype titles ("EVERYTHING changes now", "X just made Y look ridiculous") with no specific subject.
-Judge the substance, not the volume: a loud word ("INSANE", "MASSIVE", "Must Die") on a useful topic (tools, science, craft, a long video essay) is still 5-7; junk is when the hook IS the content.
-Examples: "Pro-Choice Student DESTROYED by Logic!" 1. "I Played 100% of Some Game" 3. "Movie Reaction! First Time Watching" 2. "How Index Funds Work" 8. "The Making of Outer Wilds - Documentary" 7.
-Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7, "v2": -1}.`;
+  const SYSTEM_PROMPT = `You sort YouTube videos for someone who wants to grow, not to be hooked. For each video pick ONE kind:
+junk: rage-bait, outrage/"DESTROYED"/"DISMANTLES" debates, drama, gossip, clickbait, pranks, memes, compilations, reaction videos, shouting titles; conspiracy and fear hooks ("They hid...", "nobody is telling you"); streamer and YouTuber drama; pseudo-science (manifestation, frequency healing, astrology); meme and slang origins; vague AI hype ("EVERYTHING changes now").
+light: entertainment, comedy, vlogs, film/TV/product reviews and recaps, trailers, challenges, sports highlights; analysis, theories, lore and video essays about films, TV, games, books or fandoms (even long, smart ones).
+gaming: let's plays, game reviews, speedruns, "I played 100% of...", game lore.
+news: news, tech/AI news, opinion and commentary, interviews about current events.
+learn: teaches a skill or explains science, history, maths, engineering, ideas; serious how-to; making-of and craft.
+deep: lectures, documentaries, long thoughtful conversations, in-depth essays on real-world subjects (science, history, philosophy, society). Not about films, games or fiction: that is light.
+music: songs, albums, DJ mixes, jazz/lo-fi/ambient/study playlists, concerts. (A documentary or lesson ABOUT music is learn or deep.)
+Judge the substance, not the volume: a loud word ("INSANE", "MASSIVE") on a real topic is still learn or news; junk is when the hook IS the content. Use the length: a clip under 2 minutes is rarely learn or deep. A description, when given, says more than the title.
+Examples: "Pro-Choice Student DESTROYED by Logic!" junk:low. "I Played 100% of Some Game" gaming:mid. "Movie Reaction! First Time Watching" junk:mid. "Dune Part Three review" light:mid. "How Index Funds Work" learn:mid. "The Making of Outer Wilds - Documentary" learn:high. "The Fall of Rome, Explained (3-hour documentary)" deep:mid.
+Then say how good it is for its kind: low (lazy, padded, clickbait-y), mid (ordinary, and most videos are mid), high (only the rare best: exceptional work from a real expert, rich in substance; when unsure, it is mid). Music gets no rating.
+Also give each video's broad goal area, the one that fits best from: ${GOALS.join(", ")}.`;
+
+  // How to answer. Plain lines are the fast way: every token the model
+  // writes costs time on a laptop, and one short line per video is about a
+  // third of the tokens of the JSON answer (keys, quotes, indentation). JSON
+  // stays as the fallback for a model that can't keep to the lines.
+  const ANSWER_LINES = `
+Answer with one line per video and nothing else: its key, kind:rating, goal. Like this:
+v0 gaming:mid games
+v1 learn:high history
+v2 music entertainment`;
+  const ANSWER_JSON = `
+Reply with JSON only, like {"v0": "gaming:mid", "g0": "games", "v1": "learn:high", "g1": "history", "v2": "music", "g2": "entertainment"}.`;
 
   // Scores are keyed by video id ("v0", "v1", ...) so a skipped or extra
   // item can't shift every score onto the wrong video.
   const key = (i) => `v${i}`;
 
-  // A schema keeps the answer compact ({"v0":1,"v1":7,...}, ~5 tokens per
-  // video). Without it the model wrapped its answer in markdown and
-  // newlines, writing three times as many tokens at the same speed.
-  function responseSchema(n) {
+  // A schema keeps the answer compact ({"v0":"learn",...}, a few tokens per
+  // video) and limits it to the known kinds. Without it the model wrapped
+  // its answer in markdown, writing three times as many tokens.
+  function responseSchema(n, opts = {}) {
     const properties = {};
-    for (let i = 0; i < n; i++) properties[key(i)] = { type: "integer", minimum: -1, maximum: 10 };
+    for (let i = 0; i < n; i++) {
+      properties[key(i)] = { type: "string", enum: ANSWERS };
+      properties[goalKey(i)] = { type: "string", enum: GOALS };
+    }
+    // A full check also names the video's themes, which become the
+    // suggested goals on the home page.
+    if (opts.themes) properties.themes = { type: "array", items: { type: "string" }, maxItems: 3 };
     return { type: "object", properties, required: Object.keys(properties) };
   }
 
   function correctionsText(corrections) {
     if (!corrections || !corrections.length) return "";
     const lines = corrections.map(
-      (c) => `"${clean(c.title, 100)}" (${clean(c.channel, 40) || "?"}): ${c.vote === "good" ? "keep, score 7+" : "junk, score 0-2"}`
+      (c) =>
+        `"${clean(c.title, 100)}" (${clean(c.channel, 40) || "?"}): ${
+          c.kind && KINDS[c.kind] ? c.kind : c.vote === "good" ? "worth keeping" : "junk"
+        }`
     );
     return `\nThis viewer's own verdicts on similar videos (follow their taste):\n${lines.join("\n")}`;
   }
@@ -65,7 +138,11 @@ Reply with JSON only, one score per video id, like {"v0": 3, "v1": 7, "v2": -1}.
   // own thumbs up/down, shown to the model as examples of their taste.
   // A full check: one video with its page, transcript and thumbnail.
   const DEEP_NOTE = `
-This is a full check of one video. Besides the card you get what its page says (description, tags, YouTube category), the start of its transcript when there is one, and its thumbnail image. The transcript shows what the video really is, so trust it over the title. A thumbnail with a shocked face, red arrows or huge text is a clickbait sign, but a calm topic in a loud thumbnail is still judged by the topic.`;
+This is a full check of one video. Besides the card you get what its page says (description, tags, YouTube category), the start of its transcript when there is one, and its thumbnail image. The transcript shows what the video really is, so trust it over the title. A thumbnail with a shocked face, red arrows or huge text is a clickbait sign, but a calm topic in a loud thumbnail is still judged by the topic.
+Also give its themes: 1 to 3 short lowercase topics the video teaches or is about, general enough to be shared by other videos, such as "roman history", "guitar", "strength training", "personal finance". Not the channel, not the format.`;
+  const THEMES_LINES = `
+Then one more line: themes: topic, topic`;
+  const THEMES_JSON = ` Put them in "themes", a list.`;
 
   function buildRequest(videos, model, corrections, opts = {}) {
     const lines = videos.map((v, i) => {
@@ -85,16 +162,24 @@ This is a full check of one video. Besides the card you get what its page says (
         (v.transcript ? `\n  Transcript start: ${clean(v.transcript, 1200)}` : "")
       );
     });
+    const json = !!opts.json;
+    const answer = json ? ANSWER_JSON + (opts.deep ? THEMES_JSON : "") : ANSWER_LINES + (opts.deep ? THEMES_LINES : "");
     return {
       model: model || DEFAULT_MODEL,
       stream: false,
       think: false,
-      format: responseSchema(videos.length),
-      keep_alive: "30m",
+      ...(json ? { format: responseSchema(videos.length, { themes: !!opts.deep }) } : {}),
+      keep_alive: opts.keepAlive || "30m",
       // Cap the answer length: some models never stop when forced into JSON.
-      options: { temperature: 0, num_predict: 160 },
+      // A short context keeps the model's memory small: the default
+      // context of bigger models filled a 16 GB Mac and froze it.
+      options: {
+        temperature: 0,
+        num_ctx: 4096,
+        num_predict: json ? Math.max(200, 24 * videos.length + 60) : Math.max(100, 14 * videos.length + 40),
+      },
       messages: [
-        { role: "system", content: SYSTEM_PROMPT + (opts.deep ? DEEP_NOTE : "") + correctionsText(corrections) },
+        { role: "system", content: SYSTEM_PROMPT + (opts.deep ? DEEP_NOTE : "") + answer + correctionsText(corrections) },
         {
           role: "user",
           content: lines.join("\n"),
@@ -111,33 +196,86 @@ This is a full check of one video. Besides the card you get what its page says (
     const content = body && body.message && body.message.content;
     if (typeof content !== "string") return {};
     const out = {};
-    const pairs = content.matchAll(/"?v(\d+)"?\s*[:=]\s*"?(-?\d+(?:\.\d+)?)/g);
-    for (const [, index, value] of pairs) {
+    const goals = {};
+    // JSON: "v3": "learn:mid" and "g3": "history" pairs, wherever they are.
+    const pairs = content.matchAll(/"v(\d+)"\s*:\s*"?([a-z]+(?::[a-z]+)?|-?\d+(?:\.\d+)?)/gi);
+    for (const [, index, value] of pairs) take(Number(index), value);
+    for (const [, index, goal] of content.matchAll(/"g(\d+)"\s*:\s*"([^"]+)"/g)) goals[index] = goal;
+    // Lines: "v3 learn:mid history", also with stray markdown, a colon
+    // after the key or the goal in brackets.
+    for (const line of content.split(/\r?\n/)) {
+      const m = line.match(/^[\s*_>#-]*v(\d+)[*_"']*\s*[:=)-]?\s*["'*_]*([a-z]+(?:\s*:\s*[a-z]+)?|-?\d+(?:\.\d+)?)\b(.*)$/i);
+      if (!m) continue;
+      if (take(Number(m[1]), m[2].replace(/\s+/g, "")) && !(m[1] in goals)) goals[m[1]] = m[3];
+    }
+    for (const [index, goal] of Object.entries(goals)) {
       const video = videos[Number(index)];
-      const score = Number(value);
-      if (!video || !Number.isFinite(score) || out[video.id]) continue;
-      out[video.id] = verdictFor(score);
+      const g = goalFrom(goal);
+      if (video && out[video.id] && g) out[video.id].goals = [g];
     }
-    if (Object.keys(out).length) return out;
-    // Fallback: a bare list of scores, in order.
-    const list = content.match(/\[([\d\s,.]+)\]/);
-    if (list) {
-      list[1].split(",").forEach((raw, i) => {
-        const score = Number(raw.trim());
-        if (videos[i] && raw.trim() !== "" && Number.isFinite(score)) {
-          out[videos[i].id] = verdictFor(score);
-        }
-      });
-    }
+    const themes = parseThemes(content);
+    if (themes.length && videos.length === 1 && out[videos[0].id] && !out[videos[0].id].music) out[videos[0].id].themes = themes;
     return out;
+
+    function take(index, value) {
+      const video = videos[index];
+      if (!video || out[video.id]) return false;
+      const verdict = verdictFor(value);
+      if (verdict) out[video.id] = verdict;
+      return !!verdict;
+    }
+  }
+
+  // "history", "(History)", "goal: crafts & DIY." -> a known goal, or null.
+  function goalFrom(text) {
+    const t = String(text || "")
+      .toLowerCase()
+      .replace(/^[\s,;:|"'*_(\[-]*(goal( area)?\s*[:=-]\s*)?/, "")
+      .replace(/[\s,;.|"'*_)\]]*$/, "")
+      .trim();
+    return GOAL_BY_LOWER[t] || null;
+  }
+
+  // Themes: lowercase, trimmed, at most 3, each under 40 characters.
+  function normalTheme(t) {
+    return String(t || "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}&+' -]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 40);
+  }
+  function parseThemes(content) {
+    const text = String(content || "");
+    const m = text.match(/"themes"\s*:\s*\[([^\]]*)\]/);
+    // Or a plain line: "themes: roman history, guitar".
+    const line = !m && text.match(/^[\s*_>#-]*themes?[*_]*\s*:\s*(.+)$/im);
+    if (!m && !line) return [];
+    const raw = m ? [...m[1].matchAll(/"([^"]*)"/g)].map(([, t]) => t) : line[1].split(/[,;]/);
+    const found = raw.map((t) => normalTheme(t)).filter((t) => t.length >= 3);
+    return [...new Set(found)].slice(0, 3);
   }
 
   // Music isn't rated (it's fine as background, never "growth"): it gets a
   // 🎵 badge and is never filtered.
-  const MUSIC = { score: 5, music: true };
-  function verdictFor(score) {
-    if (score < 0) return { ...MUSIC };
-    return { score: Math.min(10, Math.round(score)) };
+  const MUSIC = { score: 5, music: true, kind: "music" };
+  // Names a model may write instead of the kind (plain lines aren't held
+  // to the list the way JSON is).
+  const KIND_ALIASES = { learning: "learn", entertainment: "light", game: "gaming", games: "gaming", songs: "music", song: "music" };
+  // A kind ("learn") or, from older answers, a number.
+  function verdictFor(value) {
+    const [said, quality = "mid"] = String(value).toLowerCase().split(":");
+    const kind = KIND_ALIASES[said] || said;
+    if (Object.prototype.hasOwnProperty.call(KINDS, kind)) {
+      if (kind === "music") return { ...MUSIC };
+      const found = QUALITIES.indexOf(quality);
+      const q = found === -1 ? 1 : found;
+      return { score: KINDS[kind].scores[q], kind, quality: QUALITIES[q] };
+    }
+    const n = Number(value);
+    if (!Number.isFinite(n)) return null;
+    if (n < 0) return { ...MUSIC };
+    return { score: Math.max(0, Math.min(10, Math.round(n))) };
   }
 
   // Reads one JSON value that follows "key": in a page, by matching
@@ -220,22 +358,73 @@ This is a full check of one video. Besides the card you get what its page says (
   // A saved score as it counts for the model in use now: one that another
   // model gave becomes provisional ("quick"), so it still shows at once but
   // gets scored again. Your votes and rule answers don't depend on a model.
-  function forModel(verdict, model) {
-    if (!verdict || verdict.user || verdict.rule) return verdict;
-    if (verdict.quick && verdict.quick !== OLD_MODEL) return verdict;
-    const { quick, ...rest } = verdict;
-    return (rest.model || LEGACY_MODEL) === (model || DEFAULT_MODEL) ? rest : { ...rest, quick: OLD_MODEL };
+  // Scores from before kinds (0.9.0) count the same way: shown at once,
+  // then sorted again.
+  // Your own marks: liked ("good" from 👍, "up" from +) or not ("junk",
+  // "down", "hide").
+  const userLiked = (v) => !!v && (v.user === "good" || v.user === "up");
+  const userDisliked = (v) => !!v && (v.user === "junk" || v.user === "down" || v.user === "hide");
+
+  // A 10 is rare: a deep dive that Sage (under the current rules) and
+  // Scout, each on its own, judged top quality. Otherwise the deep band is
+  // low 7, mid 8, high 9. Applied to saved scores when they're read, so
+  // older ones follow without being scored again (they were 8/9/10).
+  function scoutSaidHigh(v) {
+    if (v.fastQuality) return v.fast === "deep" && v.fastQuality === "high";
+    return v.fast === "deep" && v.fastScore >= 10; // before fastQuality: 10 was deep:high
+  }
+  // Fiction isn't a deep dive, however smart the analysis (Tom: game and
+  // movie analysis kept landing at 9-10, and the models don't hold to the
+  // rule). A deep dive whose own themes or goal say films, games or fiction
+  // counts as entertainment. Real science, history and making-of don't
+  // match: "filmmaking" or "physics" aren't fiction words.
+  const FICTION = /\b(science fiction|sci-?fi|fantasy|fiction|cosmic horror|horror|films?|movies?|cinema|tv( series| shows?)?|television|anime|manga|comics?|video ?games?|gaming|lore|fandoms?|novels?)\b/i;
+  function fictionDeep(v) {
+    if (v.kind !== "deep") return false;
+    const goal = Array.isArray(v.goals) ? v.goals[0] : null;
+    if (goal === "games" || goal === "entertainment") return true;
+    return (Array.isArray(v.themes) ? v.themes : []).some((t) => FICTION.test(String(t)));
+  }
+  function capScore(v) {
+    if (v && !v.user && !v.music && fictionDeep(v)) {
+      const q = QUALITIES.includes(v.quality) ? v.quality : "mid";
+      return { ...v, kind: "light", quality: q, score: KINDS.light.scores[QUALITIES.indexOf(q)], fiction: true };
+    }
+    if (!v || v.user || v.music || v.kind !== "deep" || !QUALITIES.includes(v.quality)) {
+      return v && !v.user && !v.music && v.score > 9 ? { ...v, score: 9 } : v;
+    }
+    const top = v.quality === "high" && !!v.refined && (v.pv || 1) >= PROMPT_VERSION && scoutSaidHigh(v);
+    const score = top ? 10 : KINDS.deep.scores[QUALITIES.indexOf(v.quality)];
+    return score === v.score ? v : { ...v, score };
   }
 
+  function forModel(verdict, model) {
+    if (!verdict || verdict.user || verdict.rule) return verdict;
+    verdict = capScore(verdict);
+    if (verdict.quick && verdict.quick !== OLD_MODEL) return verdict;
+    const { quick, ...rest } = verdict;
+    // Checked again by the bigger review model: better than any fast score.
+    if (rest.refined) return rest;
+    const sameModel = (rest.model || LEGACY_MODEL) === (model || DEFAULT_MODEL);
+    const current = rest.kind || rest.music || rest.fromChannel;
+    return sameModel && current ? rest : { ...rest, quick: OLD_MODEL };
+  }
+
+  // Music is never filtered, except in "Growth only", which keeps only
+  // learning and deep dives.
   function shouldHide(verdict, strictness) {
-    if (!verdict || verdict.music) return false;
+    if (!verdict) return false;
+    if (verdict.user === "hide") return true;
+    if (verdict.music) return strictness === "strict" && !verdict.user;
     const level = STRICTNESS[strictness] || STRICTNESS.balanced;
     return verdict.score < level.threshold;
   }
 
   // Compares scores with the hand-labelled benchmark (bench/benchmark.json).
   // scores: { [index]: number }.
-  function summarizeBenchmark(videos, scores, strictness) {
+  // kinds: { [index]: kind } as the model (or a rule) sorted them; compared
+  // with each video's expected kind, overall and per expected kind.
+  function summarizeBenchmark(videos, scores, strictness, kinds = {}) {
     let correct = 0;
     let junkCaught = 0;
     let junkTotal = 0;
@@ -254,15 +443,35 @@ This is a full check of one video. Besides the card you get what its page says (
       }
       answered++;
       errorSum += Math.abs(score - v.target);
-      const hidden = shouldHide({ score }, strictness);
+      const kind = kinds[i];
+      const hidden = shouldHide(kind === "music" ? { ...MUSIC } : { score }, strictness);
       const right = (v.label === "junk") === hidden;
       if (right) correct++;
-      else misses.push({ title: v.title, label: v.label, target: v.target, score });
+      else misses.push({ title: v.title, label: v.label, target: v.target, score, kind, want: v.kind });
       if (v.label === "junk" && hidden) junkCaught++;
       if (v.label !== "junk" && !hidden) keepKept++;
     });
     const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
+    // Kind accuracy, for videos with an expected kind.
+    const byKind = {};
+    let kindRight = 0;
+    let kindTotal = 0;
+    const kindMisses = [];
+    videos.forEach((v, i) => {
+      if (!v.kind) return;
+      const k = (byKind[v.kind] ||= { right: 0, total: 0 });
+      k.total++;
+      kindTotal++;
+      if (kinds[i] === v.kind) {
+        k.right++;
+        kindRight++;
+      } else kindMisses.push({ title: v.title, want: v.kind, got: kinds[i] || null });
+    });
+    for (const k of Object.values(byKind)) k.pct = pct(k.right, k.total);
     return {
+      kindAccuracy: pct(kindRight, kindTotal),
+      byKind,
+      kindMisses,
       accuracy: pct(correct, videos.length),
       junkCaught: pct(junkCaught, junkTotal),
       keepKept: pct(keepKept, keepTotal),
@@ -281,7 +490,16 @@ This is a full check of one video. Besides the card you get what its page says (
     STRICTNESS,
     MUSIC,
     SCORE_VERSION,
+    KINDS,
     scoreKey,
+    PROMPT_VERSION,
+    capScore,
+    GOALS,
+    DEFAULT_REVIEW_MODEL,
+    userLiked,
+    userDisliked,
+    normalTheme,
+    parseThemes,
     parseWatchPage,
     parseTranscript,
     pickCaptionUrl,

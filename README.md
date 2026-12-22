@@ -1,4 +1,7 @@
-# Better YouTube
+# Sprout
+
+(Formerly Better YouTube; the add-on ID, storage keys and the
+`Downloads/better-youtube` folder keep the old name so saved data carries over.)
 
 A Firefox / Zen Browser extension that strips the attention traps out of YouTube,
 so it serves you instead of keeping you hooked.
@@ -20,18 +23,19 @@ Each switch can be turned on or off from the toolbar button:
 ## Step 2: local AI filter
 
 Every video card YouTube shows you (home feed, "up next", search, channel
-pages) is scored 0–10 by a small model running on your own computer through
-[Ollama](https://ollama.com). Nothing leaves your machine. Cards below the
+pages) is sorted into a kind by a small model running on your own computer through
+[Ollama](https://ollama.com). Scoring happens on your machine (sharing scores
+with other Sprout users is a separate, optional feature). Cards below the
 threshold for your chosen strictness are hidden (or blurred, if you prefer).
 Scores are remembered, so each video is only rated once.
 
-Default model: `gemma3:4b` (about 3.3 GB, comfortable on a 16 GB Apple
-Silicon Mac; it has no "thinking" mode, so it answers quickly and
-follows the JSON format reliably). Any Ollama model can be set in the panel.
+Default model: `gemma4:e2b-it-qat` (Gemma 4, small quantised build). On the
+65-video benchmark (old 0-10 scoring) it got 92% against gemma3:4b's 94%,
+at about a third of the time per video on a MacBook Air M3. Any Ollama model can be set in the panel.
 
 Setup on a Mac:
 1. Install Ollama from https://ollama.com/download and open it.
-2. In Terminal: `ollama pull gemma3:4b`
+2. In Terminal: `ollama pull gemma4:e2b-it-qat`
 3. Open the extension's panel: it should say "Connected".
 
 If the panel says Ollama is blocking the extension, run
@@ -41,11 +45,12 @@ Scoring runs in two phases:
 1. **Instant, for every card on the page:** saved scores, the channel's
    record, rules for obvious junk (clips under a minute, pranks, "gone
    wrong"...) and a small word model (`src/quick.js`) that learns from every
-   AI score and every 👍/👎. It only answers when it is confident. Its
+   AI score and every mark you give (−/+ or a kind). It only answers when it is confident. Its
    guesses show as an italic "~7/10 quick" badge.
 2. **Then the AI model** scores what has no final score, on-screen videos
    first, using title, channel, length, views, age and description, plus
-   your latest 👍/👎 as examples. Its score replaces any quick guess.
+   your latest marks as examples. Models answer in one short line per video
+   (`v0 learn:mid history`), JSON only as a fallback, which keeps answers fast. Its score replaces any quick guess.
 3. **Full check, in the background:** for videos in the uncertain middle
    (scores 1–7), the extension reads the video's own page (full
    description, tags, YouTube category), the start of its transcript and
@@ -59,20 +64,61 @@ Saved scores remember which model gave them. After switching models, the
 old scores still show at once, as provisional ("~7"), until the new model
 has scored those videos again.
 
+Kinds and their score bands: junk 0–2, entertainment 3–5, gaming 3–5,
+news & commentary 3–5, learning 6–8, deep dive 7–9, music (🎵, no score).
+A 10 needs Sage and Scout to both call it a top deep dive. Deep dives whose
+themes are about films, games or fiction count as entertainment.
+The model also says whether a video is low, mid or high for its kind, which
+picks the score inside the band. Lenient hides junk; Balanced also hides
+low-effort entertainment, gaming and news; "Growth only" keeps just learning
+and deep dives. Music is up to the music switch in the top bar.
+History, Watch later and playlists show badges but hide nothing. Small models asked directly for
+a 0–10 number put almost everything at 6, hence kinds plus a rating.
+
 Music (songs, albums, mixes, jazz/lo-fi playlists) isn't scored: it gets a
 🎵 badge and is never filtered. Obvious music titles are recognised
-instantly; the AI answers -1 for the rest.
+instantly (titles, "- Topic"/VEVO channels, channels that only post music);
+the AI sorts the rest.
 
-Each video gets a score badge with 👍/👎 buttons: a vote overrides the score
-and is kept as labelled data. Channels whose videos score consistently (5+
+Each video gets a score badge with −/+ and a menu (pick its kind, hide it,
+hide the channel): your mark always beats every model and is kept as
+labelled data. Channels whose videos score consistently (5+
 scores within 1 point) are scored from their history without the model.
 
 The panel's "Open log" page lists every model request with timings, runs a
 65-video hand-labelled benchmark (`extension/bench/benchmark.json`) against
 any models, and saves the log to `Downloads/better-youtube/`.
 
+Review model (0.14.0): when the fast model has had nothing to do for 8 s,
+a slower, better model (default `gemma4:e4b-it-qat`, ~3 GB in memory; pull it with
+`ollama pull gemma4:e4b-it-qat`; gemma4:12b was too heavy for a 16 GB Air) checks saved videos again with everything a full
+check sees, best scores first, resting 3 s between videos. On-screen work
+stops it at once. Its verdict is marked `refined` and is never replaced by
+the fast model. Settings: `reviewOn`, `reviewModel`.
+
+Library (0.10.0): every video YouTube shows you is remembered with its
+title, channel, length, views, age and where it appeared, along with how
+much of it you watched (time per day, kept for the weekly view). Full checks
+also name 1–3 themes per video; themes of good videos (6+ or marked up), weighted
+by what you open and finish, become suggested goals. All of it stays in the
+browser's local storage on your computer. The optional home page ("Home
+page" switch) shows it as shelves and a library.
+
 Coming next: recommendations steered by your own goals. Roadmap:
 https://claude.ai/artifact/4YNVU5NNNtKndCVbLiiova
+
+## Keeping your data
+
+Firefox deletes an add-on's saved data (scores, your marks, the library,
+watch history) when the add-on is removed, and an add-on loaded as
+"temporary" is removed on every restart. To keep it:
+
+1. Once, in `about:config`, set `extensions.webextensions.keepStorageOnUninstall`
+   and `extensions.webextensions.keepUuidOnUninstall` to `true`. Data then
+   survives removing and adding the add-on.
+2. Since 0.17.0 a backup goes to `Downloads/better-youtube/backup.json` twice
+   a day and a few minutes after you mark a video. Load it back from the
+   welcome page after a fresh install.
 
 ## Install in Zen / Firefox
 

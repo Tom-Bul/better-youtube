@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Better YouTube log</title>
+  <title>Sprout log</title>
   <link rel="stylesheet" href="log.css">
 </head>
 <body>
   <header>
-    <h1>Better YouTube log</h1>
+    <h1>Sprout log</h1>
     <div class="buttons">
       <button id="refresh" type="button">Refresh</button>
       <button id="save" type="button">Save log file</button>
@@ -17,13 +17,13 @@
   <section id="summary"></section>
   <section class="bench">
     <h2>Benchmark</h2>
-    <p>Scores 65 hand-labelled videos with each model below (comma-separated) and reports how many it gets right and how fast it is. Takes a minute or two per model.</p>
-    <input type="text" id="benchModels" spellcheck="false">
-    <button id="runBench" type="button">Run benchmark</button>
-    <table>
-      <thead><tr><th>Time</th><th>Model</th><th>Right</th><th>Junk caught</th><th>Good kept</th><th>Avg. error</th><th>Speed</th><th>Got wrong</th></tr></thead>
-      <tbody id="benchRows"></tbody>
-    </table>
+    <p class="muted">Sorts 65 videos we labelled by hand with each model below (comma-separated) and shows how often it gets them right and how fast it is. Takes a minute or two per model.</p>
+    <div class="bench-run">
+      <input type="text" id="benchModels" spellcheck="false">
+      <button id="runBench" type="button">Run benchmark</button>
+    </div>
+    <div id="benchCompare"></div>
+    <div id="benchCards"></div>
   </section>
   <h2>Requests</h2>
   <table>
@@ -32,6 +32,7 @@
     </thead>
     <tbody id="rows"></tbody>
   </table>
+  <script src="../src/errors.js"></script>
   <script src="log.js"></script>
 </body>
 </html>

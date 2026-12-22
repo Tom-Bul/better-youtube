@@ -4,9 +4,11 @@ const UI = require("../extension/src/ui.js");
 
 test("badge text", () => {
   assert.strictEqual(UI.label({ score: 7 }), "7/10");
-  assert.strictEqual(UI.label({ score: 7, quick: "words" }), "~7");
-  assert.strictEqual(UI.label({ score: 5, music: true }), "🎵");
-  assert.strictEqual(UI.label({ score: 2, user: "good" }), "👍 kept");
+  assert.strictEqual(UI.label({ score: 7, quick: "words" }), "worth it?");
+  assert.strictEqual(UI.label({ score: 6, quick: "old model" }), "~6");
+  assert.strictEqual(UI.label({ score: 5, music: true }), "music");
+  assert.strictEqual(UI.label({ score: 1, user: "hide" }), "hidden");
+  assert.strictEqual(UI.label({ score: 8, kind: "learn", user: "up" }), "learning · 8");
 });
 
 test("colour bands", () => {
@@ -21,7 +23,7 @@ test("reasons read as sentences", () => {
   assert.strictEqual(UI.why({ score: 1, quick: "rule", reason: "rage-bait title" }), "Rage-bait title.");
   assert.strictEqual(UI.why({ score: 1, rule: "under a minute" }), "Under a minute.");
   assert.match(UI.why({ score: 8, fromChannel: true }), /channel/);
-  assert.match(UI.filteredText({ score: 2 }), /^Filtered · 2\/10\n.*\nClick to show$/);
+  assert.match(UI.filteredText({ score: 2 }), /^Filtered · junk \(2\/10\)\n.*\nClick to show$/);
 });
 
 test("spots a page left over from an old version", () => {
@@ -30,6 +32,56 @@ test("spots a page left over from an old version", () => {
 });
 
 test("fully checked videos get a tick", () => {
-  assert.strictEqual(UI.label({ score: 8, deep: true }), "8/10 ✓");
-  assert.match(UI.tooltip({ score: 8, deep: true }), /Checked in full/);
+  assert.strictEqual(UI.label({ score: 8, deep: true }), "8/10");
+  assert.strictEqual(UI.label({ score: 6, kind: "news" }), "news · 6");
+  assert.strictEqual(UI.label({ score: 6, kind: "news", fromChannel: true }), "news · 6");
+  assert.match(UI.tooltip({ score: 8, deep: true, model: "m" }), /Scored by Scout, the quick AI, with the video page/);
+});
+
+test("kinds show as an icon and a word", () => {
+  assert.strictEqual(UI.label({ score: 7, kind: "learn" }), "learning · 7");
+  assert.strictEqual(UI.label({ score: 9, kind: "deep", deep: true }), "deep dive · 9");
+  assert.strictEqual(UI.label({ score: 4, kind: "gaming", quick: "words" }), "gaming · ~4");
+  assert.strictEqual(UI.label({ score: 1, quick: "rule", reason: "rage-bait title" }), "junk · ~1");
+  assert.strictEqual(UI.band({ score: 5, kind: "news" }), "neutral");
+  assert.strictEqual(UI.band({ score: 7, kind: "learn" }), "good");
+  assert.match(UI.filteredText({ score: 4, kind: "light" }), /^Filtered · fun \(4\/10\)\n/);
+});
+
+test("badge icon follows the kind, hidden and guesses", () => {
+  assert.strictEqual(UI.iconOf({ score: 7, kind: "learn" }), "learn");
+  assert.strictEqual(UI.iconOf({ score: 1, user: "hide" }), "hidden");
+  assert.strictEqual(UI.iconOf({ score: 5, music: true }), "music");
+  assert.strictEqual(UI.iconOf({ score: 7, quick: "words" }), "worth");
+  assert.strictEqual(UI.iconOf({ score: 5 }), "");
+  for (const k of Object.keys(UI.KIND_LOOK)) assert.ok(UI.ICONS[k], k);
+});
+
+test("badge colour follows the score", () => {
+  assert.strictEqual(UI.tone({ score: 1 }), "hsl(4 50% 34%)");
+  assert.strictEqual(UI.tone({ score: 10, kind: "deep" }), "hsl(144 50% 34%)");
+  assert.notStrictEqual(UI.tone({ score: 7 }), UI.tone({ score: 9 }));
+  assert.strictEqual(UI.tone({ score: 5, music: true }), "#6a4fb3");
+});
+
+test("second look shows a tick and what changed", () => {
+  assert.strictEqual(UI.label({ score: 8, kind: "learn", refined: "gemma4:12b", fast: "news" }), "learning · 8");
+  assert.match(UI.tooltip({ score: 8, kind: "learn", refined: "gemma4:12b", fast: "news", fastScore: 5 }), /by Sage, the deeper AI\. Scout first said news · 5\./);
+  assert.doesNotMatch(UI.tooltip({ score: 8, kind: "learn", refined: "m", fast: "learn", fastScore: 8 }), /first said/);
+});
+
+test("which AI scored it", () => {
+  assert.strictEqual(UI.markOf({ score: 7, kind: "learn" }), "scout");
+  assert.strictEqual(UI.markOf({ score: 7, kind: "learn", refined: "big" }), "sage");
+  assert.strictEqual(UI.markOf({ score: 7, quick: "words" }), "");
+  assert.strictEqual(UI.markOf({ score: 7, fromChannel: true }), "");
+});
+
+test("Sage's line in the corner pill", () => {
+  assert.strictEqual(UI.sageText({ on: true, phase: "loading" }), "Sage is waking up…");
+  assert.strictEqual(UI.sageText({ on: true, phase: "working", left: 12 }), "Sage is double-checking videos · 12 to go");
+  assert.strictEqual(UI.sageText({ on: true, phase: "waiting", left: 3, startsInMs: 24100 }), "Sage starts in 25 s · 3 to go");
+  assert.strictEqual(UI.sageText({ on: true, phase: "waiting", left: 3 }), "Sage waits for Scout to finish · 3 to go");
+  assert.strictEqual(UI.sageText({ on: true, running: true }), "Sage is double-checking videos");
+  assert.strictEqual(UI.sageText({ on: false, phase: "working" }), "");
 });

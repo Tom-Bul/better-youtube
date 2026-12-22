@@ -1,4 +1,4 @@
-/* global BYT, BYT_FILTER, BYT_UI, browser */
+/* global BYT, BYT_FILTER, BYT_LIBRARY, BYT_UI, browser */
 // Finds the video cards on the page (home feed, "up next", search, channel
 // pages) and scores them in two phases:
 //  1. instantly: saved scores, the channel's record, and the quick pass
@@ -105,53 +105,63 @@
     }
     const v = verdicts.get(id);
     if (!v) {
-      // Not scored yet: leave it untouched until the model answers.
-      delete card.dataset.bytVerdict;
+      // Not scored yet: a "scoring" badge holds the spot (ui.js).
+      card.dataset.bytVerdict = "pending";
+      delete card.dataset.bytSoft;
+      BYT_UI.renderPending(card);
       return;
     }
     card.dataset.bytScore = String(v.score);
     renderBadge(card, v);
     if (card.dataset.bytVerdict === "revealed" && card.dataset.bytId === id) return;
-    const junk = BYT_FILTER.shouldHide(v, settings.strictness);
+    // Music is up to the switch in the top bar (home.js, hide.css), not
+    // to how picky the filter is; only your own "hide" still hides it.
+    const music = !!(v.music || v.kind === "music");
+    // Your own lists (History, Watch later, playlists) show badges but hide
+    // nothing: you put those videos there yourself.
+    const junk = ownList() ? false : music ? v.user === "hide" : BYT_FILTER.shouldHide(v, settings.strictness);
+    // A video you can see, or have scrolled past, isn't pulled out of the
+    // grid when its score arrives (that made the page jump, also when Sage
+    // re-scored something above you): it fades into a placeholder that
+    // keeps its space. Only videos still below the screen are removed.
+    // The same goes for music that the music switch hides.
+    // Music only counts as going out while the switch hides it; when you
+    // flip the switch yourself, music goes cleanly (musicSwitched below).
+    const musicOut = music && settings.musicMode === "hide";
+    const wasOut = card.dataset.bytVerdict === "junk" || card.dataset.bytMusic === "1";
+    if ((junk || musicOut) && !wasOut) {
+      if (seenOrAbove(card)) card.dataset.bytSoft = "1";
+      else delete card.dataset.bytSoft;
+    }
+    if (!junk && !music) delete card.dataset.bytSoft;
+    card.dataset.bytMusic = music ? "1" : "";
     card.dataset.bytVerdict = junk ? "junk" : "keep";
     card.dataset.bytReason = junk ? BYT_UI.filteredText(v) : "";
   }
 
-  // Score badge with 👍/👎 to correct the AI (drawn by ui.js). Corrections
-  // override the score straight away and are saved for tuning.
+  const ownList = () => /^\/(feed\/(history|library|playlists|you|liked)|playlist)\b/.test(location.pathname);
+
+  // On screen or above it: removing it would move what you're looking at.
+  function seenOrAbove(el) {
+    const r = el.getBoundingClientRect();
+    return !!(r.width || r.height) && r.top < window.innerHeight;
+  }
+
+  // Score badge with −/+ and a menu to correct the AI (drawn by ui.js).
   function renderBadge(card, v) {
     BYT_UI.renderBadge(card, v);
   }
 
-  document.addEventListener(
-    "click",
-    async (e) => {
-      const button = e.target.closest && e.target.closest(".byt-badge button");
-      if (!button) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const card = button.closest("[data-byt-id]");
-      if (!card) return;
-      const video = {
-        id: card.dataset.bytId,
-        title: card.dataset.bytTitle || "",
-        channel: card.dataset.bytChannel || "",
-      };
-      const previous = verdicts.get(video.id);
-      const answer = await browser.runtime.sendMessage({
-        type: "feedback",
-        video,
-        vote: button.dataset.vote,
-        aiScore: previous ? previous.aiScore ?? previous.score : null,
-      });
-      if (answer && answer.verdict) {
-        verdicts.set(video.id, answer.verdict);
-        if (card.dataset.bytVerdict === "revealed") delete card.dataset.bytVerdict;
-        refresh();
-      }
-    },
-    true
-  );
+  // −/+ and the ⋯ menu live in ui.js; it tells us the new verdict.
+  document.addEventListener("byt-verdict", (e) => {
+    const { id, verdict } = e.detail || {};
+    if (!id || !verdict) return;
+    verdicts.set(id, verdict);
+    for (const card of document.querySelectorAll(`[data-byt-id="${CSS.escape(id)}"]`)) {
+      if (card.dataset.bytVerdict === "revealed") delete card.dataset.bytVerdict;
+    }
+    refresh();
+  });
 
   function nearViewport(el) {
     const r = el.getBoundingClientRect();
@@ -159,9 +169,16 @@
     return r.bottom > -200 && r.top < window.innerHeight * 2;
   }
 
+  const sentLater = new Set();
+  function hasSize(el) {
+    const r = el.getBoundingClientRect();
+    return !!(r.width || r.height);
+  }
+
   function scan() {
     // Background tabs wait: the model's time goes to the tab you're looking at.
     if (!settings.aiFilter || document.hidden) return;
+    const later = []; // unscored cards further down the page
     for (const card of document.querySelectorAll(CARD)) {
       // A lockup inside a rich item is the same video: handle the outer one.
       if (card.parentElement && card.parentElement.closest(CARD)) continue;
@@ -173,6 +190,7 @@
         card.dataset.bytTitle = info.title;
         card.dataset.bytChannel = info.channel;
         if (card.dataset.bytVerdict === "revealed") delete card.dataset.bytVerdict;
+        delete card.dataset.bytSoft;
       }
       apply(card, info.id);
       if (!lookedUp.has(info.id)) {
@@ -186,6 +204,17 @@
       const final = v && !v.quick;
       if (!final && (nearViewport(card) || (v && card.dataset.bytVerdict === "junk"))) {
         pending.set(info.id, info);
+      } else if (!final && !pending.has(info.id) && !sentLater.has(info.id) && hasSize(card)) {
+        later.push(info);
+      }
+    }
+    // When everything near the screen is done, Scout carries on down the
+    // page, a batch at a time, so it really finishes before Sage starts
+    // (and the corner pill's "Scout is sorting" is true).
+    if (!pending.size && !flushing && later.length) {
+      for (const info of later.slice(0, 12)) {
+        sentLater.add(info.id); // once: a video the AI can't answer isn't retried forever
+        pending.set(info.id, info);
       }
     }
     if (toLookUp.size && !lookupTimer) lookupTimer = setTimeout(lookup, 0);
@@ -193,6 +222,15 @@
       timer = setTimeout(flush, 250);
     }
     renderStatus();
+  }
+
+  // An answer that was on its way while you changed a video, or while the
+  // bigger model checked it, must not undo that.
+  function setVerdict(id, v) {
+    const current = verdicts.get(id);
+    if (current && current.user && !v.user && !current.byChannel) return;
+    if (current && current.refined && !v.refined && !v.user) return;
+    verdicts.set(id, v);
   }
 
   async function lookup() {
@@ -220,7 +258,9 @@
     }
     let answer = null;
     try {
-      answer = await browser.runtime.sendMessage({ type: "lookup", videos: batch });
+      // Where you are now: YouTube changes pages without reloading, so the
+      // background can't tell from the tab's first address.
+      answer = await browser.runtime.sendMessage({ type: "lookup", videos: batch, where: BYT_LIBRARY.whereFromPath(location.pathname) });
     } catch (e) {
       answer = null;
     }
@@ -232,7 +272,7 @@
       for (const [id, q] of Object.entries(answer.quick || {})) {
         if (!verdicts.has(id)) verdicts.set(id, q);
       }
-      for (const [id, v] of Object.entries(answer.verdicts || {})) verdicts.set(id, v);
+      for (const [id, v] of Object.entries(answer.verdicts || {})) setVerdict(id, v);
     }
     refresh();
     scan(); // queue phase 2 for what's left
@@ -265,18 +305,47 @@
     }
     flushing = false;
     waitingSince = 0;
-    for (const [id, v] of Object.entries((answer && answer.verdicts) || {})) {
-      verdicts.set(id, v);
-    }
-    // If the model is unreachable, leave the page alone for a minute
-    // instead of asking again on every scroll.
+    for (const [id, v] of Object.entries((answer && answer.verdicts) || {})) setVerdict(id, v);
+    // If the model is unreachable, leave the page alone instead of asking
+    // again on every scroll, and check now and then whether it's back.
     stats.error = answer && answer.error ? answer.error : null;
     if (stats.error) {
       pausedUntil = Date.now() + 60000;
       for (const v of batch) pending.set(v.id, v);
-    }
+      checkAiSoon();
+    } else retryMs = 0;
     refresh();
     if (pending.size && !stats.error) timer = setTimeout(flush, 0);
+    else if (!stats.error) scan(); // more of the page left for Scout?
+  }
+
+  // While the AI is off: ask every 15 s at first, then less often (up to
+  // every 2 minutes), and carry on as soon as Ollama answers.
+  let retryTimer = null;
+  let retryMs = 0;
+  function checkAiSoon() {
+    if (retryTimer) return;
+    retryMs = Math.min(retryMs ? retryMs * 2 : 15000, 120000);
+    retryTimer = setTimeout(async () => {
+      retryTimer = null;
+      let up = false;
+      try {
+        up = !!(await browser.runtime.sendMessage({ type: "aiUp" })).up;
+      } catch (e) {
+        up = false;
+      }
+      if (up) aiBack();
+      else checkAiSoon();
+    }, retryMs);
+  }
+  function aiBack() {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    retryMs = 0;
+    pausedUntil = 0;
+    stats.error = null;
+    renderStatus();
+    scan();
   }
 
   // A small chip in the corner that says what the filter is doing, so
@@ -296,6 +365,98 @@
     });
   }
 
+  // Flipping the music switch removes music at once (no placeholders),
+  // and the page is scrolled so the video you were looking at stays put.
+  // Where things were is noted on each scroll, before the switch changes
+  // the page.
+  let anchors = [];
+  function noteAnchors() {
+    anchors = [];
+    for (const card of document.querySelectorAll("[data-byt-id]")) {
+      const r = card.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      if (r.bottom <= 0) continue;
+      if (r.top >= window.innerHeight) break;
+      anchors.push({ card, top: r.top });
+      if (anchors.length >= 24) break;
+    }
+  }
+  let anchorTimer = null;
+  let tidyTimer = null;
+  window.addEventListener(
+    "scroll",
+    () => {
+      clearTimeout(anchorTimer);
+      anchorTimer = setTimeout(noteAnchors, 120);
+      clearTimeout(tidyTimer);
+      tidyTimer = setTimeout(tidyAbove, 700);
+    },
+    { passive: true }
+  );
+
+  // Placeholders you've scrolled past are taken out once you stop
+  // scrolling, but only when nothing you can see moves: the page is
+  // scrolled by exactly the space they took. In a grid that's only true
+  // for some counts (taking out a whole row's worth keeps every video in
+  // its column), so a few counts are tried, measured, and put back if the
+  // videos on screen would shift. All of it happens before the browser
+  // draws, so a try that's put back is never seen.
+  function tidyAbove() {
+    tidyTimer = null;
+    if (document.hidden) return;
+    const above = [...document.querySelectorAll('[data-byt-soft="1"]')].filter((card) => {
+      const r = card.getBoundingClientRect();
+      return (r.width || r.height) && r.bottom < -40;
+    });
+    if (!above.length) return;
+    const seen = [];
+    for (const card of document.querySelectorAll("[data-byt-id]")) {
+      const r = card.getBoundingClientRect();
+      if ((!r.width && !r.height) || r.bottom <= 0 || card.dataset.bytSoft === "1") continue;
+      if (r.top >= window.innerHeight) break;
+      seen.push({ card, top: r.top, left: r.left });
+      if (seen.length >= 30) break;
+    }
+    if (!seen.length) return;
+    for (let k = above.length, tries = 0; k >= 1 && tries < 8; k--, tries++) {
+      const out = above.slice(0, k);
+      for (const card of out) card.dataset.bytSoft = "out";
+      const moved = seen[0].card.getBoundingClientRect().top - seen[0].top;
+      const still = seen.every(({ card, top, left }) => {
+        const r = card.getBoundingClientRect();
+        return (r.width || r.height) && Math.abs(r.left - left) < 1 && Math.abs(r.top - top - moved) < 1;
+      });
+      if (still) {
+        if (Math.abs(moved) >= 1) window.scrollBy(0, moved);
+        noteAnchors();
+        return;
+      }
+      for (const card of out) card.dataset.bytSoft = "1";
+    }
+  }
+  const musicState = () =>
+    ["byt-music-hide", "byt-music-only"].filter((c) => document.documentElement.classList.contains(c)).join();
+  let musicClasses = musicState();
+  new MutationObserver(() => {
+    const now = musicState();
+    if (now === musicClasses) return;
+    musicClasses = now;
+    musicSwitched();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  function musicSwitched() {
+    for (const card of document.querySelectorAll('[data-byt-music="1"][data-byt-soft="1"]')) delete card.dataset.bytSoft;
+    const still = anchors.find(({ card }) => {
+      if (!card.isConnected) return false;
+      const r = card.getBoundingClientRect();
+      return !!(r.width || r.height);
+    });
+    if (still) {
+      const moved = still.card.getBoundingClientRect().top - still.top;
+      if (Math.abs(moved) > 1) window.scrollBy(0, moved);
+    }
+    noteAnchors();
+  }
+
   function refresh() {
     for (const card of document.querySelectorAll("[data-byt-id]")) {
       apply(card, card.dataset.bytId);
@@ -304,6 +465,7 @@
     stats.hidden = document.querySelectorAll('[data-byt-verdict="junk"]').length;
     stats.quick = document.querySelectorAll('.byt-badge[data-quick="1"]').length;
     renderStatus();
+    noteAnchors();
   }
 
   function applyMode() {
@@ -317,10 +479,10 @@
   document.addEventListener(
     "click",
     (e) => {
-      if (e.target.closest && e.target.closest(".byt-badge")) return;
+      if (e.target.closest && e.target.closest(".byt-badge, .byt-menu")) return;
       const card = e.target.closest && e.target.closest('[data-byt-verdict="junk"]');
       const peeking = document.documentElement.classList.contains("byt-peek");
-      if (!card || (settings.filterMode !== "blur" && !peeking)) return;
+      if (!card || (settings.filterMode !== "blur" && !peeking && card.dataset.bytSoft !== "1")) return;
       e.preventDefault();
       e.stopPropagation();
       card.dataset.bytVerdict = "revealed";
@@ -341,12 +503,12 @@
   // Full checks finish in the background, one video at a time, and their
   // scores arrive here.
   browser.runtime.onMessage.addListener((msg) => {
-    if (!msg || msg.type !== "verdicts") return undefined;
-    for (const [id, v] of Object.entries(msg.verdicts || {})) {
-      const current = verdicts.get(id);
-      if (current && current.user) continue;
-      verdicts.set(id, v);
+    if (msg && msg.type === "ai-back") {
+      if (stats.error) aiBack();
+      return undefined;
     }
+    if (!msg || msg.type !== "verdicts") return undefined;
+    for (const [id, v] of Object.entries(msg.verdicts || {})) setVerdict(id, v);
     refresh();
     return undefined;
   });

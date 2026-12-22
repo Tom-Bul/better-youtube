@@ -65,13 +65,13 @@ jobs:
           npx web-ext sign --source-dir extension --artifacts-dir dist \
             --channel unlisted --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
           xpi=$(ls dist/*.xpi | head -1)
-          mv "$xpi" "dist/better-youtube-${{ steps.version.outputs.version }}.xpi"
+          mv "$xpi" "dist/sprout-${{ steps.version.outputs.version }}.xpi"
 
       - name: Publish release
         if: steps.keys.outputs.ok == 'true'
         run: |
           v="${{ steps.version.outputs.version }}"
-          gh release create "v$v" "dist/better-youtube-$v.xpi" \
+          gh release create "v$v" "dist/sprout-$v.xpi" \
             --repo "$REPO" --title "Better YouTube $v" --target "$GITHUB_SHA" \
             --notes "Signed build of $GITHUB_SHA. Open the .xpi in Zen to install."
 
@@ -87,7 +87,7 @@ jobs:
                 "updates": [
                   {
                     "version": "$v",
-                    "update_link": "https://github.com/$REPO/releases/download/v$v/better-youtube-$v.xpi"
+                    "update_link": "https://github.com/$REPO/releases/download/v$v/sprout-$v.xpi"
                   }
                 ]
               }

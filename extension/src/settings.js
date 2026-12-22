@@ -53,8 +53,12 @@
     aiFilter: true, // score recommended videos with the local model
     strictness: "balanced", // lenient | balanced | strict (see filter.js)
     filterMode: "hide", // hide | blur
-    model: "gemma3:4b",
+    model: "gemma4:e2b-it-qat",
     showScores: true, // small score badge on each card and a status chip
+    myHome: false, // youtube.com home shows your shelves and library (home.js)
+    musicMode: "all", // the switch in YouTube's top bar: "all", "hide" or "only" music
+    reviewOn: true, // a slower, better model re-checks videos when the fast one is idle
+    reviewModel: "gemma4:e4b-it-qat",
   };
 
   const DEFAULTS = {

@@ -40,3 +40,92 @@ for (const b of document.querySelectorAll(".copy")) {
 }
 $("check").addEventListener("click", check);
 check();
+
+// Icon chips on the legend's badges, drawn from the same icons as the real badges.
+if (globalThis.BYT_UI) {
+  for (const badge of document.querySelectorAll(".badge[data-kind]")) {
+    const paths = BYT_UI.ICONS[badge.dataset.kind];
+    if (!paths) continue;
+    const NS = "http://www.w3.org/2000/svg";
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    for (const d of paths) {
+      const p = document.createElementNS(NS, "path");
+      p.setAttribute("d", d);
+      svg.append(p);
+    }
+    chip.append(svg);
+    badge.prepend(chip);
+    const score = Number(badge.dataset.score);
+    const v = badge.dataset.kind === "music" ? { music: true, score: 5 } : { score, kind: badge.dataset.kind };
+    badge.style.setProperty("--tone", BYT_UI.tone(v));
+    if (badge.dataset.mark) {
+      const mark = document.createElementNS(NS, "svg");
+      mark.setAttribute("viewBox", "0 0 24 24");
+      mark.setAttribute("class", `mark ${badge.dataset.mark}`);
+      if (badge.dataset.mark === "sage") {
+        const c = document.createElementNS(NS, "circle");
+        c.setAttribute("cx", "12");
+        c.setAttribute("cy", "12");
+        c.setAttribute("r", "10");
+        mark.append(c);
+      }
+      const p = document.createElementNS(NS, "path");
+      p.setAttribute("d", badge.dataset.mark === "sage" ? "M7.5 12.3l3 3 6-6.3" : "M5 12.5l4.5 4.5L19 7.5");
+      mark.append(p);
+      badge.append(mark);
+    }
+  }
+}
+
+// Restore from a backup file (Downloads/better-youtube/backup.json).
+const backupFile = document.getElementById("backupFile");
+const restoreResult = document.getElementById("restoreResult");
+if (backupFile && typeof browser !== "undefined") {
+  backupFile.addEventListener("change", async () => {
+    const file = backupFile.files && backupFile.files[0];
+    if (!file) return;
+    restoreResult.textContent = "Restoring…";
+    try {
+      const data = JSON.parse(await file.text());
+      const r = await browser.runtime.sendMessage({ type: "importBackup", file: data });
+      restoreResult.textContent = r && r.ok ? restoredText(r) : `That didn't work: ${(r && r.error) || "unknown error"}.`;
+      restoreResult.className = r && r.ok ? "note ok" : "note bad";
+    } catch (e) {
+      if (globalThis.BYT_REPORT) globalThis.BYT_REPORT(`restore: ${e.message || e}`, e.stack);
+      restoreResult.textContent = "That file isn't a Sprout backup.";
+      restoreResult.className = "note bad";
+    }
+    backupFile.value = "";
+  });
+  browser.runtime
+    .sendMessage({ type: "install" })
+    .then((info) => {
+      if (!info) return;
+      document.getElementById("temporaryNote").hidden = !info.temporary;
+      // Right after a fresh install the restore box comes first and stands out.
+      if (info.reason === "install") document.getElementById("restore").classList.add("first");
+    })
+    .catch(() => {});
+}
+
+// Says what really happened: what came back, and what was already here.
+function restoredText(r) {
+  const c = r.counts;
+  if (!c) return `Done: ${r.scores} scores and ${r.records} saved videos are back. Reload YouTube to see them.`;
+  const NAMES = { videos: "videos", scores: "scores", marks: "of your marks", watched: "watched records" };
+  const list = (pick) =>
+    Object.keys(NAMES)
+      .filter((k) => c[k] && pick(c[k]) > 0)
+      .map((k) => `${pick(c[k])} ${NAMES[k]}`)
+      .join(", ");
+  const back = list((x) => x.restored || 0);
+  const here = Object.values(c).reduce((sum, x) => sum + ((x && x.alreadyHere) || 0), 0);
+  if (!back) {
+    const all = list((x) => x.alreadyHere || 0);
+    return `Nothing was missing. Everything was still here${all ? `: ${all}` : ""}.`;
+  }
+  return `Brought back ${back}${here ? ` (${here} were already here)` : ""}. Reload YouTube to see them.`;
+}

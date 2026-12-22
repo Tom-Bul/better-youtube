@@ -1,0 +1,1004 @@
+/* global BYT, BYT_UI, browser */
+// "Your home page": when switched on (settings.myHome), youtube.com's home
+// shows shelves of the best videos the extension has already scored, plus
+// a sortable library. YouTube's own feed stays underneath, filtered as
+// usual, so every visit still brings in fresh videos to score.
+// Data comes from the background's "library" message (see library.js).
+
+(function () {
+  const ROOT_ID = "byt-home";
+  const SHELVES = [
+    { key: "deep", title: "Deep dives", note: "Lectures, documentaries, long talks", test: (it) => kind(it) === "deep" },
+    { key: "learn", title: "Learning", note: "Teaches a skill or explains something", test: (it) => kind(it) === "learn" },
+    { key: "news", title: "News", note: "News and commentary", test: (it) => kind(it) === "news" },
+    { key: "light", title: "Fun", note: "Entertainment, for when you want a break", test: (it) => kind(it) === "light" },
+    { key: "gaming", title: "Gaming", note: "Games and game culture", test: (it) => kind(it) === "gaming" },
+    { key: "music", title: "Music", note: "Songs, albums, mixes", test: (it) => isMusic(it) },
+  ];
+  const FILTERS = [
+    { key: "all", label: "All" },
+    { key: "deep", label: "Deep dives", icon: "deep" },
+    { key: "learn", label: "Learning", icon: "learn" },
+    { key: "news", label: "News", icon: "news" },
+    { key: "light", label: "Fun", icon: "light" },
+    { key: "gaming", label: "Gaming", icon: "gaming" },
+    { key: "music", label: "Music", icon: "music" },
+    { key: "liked", label: "Rated up" },
+  ];
+  const LENGTHS = [
+    { key: "any", label: "Any length", test: () => true },
+    { key: "short", label: "Under 10 min", test: (s) => s > 0 && s < 600 },
+    { key: "mid", label: "10 to 30 min", test: (s) => s >= 600 && s <= 1800 },
+    { key: "long", label: "Over 30 min", test: (s) => s > 1800 },
+  ];
+  const SORTS = [
+    { key: "score", label: "Best first" },
+    { key: "seen", label: "Recently seen" },
+    { key: "long", label: "Longest first" },
+    { key: "short", label: "Shortest first" },
+  ];
+  const PAGE = 48;
+  // Goal colours for the Aurora look: fresh greens and teals, with warm
+  // ones mixed in so the page stays cheerful.
+  const GOAL_COLORS = ["#6ee7a0", "#4fd1c5", "#a3e36b", "#f2c66d", "#ff9e7a", "#9ad7ff", "#c9b2ff", "#7ee0d0"];
+
+  let settings = BYT.withDefaults({});
+  let items = [];
+  let total = 0;
+  // Goals: themes of the good videos, most shared first ({type:"themes"}).
+  let goals = [];
+  let allGoals = false; // "More" opened on the goals strip
+  let allSubs = false; // "More" opened on a goal's themes
+  let loadedAt = 0;
+  let loading = null;
+  // View state lives for the tab, so going to a video and back keeps it.
+  const state = Object.assign(
+    { view: "home", filter: "all", goal: "", sub: "", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
+    JSON.parse(sessionStorage.getItem("byt-home") || "{}")
+  );
+  const saveState = () => sessionStorage.setItem("byt-home", JSON.stringify({ ...state, shown: PAGE, feedOnly: false }));
+
+  const isMusic = (it) => !!it.verdict && (it.verdict.music || it.verdict.kind === "music");
+  // The music switch in the top bar decides whether music shows here too.
+  const musicOk = (it) => (settings.musicMode === "hide" ? !isMusic(it) : settings.musicMode === "only" ? isMusic(it) : true);
+  const hiddenByYou = (it) => !!it.verdict && (it.verdict.user === "hide" || it.verdict.user === "junk");
+  const kind = (it) => (it.verdict && it.verdict.kind) || null;
+  const score = (it) => (it.verdict && typeof it.verdict.score === "number" ? it.verdict.score : -1);
+  const themesOf = (it) => (it.verdict && Array.isArray(it.verdict.themes) ? it.verdict.themes : []);
+  // A video's broad goals (verdict.goals, e.g. "history") and specific
+  // themes ("roman history"). Older data only has themes.
+  const goalsOf = (it) => (it.verdict && Array.isArray(it.verdict.goals) ? it.verdict.goals : []);
+  const goalByName = (name) => goals.find((g) => g.theme === name);
+  const subOf = (g) => (g && Array.isArray(g.sub) ? g.sub.filter((x) => x && x.theme) : []);
+  // What the strip shows: most good videos first (the number you see),
+  // ties in interest order. Picking a goal doesn't change the order.
+  const byCount = (list) => list.map((x, i) => [x, i]).sort((a, b) => (b[0].videos || 0) - (a[0].videos || 0) || a[1] - b[1]).map(([x]) => x);
+  function onGoal(it) {
+    if (!state.goal) return true;
+    const themes = themesOf(it);
+    if (state.sub) return themes.includes(state.sub);
+    if (goalsOf(it).includes(state.goal) || themes.includes(state.goal)) return true;
+    return subOf(goalByName(state.goal)).some((x) => themes.includes(x.theme));
+  }
+  const seconds = (it) => it.durationSec || (it.watch && it.watch.durationSec) || 0;
+
+  function watchedShare(it) {
+    const w = it.watch;
+    if (!w) return 0;
+    const len = w.durationSec || it.durationSec;
+    return len ? Math.min(1, (w.maxPos || 0) / len) : 0;
+  }
+  function isWatched(it) {
+    if (!it.watch) return false;
+    if (globalThis.BYT_LIBRARY && BYT_LIBRARY.isWatched) return BYT_LIBRARY.isWatched(it.watch);
+    return !!it.watch.done || watchedShare(it) >= 0.9;
+  }
+  function isAbandoned(it) {
+    return !!(it.watch && globalThis.BYT_LIBRARY && BYT_LIBRARY.isAbandoned && BYT_LIBRARY.isAbandoned(it.watch));
+  }
+
+  // Small element helper: h("div", { className: "x" }, child, "text").
+  function h(tag, props, ...children) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (k === "dataset") Object.assign(el.dataset, v);
+      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      // aria-* and other dashed names are attributes, not properties.
+      else if (k.includes("-")) {
+        if (v != null && v !== false) el.setAttribute(k, String(v));
+      }
+      else if (v != null && v !== false) el[k] = v;
+    }
+    for (const c of children.flat()) if (c != null && c !== false) el.append(c);
+    return el;
+  }
+
+  async function load(force) {
+    if (loading) return loading;
+    if (!force && Date.now() - loadedAt < 30000) return;
+    loading = Promise.all([
+      browser.runtime.sendMessage({ type: "library", limit: 5000 }),
+      browser.runtime.sendMessage({ type: "themes" }).catch(() => null),
+    ])
+      .then(([answer, themes]) => {
+        items = (answer && (answer.items || answer.videos)) || [];
+        total = (answer && answer.total) || items.length;
+        goals = (themes && Array.isArray(themes.themes) ? themes.themes : []).filter((g) => g && g.theme);
+        if (state.goal && !goals.some((g) => g.theme === state.goal)) Object.assign(state, { goal: "", sub: "" });
+        loadedAt = Date.now();
+      })
+      .catch(() => {
+        items = [];
+      })
+      .finally(() => {
+        loading = null;
+      });
+    return loading;
+  }
+
+  // ---------- Cards ----------
+  function card(it) {
+    const href = `/watch?v=${encodeURIComponent(it.id)}`;
+    const share = watchedShare(it);
+    const thumb = h(
+      "a",
+      { className: "byt-home-thumb", href },
+      h("img", {
+        src: `https://i.ytimg.com/vi/${encodeURIComponent(it.id)}/mqdefault.jpg`,
+        alt: "",
+        loading: "lazy",
+        onerror: (e) => e.target.remove(),
+      }),
+      it.durationText ? h("span", { className: "byt-home-time" }, it.durationText) : null,
+      share > 0.02 ? h("span", { className: "byt-home-progress", style: `width:${Math.round(share * 100)}%` }) : null
+    );
+    const meta = [it.channel, it.viewsText, it.ageText].filter(Boolean).join(" · ");
+    const el = h(
+      "div",
+      {
+        className: "byt-home-card",
+        dataset: {
+          bytHomeId: it.id,
+          bytTitle: it.title || "",
+          bytChannel: it.channel || "",
+          bytVerdict: "keep",
+          bytMusic: it.verdict && (it.verdict.music || it.verdict.kind === "music") ? "1" : "",
+          bytScore: String(score(it)),
+        },
+      },
+      thumb,
+      h("a", { className: "byt-home-title", href, title: it.title || "" }, it.title || "Untitled video"),
+      h("div", { className: "byt-home-meta" }, meta, isWatched(it) ? h("span", { className: "byt-home-watched" }, " · watched") : null)
+    );
+    if (it.verdict) BYT_UI.renderBadge(el, it.verdict);
+    return el;
+  }
+
+  // ---------- Hover preview ----------
+  // Rest the pointer on a thumbnail for a moment and it plays through
+  // three frames YouTube saves from each video (a quarter, half and three
+  // quarters in), cross-fading, with a small progress strip. Only still
+  // pictures, one card at a time: no video player, so nothing counts as
+  // watched and the Mac stays cool. A sharper set is used for the big card.
+  const PREVIEW_DELAY = 450;
+  const PREVIEW_STEP = 1100;
+  let preview = null;
+  function stopPreview() {
+    if (!preview) return;
+    clearTimeout(preview.start);
+    clearInterval(preview.timer);
+    preview.layer?.remove();
+    preview.thumb.classList.remove("byt-previewing");
+    preview = null;
+  }
+  function startPreview(thumb) {
+    const cardEl = thumb.closest("[data-byt-home-id]");
+    if (!cardEl) return;
+    const id = cardEl.dataset.bytHomeId;
+    const size = cardEl.classList.contains("big") ? "hq" : "mq";
+    const frames = [1, 2, 3].map((n) => `https://i.ytimg.com/vi/${encodeURIComponent(id)}/${size}${n}.jpg`);
+    const imgs = frames.map((src) => h("img", { src, alt: "", className: "byt-preview-frame", onerror: (e) => e.target.remove() }));
+    const bars = frames.map(() => h("span", null));
+    const layer = h("span", { className: "byt-preview", "aria-hidden": "true" }, imgs, h("span", { className: "byt-preview-steps" }, bars));
+    thumb.append(layer);
+    thumb.classList.add("byt-previewing");
+    preview.layer = layer;
+    let i = 0;
+    const show = () => {
+      const live = imgs.filter((x) => x.isConnected);
+      if (!live.length) return stopPreview();
+      imgs.forEach((x, n) => x.classList.toggle("on", n === i));
+      bars.forEach((b, n) => b.classList.toggle("on", n <= i));
+      i = (i + 1) % frames.length;
+    };
+    show();
+    preview.timer = setInterval(show, PREVIEW_STEP);
+  }
+  document.addEventListener("mouseover", (e) => {
+    const thumb = e.target.closest?.(`#${ROOT_ID} .byt-home-thumb`);
+    if (preview && preview.thumb === thumb) return;
+    stopPreview();
+    if (!thumb) return;
+    preview = { thumb, start: setTimeout(() => startPreview(thumb), PREVIEW_DELAY) };
+  });
+  document.addEventListener("visibilitychange", stopPreview);
+
+  // −/+ and the ⋯ menu (ui.js) changed a verdict: keep our copy current.
+  document.addEventListener("byt-verdict", (e) => {
+    const { id, verdict } = e.detail || {};
+    const it = items.find((x) => x.id === id);
+    if (!it || !verdict) return;
+    it.verdict = verdict;
+    // Every copy of the video on the page shows the change at once…
+    for (const other of document.querySelectorAll(`#${ROOT_ID} [data-byt-home-id="${CSS.escape(id)}"]`)) {
+      BYT_UI.renderBadge(other, verdict);
+    }
+    // …and a moment later the shelves are rebuilt, so a video that no
+    // longer fits a shelf (or is hidden) leaves it.
+    clearTimeout(reshelve);
+    reshelve = setTimeout(() => {
+      if (document.querySelector(`#${ROOT_ID} .byt-menu`)) return; // a menu is open: wait
+      render();
+    }, 1200);
+  });
+  let reshelve = null;
+
+  // ---------- Home view: shelves ----------
+  function byBest(a, b) {
+    return score(b) - score(a) || (b.lastSeen || 0) - (a.lastSeen || 0);
+  }
+
+  // used: ids already shown higher up, so a video usually sits in one shelf.
+  function shelf(def, used = new Set()) {
+    const list = items
+      .filter((it) => !hiddenByYou(it) && musicOk(it) && def.test(it) && onGoal(it) && (!isWatched(it) || isAbandoned(it)))
+      .sort(def.sort || byBest);
+    if (!list.length) return null;
+    // Prefer videos not shown higher up, but a shelf never disappears or
+    // shrinks to a few cards because of that: then repeats are fine.
+    let row = list.filter((it) => !used.has(it.id)).slice(0, 8);
+    if (row.length < Math.min(4, list.length)) row = list.slice(0, 8);
+    for (const it of row) used.add(it.id);
+    return h(
+      "section",
+      { className: "byt-home-shelf", dataset: { shelf: def.key } },
+      h(
+        "header",
+        null,
+        h("h2", null, def.title),
+        h("span", { className: "byt-home-note" }, def.note),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "byt-home-link",
+            onclick: () => {
+              const filter = SHELVES.some((s) => s.key === def.key) ? def.key : "all";
+              Object.assign(state, { view: "library", filter, shown: PAGE });
+              render();
+            },
+          },
+          `Show all ${list.length}`
+        )
+      ),
+      h("div", { className: "byt-home-row" }, row.map(card))
+    );
+  }
+
+  // The first shelf: videos for your top goals, or everything on the goal
+  // you picked. Ranked by how strongly their themes are your goals.
+  function goalShelf() {
+    if (!goals.length) return null;
+    if (state.goal) {
+      return {
+        key: "goal",
+        title: cap(state.sub || state.goal),
+        note: "Everything you've saved on this goal",
+        test: (it) => kind(it) !== "junk",
+      };
+    }
+    // How strongly a video belongs to your top goals: a broad goal and
+    // every specific theme under it count with that goal's weight.
+    const top = new Map();
+    for (const g of goals.slice(0, 5)) {
+      top.set(g.theme, g.weight);
+      for (const x of subOf(g)) if (!top.has(x.theme)) top.set(x.theme, g.weight);
+    }
+    const pull = (it) => {
+      let best = 0;
+      for (const t of [...goalsOf(it), ...themesOf(it)]) best = Math.max(best, top.get(t) || 0);
+      return best;
+    };
+    return {
+      key: "goals",
+      title: "For your goals",
+      note: goals.slice(0, 3).map((g) => cap(g.theme)).join(", "),
+      test: (it) => kind(it) !== "junk" && pull(it) > 0,
+      sort: (a, b) => pull(b) - pull(a) || byBest(a, b),
+    };
+  }
+
+  // "roman history" → "Roman history"; short ones like "ai" → "AI".
+  const ACRONYMS = new Set(["ai", "ui", "ux", "vr", "ar", "us", "uk", "eu", "un", "uss", "nasa", "cpu", "gpu", "diy", "3d", "tv", "f1", "ww1", "ww2", "llm", "llms", "agi", "lgbt", "nba", "nfl", "mma", "rpg", "fps", "pc"]);
+  const SMALL = new Set(["a", "an", "and", "as", "at", "by", "for", "in", "of", "on", "or", "the", "to", "vs", "with"]);
+  // "thomas aquinas" → "Thomas Aquinas", "ai ethics" → "AI Ethics",
+  // "future of technology" → "Future of Technology".
+  const cap = (str) =>
+    String(str)
+      .split(/(\s+|-)/)
+      .map((w, i) => {
+        const low = w.toLowerCase();
+        if (ACRONYMS.has(low)) return low.toUpperCase();
+        if (i > 0 && SMALL.has(low)) return low;
+        return w.charAt(0).toUpperCase() + w.slice(1);
+      })
+      .join("");
+
+  // "Your goals": a row of theme chips. Picking one narrows every shelf
+  // and the library to that goal; picking it again shows everything.
+  function goalStrip() {
+    if (!goals.length) {
+      return h(
+        "div",
+        { className: "byt-home-goals empty" },
+        h("span", { className: "byt-home-goals-label" }, "Your goals"),
+        h("span", { className: "byt-home-note" }, "They appear here once the AI has checked a few good videos in full.")
+      );
+    }
+    const pick = (theme) => {
+      Object.assign(state, { goal: state.goal === theme ? "" : theme, sub: "", shown: PAGE });
+      allSubs = false;
+      saveState();
+      render();
+    };
+    const pickSub = (theme) => {
+      Object.assign(state, { sub: state.sub === theme ? "" : theme, shown: PAGE });
+      saveState();
+      render();
+    };
+    // The goal you picked opens a second row: its specific themes.
+    // Themes with a single video stay saved but only show once a second
+    // video joins them (the one you picked always shows).
+    const subs = byCount(subOf(goalByName(state.goal)).filter((x) => (x.videos || 0) >= 2 || x.theme === state.sub));
+    const SUB_SHOW = 8;
+    if (state.sub && subs.findIndex((x) => x.theme === state.sub) >= SUB_SHOW) allSubs = true;
+    const subsShown = allSubs ? subs : subs.slice(0, SUB_SHOW);
+    const subRow =
+      state.goal && subs.length > 0
+        ? h(
+            "div",
+            { className: "byt-home-subgoals", role: "group", "aria-label": `Narrow ${state.goal}` },
+            subsShown.map((x) =>
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: `byt-home-goal small${state.sub === x.theme ? " on" : ""}`,
+                  "aria-pressed": state.sub === x.theme ? "true" : "false",
+                  onclick: () => pickSub(x.theme),
+                },
+                cap(x.theme),
+                h("span", { className: "byt-home-goal-n" }, String(x.videos))
+              )
+            ),
+            subs.length > SUB_SHOW
+              ? h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "byt-home-link",
+                    onclick: () => {
+                      allSubs = !allSubs;
+                      render();
+                    },
+                  },
+                  allSubs ? "Fewer" : `${subs.length - SUB_SHOW} more`
+                )
+              : null
+          )
+        : null;
+    const SHOW = 6;
+    const sorted = byCount(goals);
+    const shown = allGoals ? sorted : sorted.slice(0, SHOW);
+    if (state.goal && !shown.some((g) => g.theme === state.goal)) shown.push(sorted.find((g) => g.theme === state.goal));
+    return h(
+      "div",
+      { className: "byt-home-goals", role: "group", "aria-label": "Your goals" },
+      h("span", { className: "byt-home-goals-label", title: "Themes shared by the videos you rated well, opened and watched. The more they share, the higher they rank." }, "Your goals"),
+      shown.map((g) =>
+        h(
+          "button",
+          {
+            type: "button",
+            className: `byt-home-goal${state.goal === g.theme ? " on" : ""}`,
+            "aria-pressed": state.goal === g.theme ? "true" : "false",
+            title: `${g.videos} good video${g.videos === 1 ? "" : "s"} on ${g.theme}`,
+            // Each goal keeps its own colour (Aurora look, home.css).
+            style: `--byt-goal:${GOAL_COLORS[sorted.indexOf(g) % GOAL_COLORS.length]}`,
+            onclick: () => pick(g.theme),
+          },
+          cap(g.theme),
+          h("span", { className: "byt-home-goal-n" }, `${g.videos} good video${g.videos === 1 ? "" : "s"}`)
+        )
+      ),
+      goals.length > SHOW
+        ? h(
+            "button",
+            {
+              type: "button",
+              className: "byt-home-link",
+              onclick: () => {
+                allGoals = !allGoals;
+                render();
+              },
+            },
+            allGoals ? "Fewer" : `${goals.length - SHOW} more`
+          )
+        : null,
+      state.goal ? h("button", { type: "button", className: "byt-home-link", onclick: () => pick(state.goal) }, "Clear") : null,
+      subRow
+    );
+  }
+
+  // "Top picks": the five best videos for you right now, the best one
+  // big (Aurora look). They're not repeated in the shelves below.
+  // Same score: Sage's checked scores first, then Scout's, then quick
+  // guesses, so the big spot goes to a score the AI really checked.
+  const sure = (it) => {
+    const v = it.verdict || {};
+    return score(it) * 10 + (v.refined ? 2 : v.quick || v.rule ? 0 : 1);
+  };
+  // Top picks are drawn at random once per page load (so a refresh
+  // brings a new set, but nothing shuffles while you look) from videos
+  // that are still top quality: 8 and up as checked by the AI, or 7 and
+  // up that you rated up, not watched yet. Higher scores are a bit more likely, the
+  // last set is avoided when there are enough others, and goals are
+  // mixed so it isn't five of the same.
+  let drawn = null; // { key, ids }
+  const LAST_PICKS = "byt-last-picks";
+  const checked = (it) => {
+    const v = it.verdict || {};
+    if (v.user === "up" || v.user === "good") return score(it) >= 7;
+    return !v.quick && !v.rule && score(it) >= 8;
+  };
+  function drawPicks() {
+    const ok = (it) => !hiddenByYou(it) && musicOk(it) && onGoal(it) && kind(it) !== "junk" && !isWatched(it);
+    const key = `${state.goal}|${state.sub}|${settings.musicMode}`;
+    if (drawn && drawn.key === key) {
+      const kept = drawn.ids.map((id) => items.find((it) => it.id === id)).filter((it) => it && ok(it));
+      if (kept.length >= Math.min(3, drawn.ids.length)) return kept;
+    }
+    let pool = items.filter((it) => ok(it) && checked(it));
+    // Too few top videos (early days, or a small goal): best first, as before.
+    if (pool.length < 7) {
+      const list = items.filter(ok).sort((a, b) => sure(b) - sure(a) || byBest(a, b)).slice(0, 5);
+      drawn = { key, ids: list.map((it) => it.id) };
+      return list;
+    }
+    let last = [];
+    try {
+      last = JSON.parse(localStorage.getItem(LAST_PICKS) || "[]");
+    } catch (e) {
+      last = [];
+    }
+    const lastSet = new Set(last);
+    if (pool.filter((it) => !lastSet.has(it.id)).length >= 5) pool = pool.filter((it) => !lastSet.has(it.id));
+    const goalOf = (it) => goalsOf(it)[0] || themesOf(it)[0] || "";
+    const chosen = [];
+    const goalCount = new Map();
+    while (chosen.length < 5 && pool.length) {
+      const weights = pool.map((it) => {
+        const base = Math.pow(Math.max(1, score(it) - 6), 2) * (it.verdict && it.verdict.refined ? 1.3 : 1);
+        return base * Math.pow(0.35, goalCount.get(goalOf(it)) || 0);
+      });
+      let r = Math.random() * weights.reduce((x, y) => x + y, 0);
+      let i = 0;
+      while (i < pool.length - 1 && (r -= weights[i]) > 0) i++;
+      const it = pool.splice(i, 1)[0];
+      chosen.push(it);
+      goalCount.set(goalOf(it), (goalCount.get(goalOf(it)) || 0) + 1);
+    }
+    // The surest of the five gets the big spot.
+    chosen.sort((a, b) => sure(b) - sure(a) || byBest(a, b));
+    drawn = { key, ids: chosen.map((it) => it.id) };
+    try {
+      localStorage.setItem(LAST_PICKS, JSON.stringify(drawn.ids));
+    } catch (e) {
+      /* private mode: fine */
+    }
+    return chosen;
+  }
+
+  function picks(used) {
+    const list = drawPicks();
+    if (list.length < 3) return null;
+    for (const it of list) used.add(it.id);
+    const big = card(list[0]);
+    big.classList.add("big");
+    // A sharper picture for the big card.
+    const img = big.querySelector(".byt-home-thumb img");
+    if (img) img.src = img.src.replace("/mqdefault.jpg", "/hqdefault.jpg");
+    return h(
+      "section",
+      { className: "byt-home-picks" },
+      big,
+      h(
+        "div",
+        { className: "byt-home-picks-side" },
+        h(
+          "div",
+          { className: "byt-home-picks-side-in" },
+          list.slice(1).map((it) => {
+            // Title and meta side by side with the thumbnail.
+            const el = card(it);
+            const text = h("div", { className: "byt-home-text" });
+            for (const x of [...el.querySelectorAll(":scope > .byt-home-title, :scope > .byt-home-meta")]) text.append(x);
+            el.querySelector(":scope > .byt-home-thumb").after(text);
+            return el;
+          })
+        )
+      )
+    );
+  }
+
+  function homeView() {
+    const first = goalShelf();
+    const used = new Set();
+    const top = picks(used);
+    const shelves = [first, ...SHELVES]
+      .filter(Boolean)
+      .map((def) => shelf(def, used))
+      .filter(Boolean);
+    if (!shelves.length && state.goal) {
+      return h("div", { className: "byt-home-empty" }, h("p", null, "Nothing left to watch on this goal yet. Pick another, or browse YouTube's feed below."));
+    }
+    if (!shelves.length) {
+      return h(
+        "div",
+        { className: "byt-home-empty" },
+        h("h2", null, "Your shelves fill up as you browse"),
+        h(
+          "p",
+          null,
+          "Every video YouTube shows you gets sorted and saved on your Mac. Scroll the feed below or search for something, and the best ones will appear here."
+        )
+      );
+    }
+    return h("div", null, top, shelves);
+  }
+
+  // ---------- Library view ----------
+  // Library filter only (Tom rates to steer the scores, not to save
+  // videos, so there's no shelf for it).
+  const RATED_UP = { key: "liked", test: (it) => it.verdict && (it.verdict.user === "good" || it.verdict.user === "up") };
+  function filtered() {
+    const def = [...SHELVES, RATED_UP].find((s) => s.key === state.filter);
+    const len = LENGTHS.find((l) => l.key === state.length) || LENGTHS[0];
+    const q = state.search.trim().toLowerCase();
+    const list = items.filter(
+      (it) =>
+        kind(it) !== "junk" &&
+        !hiddenByYou(it) &&
+        musicOk(it) &&
+        (!def || def.test(it)) &&
+        onGoal(it) &&
+        len.test(seconds(it)) &&
+        (!state.hideWatched || !isWatched(it)) &&
+        (!q || `${it.title || ""} ${it.channel || ""}`.toLowerCase().includes(q))
+    );
+    const sorts = {
+      score: byBest,
+      seen: (a, b) => (b.lastSeen || 0) - (a.lastSeen || 0),
+      long: (a, b) => seconds(b) - seconds(a),
+      short: (a, b) => (seconds(a) || 1e9) - (seconds(b) || 1e9),
+    };
+    return list.sort(sorts[state.sort] || byBest);
+  }
+
+  function select(options, value, onChange, label) {
+    const el = h("select", { "aria-label": label, onchange: (e) => onChange(e.target.value) });
+    el.setAttribute("aria-label", label);
+    for (const o of options) el.append(h("option", { value: o.key, selected: o.key === value }, o.label));
+    return el;
+  }
+
+  function libraryView() {
+    const list = filtered();
+    const update = (patch) => {
+      Object.assign(state, patch, { shown: PAGE });
+      saveState();
+      render();
+    };
+    const search = h("input", {
+      type: "search",
+      className: "byt-home-search",
+      placeholder: "Search your library",
+      value: state.search,
+      oninput: (e) => {
+        state.search = e.target.value;
+        clearTimeout(search.timer);
+        search.timer = setTimeout(() => {
+          update({});
+          const again = document.querySelector(".byt-home-search");
+          if (again) {
+            again.focus();
+            again.setSelectionRange(again.value.length, again.value.length);
+          }
+        }, 250);
+      },
+    });
+    return h(
+      "div",
+      { className: "byt-home-library" },
+      h(
+        "div",
+        { className: "byt-home-chips", role: "radiogroup", "aria-label": "Kind" },
+        FILTERS.map((f) =>
+          h(
+            "button",
+            {
+              type: "button",
+              className: `byt-home-chip${state.filter === f.key ? " on" : ""}`,
+              onclick: () => update({ filter: f.key }),
+            },
+            f.icon && BYT_UI.iconChip ? BYT_UI.iconChip(f.icon) : null,
+            f.label
+          )
+        )
+      ),
+      h(
+        "div",
+        { className: "byt-home-tools" },
+        search,
+        select(LENGTHS, state.length, (v) => update({ length: v }), "Length"),
+        select(SORTS, state.sort, (v) => update({ sort: v }), "Sort"),
+        h(
+          "label",
+          { className: "byt-home-check" },
+          h("input", { type: "checkbox", checked: state.hideWatched, onchange: (e) => update({ hideWatched: e.target.checked }) }),
+          " Hide watched"
+        )
+      ),
+      h("p", { className: "byt-home-count" }, `${list.length} of ${total} saved videos${state.goal ? ` on ${state.sub || state.goal}` : ""}`),
+      list.length
+        ? h("div", { className: "byt-home-grid" }, list.slice(0, state.shown).map(card))
+        : h("div", { className: "byt-home-empty" }, h("p", null, "Nothing matches. Try another kind or length.")),
+      list.length > state.shown
+        ? h(
+            "button",
+            {
+              type: "button",
+              className: "byt-home-more",
+              onclick: () => {
+                state.shown += PAGE;
+                render();
+              },
+            },
+            `Show more (${list.length - state.shown} left)`
+          )
+        : null
+    );
+  }
+
+  // ---------- Page frame ----------
+  function greeting() {
+    const hour = new Date().getHours();
+    return hour < 5 ? "Good night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  }
+
+  function topBar() {
+    const tab = (view, label) =>
+      h(
+        "button",
+        {
+          type: "button",
+          className: `byt-home-tab${state.view === view ? " on" : ""}`,
+          onclick: () => {
+            state.view = view;
+            saveState();
+            render();
+          },
+        },
+        label
+      );
+    // The chosen tab's background slides over (springThumb, ui.js).
+    requestAnimationFrame(() => {
+      const nav = document.querySelector(`#${ROOT_ID} .byt-home-top nav`);
+      if (nav) BYT_UI.springThumb(nav, "home-tabs");
+    });
+    return h(
+      "div",
+      { className: "byt-home-top" },
+      state.view === "library"
+        ? h("h1", null, "Your library")
+        : h(
+            "div",
+            { className: "byt-home-hello" },
+            h("h1", null, greeting()),
+            goals.length ? h("p", null, `You've grown most in ${cap(goals[0].theme)} lately. Here's where to go next.`) : h("p", null, "What do you want to grow in today?")
+          ),
+      h(
+        "nav",
+        null,
+        tab("home", "Shelves"),
+        tab("library", "Library")
+      )
+    );
+  }
+
+  // YouTube's fixed top bar would cover our title and tabs: start below
+  // it. (The frosted strip for the feed's chips is shrunk in home.css.)
+  function clearTopBar(el) {
+    const bars = [...document.querySelectorAll("ytd-masthead, #masthead-container")]
+      .map((b) => b.getBoundingClientRect())
+      .filter((r) => r.height > 0 && r.top <= 1);
+    if (!bars.length) return;
+    const coverBottom = Math.max(...bars.map((r) => r.bottom));
+    const top = el.getBoundingClientRect().top + window.scrollY; // where we start on the page
+    el.style.paddingTop = `${Math.max(24, Math.round(coverBottom - top + 20))}px`;
+  }
+
+  function onHome() {
+    return location.pathname === "/" && settings.myHome;
+  }
+
+  function render() {
+    const browse = document.querySelector('ytd-browse[page-subtype="home"]');
+    let root = document.getElementById(ROOT_ID);
+    const active = onHome() && !state.feedOnly && browse;
+    document.documentElement.classList.toggle("byt-myhome", !!active);
+    if (!active) {
+      if (root) root.remove();
+      ensureButton();
+      return;
+    }
+    // YouTube's feed keeps loading below, filtered, so new videos keep
+    // arriving; the engine scores cards in [data-byt-harvest] first.
+    const grid = browse.querySelector("ytd-rich-grid-renderer");
+    if (grid) grid.setAttribute("data-byt-harvest", "");
+    const scrollY = window.scrollY;
+    const fresh = h(
+      "div",
+      { id: ROOT_ID },
+      topBar(),
+      goalStrip(),
+      state.view === "library" ? libraryView() : homeView(),
+      h(
+        "div",
+        { className: "byt-home-fresh" },
+        h("h2", null, "Fresh from YouTube"),
+        h("span", { className: "byt-home-note" }, "Filtered as usual. Everything here is sorted into your shelves.")
+      )
+    );
+    if (root) root.replaceWith(fresh);
+    else browse.prepend(fresh);
+    clearTopBar(fresh);
+    window.scrollTo(0, scrollY);
+    ensureButton();
+  }
+
+  async function show(force) {
+    if (!onHome()) return render();
+    await load(force);
+    render();
+  }
+
+  // A "My page" button next to the YouTube logo, on every page, so the
+  // page is one click away (and switches the feature on if it's off).
+  const BUTTON_ID = "byt-mypage";
+  // The Better YouTube mark: a stem with two leaves.
+  function sprout() {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    for (const [d, filled] of [
+      ["M12 21v-8.5", false],
+      ["M12 12.5C12 8 15 5 20.5 4.5 20.5 9.5 17 12.5 12 12.5z", true],
+      ["M12 15c0-3.6-2.6-6-7.5-6.2C4.5 12.6 7.2 15 12 15z", true],
+    ]) {
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("d", d);
+      path.setAttribute("fill", filled ? "currentColor" : "none");
+      path.setAttribute("stroke", filled ? "none" : "currentColor");
+      svg.append(path);
+    }
+    return svg;
+  }
+  function ensureButton() {
+    const start = document.querySelector("ytd-masthead #start");
+    if (!start) return;
+    let b = document.getElementById(BUTTON_ID);
+    if (!b) {
+      b = h(
+        "button",
+        {
+          type: "button",
+          id: BUTTON_ID,
+          title: "Your Sprout page: the best videos you've been shown",
+          onclick: async (e) => {
+            e.preventDefault();
+            // Already on it: the button switches back to YouTube's own home.
+            if (document.getElementById(ROOT_ID)) {
+              state.feedOnly = true;
+              render();
+              window.scrollTo(0, 0);
+              return;
+            }
+            Object.assign(state, { view: "home", feedOnly: false, shown: PAGE });
+            saveState();
+            if (!settings.myHome) {
+              settings = { ...settings, myHome: true };
+              await browser.storage.sync.set({ myHome: true });
+            }
+            if (location.pathname !== "/") location.assign("/");
+            else {
+              await show(true);
+              window.scrollTo(0, 0);
+            }
+          },
+        },
+        sprout(),
+        // On your page the button grows into the Sprout name where
+        // YouTube's logo was (home.css).
+        h("span", { className: "byt-mypage-word", "aria-hidden": "true" }, "Sprout")
+      );
+      b.setAttribute("aria-label", "Sprout: your page");
+      start.append(b);
+    }
+    const on = !!document.getElementById(ROOT_ID);
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.setAttribute("aria-label", on ? "Back to YouTube" : "Sprout: your page");
+    b.title = on
+      ? "Back to YouTube's home"
+      : "Your page: the best videos you've been shown";
+  }
+
+  // ---------- Music switch ----------
+  // All / No music / Only music, in YouTube's top bar next to the
+  // microphone, so it works on YouTube's pages and on yours. The cards
+  // carry data-byt-music; hide.css does the hiding.
+  const MUSIC_ID = "byt-music";
+  const NOTE = ["M9 18V5l11-2v13", "M6 21a3 3 0 100-6 3 3 0 000 6z", "M17 19a3 3 0 100-6 3 3 0 000 6z"];
+  const MUSIC_MODES = [
+    // Everything: a 2x2 grid of tiles.
+    { key: "all", title: "Show everything", paths: ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"] },
+    // No music: the note, struck through.
+    { key: "hide", title: "Hide music", paths: [...NOTE, "M3 3l18 18"] },
+    // Only music: the note.
+    { key: "only", title: "Only music", paths: NOTE },
+  ];
+  function glyph(paths) {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    for (const d of paths) {
+      const p = document.createElementNS(NS, "path");
+      p.setAttribute("d", d);
+      svg.append(p);
+    }
+    return svg;
+  }
+  function syncMusic() {
+    const mode = settings.musicMode || "all";
+    const html = document.documentElement;
+    html.classList.toggle("byt-music-hide", mode === "hide");
+    html.classList.toggle("byt-music-only", mode === "only");
+    const box = document.getElementById(MUSIC_ID);
+    if (!box) return;
+    const i = Math.max(0, MUSIC_MODES.findIndex((m) => m.key === mode));
+    const from = Number(box.style.getPropertyValue("--byt-i") || i);
+    box.style.setProperty("--byt-i", String(i));
+    // The thumb stretches the way it travels, then springs back (hide.css).
+    const thumb = box.querySelector(".byt-music-thumb");
+    if (thumb && from !== i) {
+      thumb.dataset.dir = i > from ? "right" : "left";
+      thumb.classList.remove("moving");
+      void thumb.offsetWidth; // restart the animation
+      thumb.classList.add("moving");
+    }
+    for (const b of box.querySelectorAll("button")) {
+      const on = b.dataset.mode === mode;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-checked", on ? "true" : "false");
+      b.tabIndex = on ? 0 : -1;
+    }
+  }
+  async function setMusic(key) {
+    if (settings.musicMode === key) return;
+    settings = { ...settings, musicMode: key };
+    syncMusic();
+    if (document.getElementById(ROOT_ID)) render();
+    await browser.storage.sync.set({ musicMode: key });
+  }
+  function ensureMusicSwitch() {
+    const center = document.querySelector("ytd-masthead #center");
+    if (!center || document.getElementById(MUSIC_ID)) return;
+    const box = h(
+      "div",
+      {
+        id: MUSIC_ID,
+        role: "radiogroup",
+        "aria-label": "Music videos",
+        // Arrow keys move between the three, like any radio group.
+        onkeydown: (e) => {
+          const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+          if (!step) return;
+          e.preventDefault();
+          const i = MUSIC_MODES.findIndex((m) => m.key === (settings.musicMode || "all"));
+          const next = MUSIC_MODES[(i + step + MUSIC_MODES.length) % MUSIC_MODES.length];
+          setMusic(next.key);
+          box.querySelector(`button[data-mode="${next.key}"]`)?.focus();
+        },
+      },
+      h("span", { className: "byt-music-thumb", "aria-hidden": "true" }),
+      MUSIC_MODES.map((m) =>
+        h(
+          "button",
+          {
+            type: "button",
+            role: "radio",
+            title: m.title,
+            "aria-label": m.title,
+            dataset: { mode: m.key },
+            onclick: (e) => {
+              e.preventDefault();
+              setMusic(m.key);
+            },
+          },
+          glyph(m.paths)
+        )
+      )
+    );
+    center.append(box);
+    syncMusic();
+  }
+
+  // The home container and the masthead appear late, and YouTube
+  // re-renders them.
+  let pending = false;
+  new MutationObserver(() => {
+    if (pending) return;
+    const needPage = onHome() && !state.feedOnly && !document.getElementById(ROOT_ID);
+    const needButton =
+      (!document.getElementById(BUTTON_ID) && document.querySelector("ytd-masthead #start")) ||
+      (!document.getElementById(MUSIC_ID) && document.querySelector("ytd-masthead #center"));
+    if (!needPage && !needButton) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      ensureButton();
+      ensureMusicSwitch();
+      if (needPage && document.querySelector('ytd-browse[page-subtype="home"]')) show(false);
+    });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+
+  document.addEventListener("yt-navigate-finish", () => {
+    state.feedOnly = false;
+    show(true);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && onHome()) show(false);
+  });
+
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== "sync") return;
+    const next = { ...settings };
+    for (const [key, change] of Object.entries(changes)) next[key] = change.newValue;
+    settings = BYT.withDefaults(next);
+    if ("myHome" in changes) show(true);
+    if ("musicMode" in changes) {
+      syncMusic();
+      if (document.getElementById(ROOT_ID)) render();
+    }
+  });
+
+  browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
+    settings = BYT.withDefaults(stored);
+    syncMusic();
+    ensureMusicSwitch();
+    show(true);
+  });
+})();
