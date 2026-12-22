@@ -110,7 +110,7 @@ html.byt-comments ytd-engagement-panel-section-list-renderer[target-id="engageme
 
 /* The music switch in the top bar (home.js): hide music, or show only
    music. Cards not sorted yet wait, hidden, while "only music" is on. */
-html.byt-music-hide [data-byt-music="1"],
+html.byt-music-hide [data-byt-music="1"]:not([data-byt-soft="1"]),
 html.byt-music-only [data-byt-verdict]:not([data-byt-music="1"]) {
   display: none !important;
 }
@@ -154,6 +154,34 @@ html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"][data-byt-soft="1"]::af
 }
 html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"][data-byt-soft="1"]:hover > :not(.byt-badge) {
   opacity: 0.2;
+}
+/* Music found while on screen or above it, with "No music" on: the same
+   quiet placeholder, so the feed doesn't jump. */
+html.byt-music-hide [data-byt-music="1"][data-byt-soft="1"] {
+  position: relative;
+}
+html.byt-music-hide [data-byt-music="1"][data-byt-soft="1"] > :not(.byt-badge) {
+  opacity: 0.06;
+  filter: blur(6px) grayscale(1);
+  pointer-events: none;
+}
+html.byt-music-hide [data-byt-music="1"][data-byt-soft="1"] > .byt-badge {
+  display: none !important;
+}
+html.byt-music-hide [data-byt-music="1"][data-byt-soft="1"]::after {
+  content: "Music, hidden by the music switch";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  text-align: center;
+  font: 400 1.3rem/1.5 "Roboto", "Arial", sans-serif;
+  color: #8a8a8a;
+  border: 1px dashed rgba(138, 138, 138, 0.35);
+  border-radius: 12px;
+  animation: byt-fade-in 0.5s ease both;
 }
 @keyframes byt-fade-in {
   from { opacity: 0; }

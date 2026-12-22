@@ -117,23 +117,27 @@
     // Music is up to the switch in the top bar (home.js, hide.css), not
     // to how picky the filter is; only your own "hide" still hides it.
     const music = !!(v.music || v.kind === "music");
-    card.dataset.bytMusic = music ? "1" : "";
     const junk = music ? v.user === "hide" : BYT_FILTER.shouldHide(v, settings.strictness);
-    // A video you can already see isn't pulled out of the grid (that made
-    // the page jump): it fades into a placeholder that keeps its space.
-    // Videos off screen are removed before you get to them.
-    if (junk && card.dataset.bytVerdict !== "junk") {
-      if (onScreen(card)) card.dataset.bytSoft = "1";
+    // A video you can see, or have scrolled past, isn't pulled out of the
+    // grid when its score arrives (that made the page jump, also when Sage
+    // re-scored something above you): it fades into a placeholder that
+    // keeps its space. Only videos still below the screen are removed.
+    // The same goes for music that the music switch hides.
+    const wasOut = card.dataset.bytVerdict === "junk" || card.dataset.bytMusic === "1";
+    if ((junk || music) && !wasOut) {
+      if (seenOrAbove(card)) card.dataset.bytSoft = "1";
       else delete card.dataset.bytSoft;
     }
-    if (!junk) delete card.dataset.bytSoft;
+    if (!junk && !music) delete card.dataset.bytSoft;
+    card.dataset.bytMusic = music ? "1" : "";
     card.dataset.bytVerdict = junk ? "junk" : "keep";
     card.dataset.bytReason = junk ? BYT_UI.filteredText(v) : "";
   }
 
-  function onScreen(el) {
+  // On screen or above it: removing it would move what you're looking at.
+  function seenOrAbove(el) {
     const r = el.getBoundingClientRect();
-    return (r.width || r.height) && r.bottom > 0 && r.top < window.innerHeight;
+    return !!(r.width || r.height) && r.top < window.innerHeight;
   }
 
   // Score badge with −/+ and a menu to correct the AI (drawn by ui.js).
