@@ -32,3 +32,33 @@ test("watch records count play time per day and mark done and abandoned", () => 
   assert.deepStrictEqual(w.days, { "2026-12-21": 30, "2026-12-22": 400 });
   assert.strictEqual(w.maxPos, 560);
 });
+
+test("only public places count as shown", () => {
+  // A pretend card: what it sits in, and what's on it.
+  const card = ({ inside = [], page = null, on = [] }) => ({
+    closest: (sel) => {
+      if (sel === "ytd-browse") return page && { getAttribute: () => page };
+      return sel.split(", ").some((s) => inside.includes(s)) ? {} : null;
+    },
+    querySelector: (sel) => (sel.split(", ").some((s) => on.includes(s)) ? {} : null),
+  });
+  const watch = { inside: ["ytd-watch-flexy"] };
+  assert.strictEqual(L.publicPlace(card({ page: "home" }), "/"), "home");
+  assert.strictEqual(L.publicPlace(card({ page: "subscriptions" }), "/feed/subscriptions"), "subs");
+  assert.strictEqual(L.publicPlace(card({ page: "channels" }), "/@someone/videos"), "channel");
+  assert.strictEqual(L.publicPlace(card(watch), "/watch"), "sidebar");
+  // History, playlists, search, and pages it doesn't know.
+  for (const p of ["/feed/history", "/playlist", "/feed/you", "/results", "/feed/library"]) {
+    assert.strictEqual(L.publicPlace(card({ page: "home" }), p), null, p);
+  }
+  // YouTube changed the address before the page: still the history page.
+  assert.strictEqual(L.publicPlace(card({ page: "history" }), "/"), null);
+  assert.strictEqual(L.publicPlace(card({ page: "history" }), "/watch"), null);
+  assert.strictEqual(L.publicPlace(card({ page: "home", inside: ["[hidden]"] }), "/"), null);
+  assert.strictEqual(L.publicPlace(card({ inside: ["ytd-watch-flexy", "ytd-playlist-panel-renderer"] }), "/watch"), null);
+  assert.strictEqual(L.publicPlace(card({ page: "home", on: ["ytd-thumbnail-overlay-resume-playback-renderer"] }), "/"), null);
+
+  const once = L.mergeSeen(null, { id: "a", title: "A", shownOn: "home" }, "home", 1);
+  assert.deepStrictEqual(L.mergeSeen(once, { id: "a", shownOn: null }, "other", 2).shown, { home: 1 });
+  assert.strictEqual(L.mergeSeen(null, { id: "b", title: "B" }, "home", 1).shown, undefined);
+});

@@ -27,7 +27,7 @@ const area = (store) => ({
   remove: async (keys) => [].concat(keys).forEach((k) => delete store[k]),
 });
 
-const lib = (id, more) => ({ id, title: `Title ${id}`, channel: "Channel", durationSec: 600, durationText: "10:00", where: { home: 1 }, ...more });
+const lib = (id, more) => ({ id, title: `Title ${id}`, channel: "Channel", durationSec: 600, durationText: "10:00", where: { home: 1 }, shown: { home: 1 }, ...more });
 const learn = { score: 7, kind: "learn", quality: "mid", goals: ["history"], model: "gemma4:e2b-it-qat", pv: 2 };
 
 // neutral: what the AI says when it isn't shown your marks.
@@ -115,7 +115,7 @@ test("shares only good neutral scores, made without your marks", async () => {
     "lib:marked": lib("marked"), "s6:marked": { score: 1, user: "hide", ai: { ...learn }, aiScore: 7 },
     "lib:low": lib("low"), "s6:low": { ...learn, kind: "light", score: 4 },
     "lib:song": lib("song"), "s6:song": { score: 5, kind: "music", music: true, model: "m" },
-    "lib:opened": lib("opened", { where: { direct: 2 } }), "s6:opened": { ...learn },
+    "lib:opened": lib("opened", { where: { direct: 2, other: 1, home: 1 }, shown: undefined }), "s6:opened": { ...learn },
     "watch:good": { id: "good", opens: 3, played: 500, maxPos: 590, durationSec: 600 },
   };
   const app = start({ local, neutral: (t) => (t === "taste" ? "light:mid" : "learn:mid") });
@@ -150,6 +150,40 @@ test("shares only good neutral scores, made without your marks", async () => {
   local["nt:good"] = { ...local["nt:good"], kind: "light", score: 4 };
   await vm.runInContext("BYT_SHARE_SEND()", app.context);
   assert.ok(!app.list.has("good"));
+});
+
+test("fiction that looks like a deep dive isn't shared", () => {
+  const neutral = { score: 9, kind: "deep", quality: "high", goals: ["science"], model: "m", pv: 2, level: 2 };
+  assert.strictEqual(S.record(lib("a"), neutral, { ...learn, themes: ["science fiction", "lore"] }), null);
+  assert.strictEqual(S.record(lib("a"), neutral, { ...learn, themes: ["physics"] }).score, 9);
+});
+
+test("sharing stays off when it's switched off while videos are being sent", async () => {
+  for (let i = 0; i < 12; i++) {
+    const local = { share: { on: true, joined: true, token: "f".repeat(64) } };
+    for (let n = 0; n < 350; n++) Object.assign(local, { [`lib:${n}`]: lib(String(n)), [`nt:${n}`]: { ...learn, level: 2 } });
+    const app = start({ local });
+    const { local: store } = app.context.browser.storage;
+    for (const m of ["get", "set"]) {
+      const real = store[m];
+      store[m] = async (q) => (await sleep(1), real(q));
+    }
+    // Switched off a little later each time after the first request.
+    let off;
+    const real = app.context.fetch;
+    app.context.fetch = async (url, init) => {
+      const answer = await real(url, init);
+      if (String(url).endsWith("/scores")) off ||= sleep(i / 2).then(() => app.send("shareSet", { on: false }));
+      return answer;
+    };
+    const sending = vm.runInContext("BYT_SHARE_SEND()", app.context);
+    await until(() => off);
+    await off;
+    const sent = app.list.size;
+    await sending;
+    assert.strictEqual(local.share.on, false, `run ${i}`);
+    assert.ok(app.list.size <= sent + 100, "at most the request already on its way");
+  }
 });
 
 test("guesses don't count as your AI's score", () => {

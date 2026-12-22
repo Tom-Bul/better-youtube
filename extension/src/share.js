@@ -10,7 +10,8 @@
 //
 // Sent per video: YouTube's id, title, channel, length, upload time, and the
 // neutral score, kind, goal, themes and model. Never sent: what you watched,
-// your goals, your own marks, or videos only you opened from a link.
+// your goals, your own marks, or videos known only from a link, a search,
+// your history or a playlist.
 //
 // Loaded after background.js and uses its helpers; the pure part at the top
 // is shared with the tests.
@@ -24,9 +25,11 @@
 (function (root) {
   const F = typeof module !== "undefined" && module.exports ? require("./filter.js") : root.BYT_FILTER;
 
-  // Videos YouTube itself put on a page. One known only from a direct link
-  // would say that you opened it, and it may be unlisted.
-  const shownByYouTube = (lib) => Object.entries(lib.where || {}).some(([where, n]) => where !== "direct" && n > 0);
+  // Only videos YouTube showed you in a public place (BYT_LIBRARY.
+  // publicPlace), never ones known just from a link, your history or a
+  // playlist: those would say what you watch, and may be unlisted. The older
+  // "where" counts can't be used: they missed page changes within a tab.
+  const shownByYouTube = (lib) => Object.values(lib.shown || {}).some((n) => n > 0);
 
   const GOOD = 6; // what's shared
   const WORTH_ASKING = 5; // your score from which the neutral one is asked
@@ -43,7 +46,9 @@
   // Themes come from the video's full check: they say what it's about.
   function record(lib, neutral, ai) {
     if (!lib || !lib.id || !lib.title || !neutral || neutral.music || !shownByYouTube(lib)) return null;
-    const v = F.capScore(neutral);
+    // With the full check's themes, which tell fiction from real subjects.
+    const themes = (ai && Array.isArray(ai.themes) && ai.themes) || neutral.themes;
+    const v = F.capScore(themes ? { ...neutral, themes } : neutral);
     if (!v.kind || !(v.score >= GOOD)) return null;
     const out = { id: lib.id, title: lib.title, channel: lib.channel || "", score: v.score, kind: v.kind };
     if (v.quality) out.quality = v.quality;
@@ -140,10 +145,16 @@
   const CONSENT = ["websiteContent", "browsingActivity"];
 
   const getShare = async () => (await browser.storage.local.get({ share: {} })).share || {};
-  const setShare = async (change) => {
-    const next = { ...(await getShare()), ...change };
-    await browser.storage.local.set({ share: next });
-    return next;
+  // One change at a time: each reads the record before writing it, and two
+  // at once could switch sharing back on.
+  let changes = Promise.resolve();
+  const setShare = (change) => {
+    const job = async () => {
+      const next = { ...(await getShare()), ...change };
+      await browser.storage.local.set({ share: next });
+      return next;
+    };
+    return (changes = changes.then(job, job));
   };
 
   async function request(path, body) {
@@ -357,6 +368,7 @@
       if (!share.token) return { ok: true, removed: 0 };
       try {
         const { removed } = await request("forget", { token: share.token });
+        await changes;
         await browser.storage.local.remove(["share", "shareSent", "shared"]);
         log({ type: "shared-deleted", videos: removed });
         return { ok: true, removed };

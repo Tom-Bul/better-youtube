@@ -6,7 +6,8 @@
 // Storage (storage.local):
 //   lib:<id>   { id, title, channel, durationSec, durationText, views,
 //                viewsText, ageText, uploadedAt, firstSeen, lastSeen,
-//                seenCount, where: { home: n, ... }, lastWhere }
+//                seenCount, where: { home: n, ... }, lastWhere,
+//                shown: { home: n, ... } public places only, see publicPlace }
 //   watch:<id> { id, opens, firstOpened, lastOpened, maxPos, durationSec,
 //                played, done, days: { "YYYY-MM-DD": seconds } }
 
@@ -25,6 +26,23 @@
     if (p.startsWith("/feed/subscriptions")) return "subs";
     if (/^\/(@|channel\/|c\/|user\/)/.test(p)) return "channel";
     return "other";
+  }
+
+  // The public place a card is on right now ("home", "sidebar", "subs",
+  // "channel"), or null. Only videos seen in one may ever be shared (see
+  // share.js), so anything doubtful is null: your history, playlists such
+  // as Watch later, search (a pasted link finds unlisted videos), a video
+  // YouTube marks as partly watched, and pages YouTube keeps hidden in the
+  // tab after you moved on, whose address is no longer the tab's.
+  const SHARED_PAGES = { home: "home", subscriptions: "subs", channels: "channel" };
+  function publicPlace(card, path) {
+    const where = whereFromPath(path);
+    if (!["home", "sidebar", "subs", "channel"].includes(where)) return null;
+    if (card.closest("[hidden], ytd-playlist-panel-renderer, ytd-miniplayer")) return null;
+    if (card.querySelector("ytd-thumbnail-overlay-resume-playback-renderer, yt-thumbnail-overlay-progress-bar-view-model")) return null;
+    const page = card.closest("ytd-browse");
+    if (where === "sidebar") return !page && card.closest("ytd-watch-flexy") ? where : null;
+    return page && SHARED_PAGES[page.getAttribute("page-subtype")] === where ? where : null;
   }
 
   function seconds(duration) {
@@ -91,6 +109,7 @@
     r.seenCount = (r.seenCount || 0) + 1;
     r.where[where] = (r.where[where] || 0) + 1;
     r.lastWhere = where;
+    if (video.shownOn) r.shown = { ...(r.shown || {}), [video.shownOn]: ((r.shown || {})[video.shownOn] || 0) + 1 };
     return r;
   }
 
@@ -197,7 +216,7 @@
 
   const api = {
     rankThemes,
-    LIB, WATCH, libKey, watchKey, whereFromPath, seconds, parseViews, parseAge,
+    LIB, WATCH, libKey, watchKey, whereFromPath, publicPlace, seconds, parseViews, parseAge,
     mergeSeen, mergeWatch, isWatched, isAbandoned, watchedFraction, query, day,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
