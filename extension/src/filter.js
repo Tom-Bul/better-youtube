@@ -13,7 +13,9 @@
   // Bumped when the prompt's rules change in a way that should reach saved
   // scores: Sage checks older ones again (only those the change affects).
   // 2: films/games analysis is light, "high" is rare, 10 needs Sage.
-  const PROMPT_VERSION = 2;
+  // 3: Tom's categories: learn, make, think, news, fun, music, junk
+  //    (deep dive and gaming are gone), and a "top" rating.
+  const PROMPT_VERSION = 3;
   // Scores saved before 0.8.1 don't say which model gave them; it was this one.
   const LEGACY_MODEL = "gemma3:4b";
   const OLD_MODEL = "old model";
@@ -29,33 +31,38 @@
 
   // The model sorts each video into a kind instead of picking a number:
   // small models asked for 0-10 hedged at 6 for almost everything, while a
-  // kind is a clearer question. Each kind has a fixed score, so the
-  // strictness levels mean something: Lenient hides junk, Balanced also
-  // hides nothing else, Growth only keeps just "learn" and "deep".
-  // Each kind owns a band of scores, and the model also says how good the
-  // video is for its kind (low, mid, high), which picks the score in the
-  // band. So scores tell videos of one kind apart, and the bands keep the
-  // strictness levels meaningful: Lenient (below 3) hides junk, Balanced
-  // (below 4) also hides low-effort entertainment, gaming and news, and
-  // Growth only (below 6) keeps just learning and deep dives.
+  // kind is a clearer question. A kind answers "what do I get from this
+  // video?" (Tom's categories, 0.28.0). Each kind owns a band of scores,
+  // and the model also says how good the video is for its kind (low, mid,
+  // high, top), which picks the score in the band. So the strictness
+  // levels mean something: Lenient (below 3) hides junk, Balanced (below 4)
+  // also hides low-effort fun and news, and Growth only (below 6) keeps
+  // just learn, make and think.
+  // "light" is the stored key for what's shown as "fun", so saved scores
+  // and marks didn't need rewriting.
   const KINDS = {
-    junk: { scores: [0, 1, 2], label: "junk" },
-    light: { scores: [3, 4, 5], label: "entertainment" },
-    gaming: { scores: [3, 4, 5], label: "gaming" },
-    news: { scores: [3, 4, 5], label: "news & commentary" },
-    learn: { scores: [6, 7, 8], label: "learning" },
-    // A 10 is earned on top of "high" (see capScore), not given by the band.
-    deep: { scores: [7, 8, 9], label: "deep dive" },
-    music: { scores: [5, 5, 5], label: "music" },
+    junk: { scores: [0, 1, 2, 2], label: "junk", word: "junk" },
+    light: { scores: [3, 4, 5, 5], label: "fun", word: "fun" },
+    news: { scores: [3, 4, 5, 5], label: "news", word: "news" },
+    // 9 and 10 are earned on top (growthScore), not given by the band.
+    learn: { scores: [6, 7, 8, 8], label: "learn", word: "learn" },
+    make: { scores: [6, 7, 8, 8], label: "make", word: "make" },
+    think: { scores: [6, 7, 8, 8], label: "think", word: "think" },
+    music: { scores: [5, 5, 5, 5], label: "music", word: "music" },
   };
   for (const k of Object.values(KINDS)) k.score = k.scores[1];
-  const QUALITIES = ["low", "mid", "high"];
+  const QUALITIES = ["low", "mid", "high", "top"];
   const KIND_NAMES = Object.keys(KINDS);
-  // What the model may answer: "learn:high", ..., and plain "music".
+  // The kinds that count as growth: what "Growth only" keeps.
+  const GROWTH = ["learn", "make", "think"];
+  // What the model may answer: "learn:high", "fun:mid", ..., and "music".
   const ANSWERS = [
-    ...KIND_NAMES.filter((k) => k !== "music").flatMap((k) => QUALITIES.map((q) => `${k}:${q}`)),
+    ...KIND_NAMES.filter((k) => k !== "music").flatMap((k) => QUALITIES.map((q) => `${KINDS[k].word}:${q}`)),
     "music",
   ];
+  // Before 0.28.0: "deep" (deep dive) and "gaming" were kinds too. Saved
+  // verdicts keep them; modern() renames them when they're read.
+  const THINK_GOALS = new Set(["philosophy", "psychology", "self-improvement", "politics & society"]);
 
   // Broad goals: every video is put in one, so a few goals cover most of
   // what you watch. The specific themes of a full check ("roman history")
@@ -71,17 +78,17 @@
   const GOAL_BY_LOWER = Object.fromEntries(GOALS.map((g) => [g.toLowerCase(), g]));
 
   // Kept short: on a laptop every prompt token costs time on each request.
-  const SYSTEM_PROMPT = `You sort YouTube videos for someone who wants to grow, not to be hooked. For each video pick ONE kind:
+  const SYSTEM_PROMPT = `You sort YouTube videos for someone who wants to grow, not to be hooked. For each video pick ONE kind, by what the viewer gets from it:
 junk: rage-bait, outrage/"DESTROYED"/"DISMANTLES" debates, drama, gossip, clickbait, pranks, memes, compilations, reaction videos, shouting titles; conspiracy and fear hooks ("They hid...", "nobody is telling you"); streamer and YouTuber drama; pseudo-science (manifestation, frequency healing, astrology); meme and slang origins; vague AI hype ("EVERYTHING changes now").
-light: entertainment, comedy, vlogs, film/TV/product reviews and recaps, trailers, challenges, sports highlights; analysis, theories, lore and video essays about films, TV, games, books or fandoms (even long, smart ones).
-gaming: let's plays, game reviews, speedruns, "I played 100% of...", game lore.
-news: news, tech/AI news, opinion and commentary, interviews about current events.
-learn: teaches a skill or explains science, history, maths, engineering, ideas; serious how-to; making-of and craft.
-deep: lectures, documentaries, long thoughtful conversations, in-depth essays on real-world subjects (science, history, philosophy, society). Not about films, games or fiction: that is light.
-music: songs, albums, DJ mixes, jazz/lo-fi/ambient/study playlists, concerts. (A documentary or lesson ABOUT music is learn or deep.)
-Judge the substance, not the volume: a loud word ("INSANE", "MASSIVE") on a real topic is still learn or news; junk is when the hook IS the content. Use the length: a clip under 2 minutes is rarely learn or deep. A description, when given, says more than the title.
-Examples: "Pro-Choice Student DESTROYED by Logic!" junk:low. "I Played 100% of Some Game" gaming:mid. "Movie Reaction! First Time Watching" junk:mid. "Dune Part Three review" light:mid. "How Index Funds Work" learn:mid. "The Making of Outer Wilds - Documentary" learn:high. "The Fall of Rome, Explained (3-hour documentary)" deep:mid.
-Then say how good it is for its kind: low (lazy, padded, clickbait-y), mid (ordinary, and most videos are mid), high (only the rare best: exceptional work from a real expert, rich in substance; when unsure, it is mid). Music gets no rating.
+fun: anything made to entertain: comedy, vlogs, games and let's plays, trailers, challenges, sports highlights; and all talk about films, TV, games, books or fandoms: reviews, recaps, theories, lore, a story or character explained, video essays (even long, smart ones).
+news: only matters now and is old in a few months: current events, politics of the day, launches, new products and AI models, predictions, "what's new", commentary on any of these.
+learn: explains how the world works: science, history, maths, technology, economics, nature, how something came to be.
+make: shows something being made or done: tutorials, how-to, building, coding, devlogs, crafts, cooking, design, film-making and behind the scenes.
+think: ideas and how to live: philosophy, psychology, faith, society, self-improvement; lectures, interviews and long conversations with a thoughtful person.
+music: songs, albums, DJ mixes, jazz/lo-fi/ambient/study playlists, concerts. (A documentary or lesson ABOUT music is learn.)
+Judge the substance, not the volume: a loud word ("INSANE", "MASSIVE") on a real topic isn't junk; junk is when the hook IS the content. Use the length: a clip under 2 minutes rarely teaches much. A description, when given, says more than the title.
+Examples: "Pro-Choice Student DESTROYED by Logic!" junk:low. "I Played 100% of Some Game" fun:mid. "Dune Part Three review" fun:mid. "New AI model tested" news:mid. "How Index Funds Work" learn:mid. "The Fall of Rome, Explained" learn:mid. "Building a Cabin by Hand" make:mid. "Game devlog #4" make:mid. "What Makes a Good Life? A Conversation" think:mid.
+Then say how good it is for its kind: low (lazy, padded, clickbait-y), mid (ordinary, and most videos are mid), high (rare: excellent work from someone who really knows the subject; when unsure, it is mid), top (one in fifty: the video you would tell a friend to drop everything for; almost never). Music gets no rating.
 Also give each video's broad goal area, the one that fits best from: ${GOALS.join(", ")}.`;
 
   // How to answer. Plain lines are the fast way: every token the model
@@ -90,11 +97,11 @@ Also give each video's broad goal area, the one that fits best from: ${GOALS.joi
   // stays as the fallback for a model that can't keep to the lines.
   const ANSWER_LINES = `
 Answer with one line per video and nothing else: its key, kind:rating, goal. Like this:
-v0 gaming:mid games
+v0 fun:mid games
 v1 learn:high history
 v2 music entertainment`;
   const ANSWER_JSON = `
-Reply with JSON only, like {"v0": "gaming:mid", "g0": "games", "v1": "learn:high", "g1": "history", "v2": "music", "g2": "entertainment"}.`;
+Reply with JSON only, like {"v0": "fun:mid", "g0": "games", "v1": "learn:high", "g1": "history", "v2": "music", "g2": "entertainment"}.`;
 
   // Scores are keyed by video id ("v0", "v1", ...) so a skipped or extra
   // item can't shift every score onto the wrong video.
@@ -120,7 +127,7 @@ Reply with JSON only, like {"v0": "gaming:mid", "g0": "games", "v1": "learn:high
     const lines = corrections.map(
       (c) =>
         `"${clean(c.title, 100)}" (${clean(c.channel, 40) || "?"}): ${
-          c.kind && KINDS[c.kind] ? c.kind : c.vote === "good" ? "worth keeping" : "junk"
+          c.kind && KINDS[modernKind(c.kind, c.goals)] ? KINDS[modernKind(c.kind, c.goals)].word : c.vote === "good" ? "worth keeping" : "junk"
         }`
     );
     return `\nThis viewer's own verdicts on similar videos (follow their taste):\n${lines.join("\n")}`;
@@ -261,7 +268,13 @@ Then one more line: themes: topic, topic`;
   const MUSIC = { score: 5, music: true, kind: "music" };
   // Names a model may write instead of the kind (plain lines aren't held
   // to the list the way JSON is).
-  const KIND_ALIASES = { learning: "learn", entertainment: "light", game: "gaming", games: "gaming", songs: "music", song: "music" };
+  const KIND_ALIASES = {
+    fun: "light", entertainment: "light", gaming: "light", game: "light", games: "light",
+    learning: "learn", deep: "learn",
+    making: "make", "how-to": "make", howto: "make",
+    thinking: "think", ideas: "think",
+    songs: "music", song: "music",
+  };
   // A kind ("learn") or, from older answers, a number.
   function verdictFor(value) {
     const [said, quality = "mid"] = String(value).toLowerCase().split(":");
@@ -365,37 +378,89 @@ Then one more line: themes: topic, topic`;
   const userLiked = (v) => !!v && (v.user === "good" || v.user === "up");
   const userDisliked = (v) => !!v && (v.user === "junk" || v.user === "down" || v.user === "hide");
 
-  // A 10 is rare: a deep dive that Sage (under the current rules) and
-  // Scout, each on its own, judged top quality. Otherwise the deep band is
-  // low 7, mid 8, high 9. Applied to saved scores when they're read, so
-  // older ones follow without being scored again (they were 8/9/10).
-  function scoutSaidHigh(v) {
-    if (v.fastQuality) return v.fast === "deep" && v.fastQuality === "high";
-    return v.fast === "deep" && v.fastScore >= 10; // before fastQuality: 10 was deep:high
+  // ---- Kinds before 0.28.0, renamed on read (storage is never rewritten,
+  // so an older zip can still read it and old backups restore as they are).
+  // gaming -> fun (goal "games" if it had none); deep -> think when its goal
+  // is about ideas and how to live, else learn.
+  function modernKind(kind, goals) {
+    if (kind === "gaming") return "light";
+    if (kind === "deep") return THINK_GOALS.has(Array.isArray(goals) ? goals[0] : null) ? "think" : "learn";
+    return kind;
   }
-  // Fiction isn't a deep dive, however smart the analysis (Tom: game and
-  // movie analysis kept landing at 9-10, and the models don't hold to the
-  // rule). A deep dive whose own themes or goal say films, games or fiction
-  // counts as entertainment. Real science, history and making-of don't
-  // match: "filmmaking" or "physics" aren't fiction words.
+  function modern(v) {
+    if (!v || (v.kind !== "deep" && v.kind !== "gaming")) return v;
+    const out = { ...v, kind: modernKind(v.kind, v.goals), was: v.kind };
+    if (v.kind === "gaming" && !(Array.isArray(v.goals) && v.goals.length)) out.goals = ["games"];
+    return out;
+  }
+
+  // Fiction isn't growth, however smart the analysis (Tom: game and movie
+  // analysis kept landing at 9-10, and the models don't hold to the rule).
+  // A learn or think video whose own themes or goal say films, games or
+  // fiction counts as fun. Never "make": film-making and game development
+  // are real making. Real science, history and making-of don't match:
+  // "filmmaking" or "physics" aren't fiction words.
   const FICTION = /\b(science fiction|sci-?fi|fantasy|fiction|cosmic horror|horror|films?|movies?|cinema|tv( series| shows?)?|television|anime|manga|comics?|video ?games?|gaming|lore|fandoms?|novels?)\b/i;
-  function fictionDeep(v) {
-    if (v.kind !== "deep") return false;
+  function aboutFiction(v, kinds) {
+    if (!kinds.includes(v.kind)) return false;
     const goal = Array.isArray(v.goals) ? v.goals[0] : null;
     if (goal === "games" || goal === "entertainment") return true;
     return (Array.isArray(v.themes) ? v.themes : []).some((t) => FICTION.test(String(t)));
   }
-  function capScore(v) {
-    if (v && !v.user && !v.music && fictionDeep(v)) {
-      const q = QUALITIES.includes(v.quality) ? v.quality : "mid";
-      return { ...v, kind: "light", quality: q, score: KINDS.light.scores[QUALITIES.indexOf(q)], fiction: true };
-    }
-    if (!v || v.user || v.music || v.kind !== "deep" || !QUALITIES.includes(v.quality)) {
-      return v && !v.user && !v.music && v.score > 9 ? { ...v, score: 9 } : v;
-    }
-    const top = v.quality === "high" && !!v.refined && (v.pv || 1) >= PROMPT_VERSION && scoutSaidHigh(v);
-    const score = top ? 10 : KINDS.deep.scores[QUALITIES.indexOf(v.quality)];
+  const asFun = (v) => {
+    const q = QUALITIES.includes(v.quality) ? v.quality : "mid";
+    return { ...v, kind: "light", quality: q, score: KINDS.light.scores[QUALITIES.indexOf(q)], fiction: true };
+  };
+
+  // Learn, make and think: low 6, mid 7, high 8. 9 and 10 need both AIs
+  // (Scout and Sage, each on its own). Kept in one function so the rule
+  // can be tuned on its own.
+  const atLeast = (q, min) => QUALITIES.indexOf(q) >= QUALITIES.indexOf(min);
+  function growthScore(v) {
+    const q = QUALITIES.includes(v.quality) ? v.quality : "mid";
+    const band = KINDS[v.kind].scores[QUALITIES.indexOf(q)];
+    if (!v.refined || (v.pv || 1) < PROMPT_VERSION) return band; // Scout alone: 8 at most
+    // Both must agree it's a growth video (learn, make or think), and rate it.
+    if (!GROWTH.includes(modernKind(v.fast, v.goals))) return band;
+    if ((v.fastPv || 1) < PROMPT_VERSION) return band; // Scout's vote from older rules: asked again (scoutVote)
+    const scout = v.fastQuality;
+    if (q === "top" && scout === "top") return 10;
+    if (atLeast(q, "high") && atLeast(scout, "high")) return 9;
+    return band;
+  }
+
+  // Scores from before prompt version 3 keep what they showed before the
+  // categories changed (no jump on update day) until they're checked again:
+  // the deep band was 7/8/9, and a 10 needed Sage (prompt 2) and Scout to
+  // both say deep:high.
+  function legacyScore(v) {
+    if (!v || v.user || v.music) return v;
+    if (v.kind === "deep" && aboutFiction(v, ["deep"])) return asFun(v);
+    if (v.kind !== "deep" || !["low", "mid", "high"].includes(v.quality)) return v.score > 9 ? { ...v, score: 9 } : v;
+    const scoutHigh = v.fastQuality ? v.fast === "deep" && v.fastQuality === "high" : v.fast === "deep" && v.fastScore >= 10;
+    const top = v.quality === "high" && !!v.refined && (v.pv || 1) >= 2 && scoutHigh;
+    const score = top ? 10 : [7, 8, 9][["low", "mid", "high"].indexOf(v.quality)];
     return score === v.score ? v : { ...v, score };
+  }
+
+  // Every saved or new verdict goes through here before it's shown or
+  // used: old kinds renamed, old scores kept, new ones scored by the rules
+  // above. Your own marks only get the rename; their score is yours.
+  function capScore(v) {
+    if (!v) return v;
+    if (v.user || v.music) return modern(v);
+    if ((v.pv || 1) < PROMPT_VERSION) return modern(legacyScore(v));
+    v = modern(v);
+    if (aboutFiction(v, ["learn", "think"])) return asFun(v);
+    if (GROWTH.includes(v.kind)) {
+      const score = growthScore(v);
+      return score === v.score ? v : { ...v, score };
+    }
+    if (KINDS[v.kind] && QUALITIES.includes(v.quality)) {
+      const score = KINDS[v.kind].scores[QUALITIES.indexOf(v.quality)];
+      return score === v.score ? v : { ...v, score };
+    }
+    return v.score > 8 ? { ...v, score: 8 } : v;
   }
 
   function forModel(verdict, model) {
@@ -411,7 +476,7 @@ Then one more line: themes: topic, topic`;
   }
 
   // Music is never filtered, except in "Growth only", which keeps only
-  // learning and deep dives.
+  // learn, make and think.
   function shouldHide(verdict, strictness) {
     if (!verdict) return false;
     if (verdict.user === "hide") return true;
@@ -494,6 +559,12 @@ Then one more line: themes: topic, topic`;
     scoreKey,
     PROMPT_VERSION,
     capScore,
+    modern,
+    modernKind,
+    growthScore,
+    GROWTH,
+    QUALITIES,
+    ANSWERS,
     GOALS,
     DEFAULT_REVIEW_MODEL,
     userLiked,
