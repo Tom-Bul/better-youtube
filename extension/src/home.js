@@ -509,20 +509,7 @@
         "nav",
         null,
         tab("home", "Shelves"),
-        tab("library", "Library"),
-        h(
-          "button",
-          {
-            type: "button",
-            className: "byt-home-tab",
-            title: "Show YouTube's own feed for this visit",
-            onclick: () => {
-              state.feedOnly = true;
-              render();
-            },
-          },
-          "YouTube's feed"
-        )
+        tab("library", "Library")
       )
     );
   }
