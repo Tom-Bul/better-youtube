@@ -652,17 +652,21 @@
   // microphone, so it works on YouTube's pages and on yours. The cards
   // carry data-byt-music; hide.css does the hiding.
   const MUSIC_ID = "byt-music";
+  const NOTE = ["M9 18V5l11-2v13", "M6 21a3 3 0 100-6 3 3 0 000 6z", "M17 19a3 3 0 100-6 3 3 0 000 6z"];
   const MUSIC_MODES = [
-    { key: "all", label: "All", title: "Show everything" },
-    { key: "hide", label: "No music", title: "Hide music videos and mixes" },
-    { key: "only", label: "Music", title: "Show only music" },
+    // Everything: a 2x2 grid of tiles.
+    { key: "all", title: "Show everything", paths: ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"] },
+    // No music: the note, struck through.
+    { key: "hide", title: "Hide music", paths: [...NOTE, "M3 3l18 18"] },
+    // Only music: the note.
+    { key: "only", title: "Only music", paths: NOTE },
   ];
-  function note() {
+  function glyph(paths) {
     const NS = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(NS, "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("aria-hidden", "true");
-    for (const d of ["M9 18V5l11-2v13", "M6 21a3 3 0 100-6 3 3 0 000 6z", "M17 19a3 3 0 100-6 3 3 0 000 6z"]) {
+    for (const d of paths) {
       const p = document.createElementNS(NS, "path");
       p.setAttribute("d", d);
       svg.append(p);
@@ -676,19 +680,52 @@
     html.classList.toggle("byt-music-only", mode === "only");
     const box = document.getElementById(MUSIC_ID);
     if (!box) return;
+    const i = Math.max(0, MUSIC_MODES.findIndex((m) => m.key === mode));
+    const from = Number(box.style.getPropertyValue("--byt-i") || i);
+    box.style.setProperty("--byt-i", String(i));
+    // The thumb stretches the way it travels, then springs back (hide.css).
+    const thumb = box.querySelector(".byt-music-thumb");
+    if (thumb && from !== i) {
+      thumb.dataset.dir = i > from ? "right" : "left";
+      thumb.classList.remove("moving");
+      void thumb.offsetWidth; // restart the animation
+      thumb.classList.add("moving");
+    }
     for (const b of box.querySelectorAll("button")) {
       const on = b.dataset.mode === mode;
       b.classList.toggle("on", on);
       b.setAttribute("aria-checked", on ? "true" : "false");
+      b.tabIndex = on ? 0 : -1;
     }
+  }
+  async function setMusic(key) {
+    if (settings.musicMode === key) return;
+    settings = { ...settings, musicMode: key };
+    syncMusic();
+    if (document.getElementById(ROOT_ID)) render();
+    await browser.storage.sync.set({ musicMode: key });
   }
   function ensureMusicSwitch() {
     const center = document.querySelector("ytd-masthead #center");
     if (!center || document.getElementById(MUSIC_ID)) return;
     const box = h(
       "div",
-      { id: MUSIC_ID, role: "radiogroup", "aria-label": "Music videos" },
-      h("span", { className: "byt-music-icon", title: "Music videos" }, note()),
+      {
+        id: MUSIC_ID,
+        role: "radiogroup",
+        "aria-label": "Music videos",
+        // Arrow keys move between the three, like any radio group.
+        onkeydown: (e) => {
+          const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+          if (!step) return;
+          e.preventDefault();
+          const i = MUSIC_MODES.findIndex((m) => m.key === (settings.musicMode || "all"));
+          const next = MUSIC_MODES[(i + step + MUSIC_MODES.length) % MUSIC_MODES.length];
+          setMusic(next.key);
+          box.querySelector(`button[data-mode="${next.key}"]`)?.focus();
+        },
+      },
+      h("span", { className: "byt-music-thumb", "aria-hidden": "true" }),
       MUSIC_MODES.map((m) =>
         h(
           "button",
@@ -696,16 +733,14 @@
             type: "button",
             role: "radio",
             title: m.title,
+            "aria-label": m.title,
             dataset: { mode: m.key },
-            onclick: async (e) => {
+            onclick: (e) => {
               e.preventDefault();
-              settings = { ...settings, musicMode: m.key };
-              syncMusic();
-              if (document.getElementById(ROOT_ID)) render();
-              await browser.storage.sync.set({ musicMode: m.key });
+              setMusic(m.key);
             },
           },
-          m.label
+          glyph(m.paths)
         )
       )
     );
