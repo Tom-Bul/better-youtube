@@ -10,7 +10,8 @@
   "permissions": [
     "storage",
     "declarativeNetRequestWithHostAccess",
-    "downloads"
+    "downloads",
+    "alarms"
   ],
   "host_permissions": [
     "https://www.youtube.com/*",

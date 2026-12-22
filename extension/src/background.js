@@ -171,6 +171,7 @@ async function writeCache(verdicts) {
   const now = Date.now();
   for (const [id, v] of Object.entries(verdicts)) {
     const saved = { ...v, t: now };
+    delete saved.checking; // only a page's "being checked" pulse, never saved
     entries[cacheKey(id)] = saved;
     memory.set(id, saved);
   }
@@ -238,14 +239,37 @@ function rememberPage(id, page) {
 // it (+2) or liked it (+2), so what you actually choose outweighs what
 // YouTube happens to show. Every theme is kept and returned.
 async function themes() {
-  const { items } = await library({});
-  return { themes: L.rankThemes(items) };
+  if (libCache.themes && !libCache.dirty) return { themes: libCache.themes };
+  const items = await libraryItems();
+  const ranked = L.rankThemes(items);
+  if (libCache.live) libCache.themes = ranked;
+  return { themes: ranked };
 }
 
 // The home page's data: remembered videos joined with their score and
 // watch record. opts: see BYT_LIBRARY.query.
-async function library(opts = {}) {
+// With tens of thousands of videos, reading all of storage for every
+// request took seconds, so the joined list is kept in memory and only
+// rebuilt after something in it changed (storage.onChanged tells us).
+const libCache = { items: null, themes: null, dirty: true, live: false };
+if (browser.storage.onChanged) {
+  libCache.live = true;
+  const scorePrefix = `s${SCORE_VERSION}:`;
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    for (const k of Object.keys(changes)) {
+      if (k.startsWith(L.LIB) || k.startsWith(L.WATCH) || k.startsWith(scorePrefix)) {
+        libCache.dirty = true;
+        libCache.themes = null;
+        return;
+      }
+    }
+  });
+}
+async function libraryItems() {
   await libraryWrites;
+  if (libCache.live && libCache.items && !libCache.dirty) return libCache.items;
+  libCache.dirty = false; // changes from here on mark it again
   const all = await browser.storage.local.get(null);
   const items = [];
   for (const [k, rec] of Object.entries(all)) {
@@ -254,7 +278,11 @@ async function library(opts = {}) {
     const watch = all[L.watchKey(rec.id)] || null;
     items.push({ ...rec, verdict, watch, watchedFraction: L.watchedFraction(watch) });
   }
-  return L.query(items, opts);
+  if (libCache.live) libCache.items = items;
+  return items;
+}
+async function library(opts = {}) {
+  return L.query([...(await libraryItems())], opts);
 }
 
 const whereFrom = (url) => {
@@ -1484,23 +1512,34 @@ const aiPart = (v) => {
 };
 const clampScore = (n) => Math.max(0, Math.min(10, Math.round(n)));
 
+// The record of a mark (fb:<id>), so it can be put back if a score is lost.
+// Hiding teaches nothing: its record has no vote, so the prompt skips it.
+function markRecord(video, verdict, vote) {
+  const kind = verdict.user === "kind" && !verdict.music ? verdict.kind : null;
+  if (!vote && !kind && verdict.user !== "hide") return null;
+  return {
+    ...video,
+    vote,
+    ...(kind ? { kind } : {}),
+    action: verdict.user,
+    aiScore: verdict.aiScore,
+    ...(verdict.userScore != null ? { userScore: verdict.userScore } : {}),
+    at: new Date().toISOString(),
+  };
+}
+// The vote a mark teaches, the same way adjust() decides it.
+function voteFor(verdict) {
+  if (!verdict || verdict.user === "hide" || verdict.music) return null;
+  const clear = Q.labelForScore(verdict.score);
+  if (verdict.user === "up" || verdict.user === "down") return clear || (verdict.user === "up" ? "good" : "junk");
+  return clear;
+}
+
 async function saveAdjusted(video, verdict, vote, weight = 3) {
   await writeCache({ [video.id]: verdict });
-  const kind = verdict.user === "kind" && !verdict.music ? verdict.kind : null;
-  // Every mark gets a record, so it can be put back if a score is lost.
-  // Hiding teaches nothing: its record has no vote, so the prompt skips it.
-  if (vote || kind || verdict.user === "hide") {
-    await browser.storage.local.set({
-      [`fb:${video.id}`]: {
-        ...video,
-        vote,
-        ...(kind ? { kind } : {}),
-        action: verdict.user,
-        aiScore: verdict.aiScore,
-        ...(verdict.userScore != null ? { userScore: verdict.userScore } : {}),
-        at: new Date().toISOString(),
-      },
-    });
+  const record = markRecord(video, verdict, vote);
+  if (record) {
+    await browser.storage.local.set({ [`fb:${video.id}`]: record });
     correctionsMemo = null;
   }
   backupSoon();
@@ -1568,12 +1607,17 @@ async function adjust(msg, tabId) {
     }
     log({ type: "feedback", vote: "reset", title: video.title, channel: video.channel });
   } else if (action === "restore") {
-    if (!msg.previous || !msg.previous.user) {
-      await browser.storage.local.remove(`fb:${video.id}`);
-      correctionsMemo = null;
-    }
-    if (msg.previous) {
-      verdict = msg.previous;
+    // Undo: the score and the mark's record both go back to what they were
+    // (a record left saying "hide" would hide the video again on restore).
+    const previous = msg.previous ? { ...msg.previous } : null;
+    if (previous) delete previous.checking; // a check that was running isn't anymore
+    const record = previous && previous.user && !previous.byChannel ? markRecord(video, previous, voteFor(previous)) : null;
+    if (record) await browser.storage.local.set({ [`fb:${video.id}`]: record });
+    else await browser.storage.local.remove(`fb:${video.id}`);
+    correctionsMemo = null;
+    backupSoon();
+    if (previous) {
+      verdict = previous;
       await writeCache({ [video.id]: verdict });
     } else {
       await browser.storage.local.remove(cacheKey(video.id));
@@ -1756,14 +1800,37 @@ async function backupIfDue() {
   if (Date.now() - lastBackup > BACKUP_EVERY_MS) await backup();
 }
 let markBackupTimer = null;
+// Firefox stops the background soon after the last YouTube tab closes,
+// and a plain timer dies with it. So the "backup due" time is saved, an
+// alarm (which wakes the background) is set for it, and it's checked
+// again whenever the background starts.
+const MARK_BACKUP_DELAY_MS = 3 * 60000;
 function backupSoon() {
   if (globalThis.BYT_REVIEW_TIMING) return; // tests
+  const at = Date.now() + MARK_BACKUP_DELAY_MS;
+  browser.storage.local.set({ backupDueAt: at });
+  if (browser.alarms) browser.alarms.create("backup-marks", { when: at });
   clearTimeout(markBackupTimer);
-  markBackupTimer = setTimeout(() => backup("your marks"), 3 * 60000);
+  markBackupTimer = setTimeout(runDueBackup, MARK_BACKUP_DELAY_MS);
+}
+async function runDueBackup() {
+  const { backupDueAt = 0 } = await browser.storage.local.get({ backupDueAt: 0 });
+  if (!backupDueAt || Date.now() < backupDueAt - 1000) return;
+  await browser.storage.local.set({ backupDueAt: 0 });
+  const r = await backup("your marks");
+  if (!r.ok && r.error !== "nothing to back up") log({ type: "error", kind: "backup", error: r.error });
 }
 if (!globalThis.BYT_REVIEW_TIMING) {
+  if (browser.alarms) {
+    browser.alarms.create("backup-check", { periodInMinutes: 30 });
+    browser.alarms.onAlarm.addListener((alarm) => {
+      if (alarm.name === "backup-marks") runDueBackup().catch(() => {});
+      if (alarm.name === "backup-check") backupIfDue().catch(() => {});
+    });
+  }
+  // A backup that was due while the background was stopped runs now.
+  setTimeout(() => runDueBackup().catch(() => {}), 5000);
   setTimeout(() => backupIfDue().catch(() => {}), 2 * 60000);
-  setInterval(() => backupIfDue().catch(() => {}), 30 * 60000);
 }
 
 // Loads a backup file's contents back. Nothing you have now is lost: a

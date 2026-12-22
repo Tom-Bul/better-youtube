@@ -1,4 +1,4 @@
-/* global BYT, BYT_FILTER, BYT_UI, browser */
+/* global BYT, BYT_FILTER, BYT_LIBRARY, BYT_UI, browser */
 // Finds the video cards on the page (home feed, "up next", search, channel
 // pages) and scores them in two phases:
 //  1. instantly: saved scores, the channel's record, and the quick pass
@@ -117,7 +117,9 @@
     // Music is up to the switch in the top bar (home.js, hide.css), not
     // to how picky the filter is; only your own "hide" still hides it.
     const music = !!(v.music || v.kind === "music");
-    const junk = music ? v.user === "hide" : BYT_FILTER.shouldHide(v, settings.strictness);
+    // Your own lists (History, Watch later, playlists) show badges but hide
+    // nothing: you put those videos there yourself.
+    const junk = ownList() ? false : music ? v.user === "hide" : BYT_FILTER.shouldHide(v, settings.strictness);
     // A video you can see, or have scrolled past, isn't pulled out of the
     // grid when its score arrives (that made the page jump, also when Sage
     // re-scored something above you): it fades into a placeholder that
@@ -136,6 +138,8 @@
     card.dataset.bytVerdict = junk ? "junk" : "keep";
     card.dataset.bytReason = junk ? BYT_UI.filteredText(v) : "";
   }
+
+  const ownList = () => /^\/(feed\/(history|library|playlists|you|liked)|playlist)\b/.test(location.pathname);
 
   // On screen or above it: removing it would move what you're looking at.
   function seenOrAbove(el) {
@@ -254,7 +258,9 @@
     }
     let answer = null;
     try {
-      answer = await browser.runtime.sendMessage({ type: "lookup", videos: batch });
+      // Where you are now: YouTube changes pages without reloading, so the
+      // background can't tell from the tab's first address.
+      answer = await browser.runtime.sendMessage({ type: "lookup", videos: batch, where: BYT_LIBRARY.whereFromPath(location.pathname) });
     } catch (e) {
       answer = null;
     }
