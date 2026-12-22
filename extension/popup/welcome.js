@@ -94,7 +94,7 @@ if (backupFile && typeof browser !== "undefined") {
       restoreResult.textContent = r && r.ok ? restoredText(r) : `That didn't work: ${(r && r.error) || "unknown error"}.`;
       restoreResult.className = r && r.ok ? "note ok" : "note bad";
     } catch (e) {
-      restoreResult.textContent = "That file isn't a Better YouTube backup.";
+      restoreResult.textContent = "That file isn't a Sprout backup.";
       restoreResult.className = "note bad";
     }
     backupFile.value = "";

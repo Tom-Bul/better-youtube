@@ -604,7 +604,7 @@
         {
           type: "button",
           id: BUTTON_ID,
-          title: "Your Better YouTube page: the best videos you've been shown",
+          title: "Your Sprout page: the best videos you've been shown",
           onclick: async (e) => {
             e.preventDefault();
             // Already on it: the button switches back to YouTube's own home.
@@ -629,7 +629,7 @@
         },
         sprout()
       );
-      b.setAttribute("aria-label", "My page");
+      b.setAttribute("aria-label", "Sprout: your page");
       start.append(b);
     }
     const on = !!document.getElementById(ROOT_ID);

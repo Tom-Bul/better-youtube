@@ -607,7 +607,7 @@
       // removed; only a reload connects it to the current one.
       chip.dataset.state = "error";
       chip.dataset.stale = "1";
-      main.textContent = "Better YouTube was updated";
+      main.textContent = "Sprout was updated";
       more.textContent = "Click to reload this page.";
       return;
     }
@@ -616,8 +616,8 @@
       chip.dataset.state = "error";
       chip.dataset.clickable = "";
       main.textContent = "AI is off, quick rules only";
-      more.textContent = "Open the Better YouTube panel to fix it";
-      chip.title = `Better YouTube: ${stats.error}`;
+      more.textContent = "Open the Sprout panel to fix it";
+      chip.title = `Sprout: ${stats.error}`;
       return;
     }
     // One plain sentence about this page, and on hover what a click does.
@@ -650,7 +650,7 @@
         more.textContent = wait > 10 ? "Your AI is busy, this can take a moment" : "Junk will be hidden as it's found";
       }
     }
-    chip.title = "Better YouTube";
+    chip.title = "Sprout";
     // A quiet second line while the bigger model works in the background.
     const review = chip.querySelector(".byt-status-review") || document.createElement("span");
     if (!review.parentNode) {
