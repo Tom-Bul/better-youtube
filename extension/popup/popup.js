@@ -27,7 +27,7 @@ const PROBLEMS = {
     command: 'launchctl setenv OLLAMA_ORIGINS "moz-extension://*"',
   }),
   model: (s) => ({
-    text: "The AI model isn't downloaded yet. Paste this in Terminal (it's about 3 GB):",
+    text: "The AI model isn't downloaded yet. Paste this in Terminal (about a 4 GB download):",
     command: `ollama pull ${s.model}`,
   }),
 };
