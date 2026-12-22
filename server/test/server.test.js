@@ -16,7 +16,8 @@ async function start(secrets) {
 }
 
 let server;
-before(async () => (server = await start({ JOIN_CODE: CODE })));
+const ADMIN = "a longer code for the admin";
+before(async () => (server = await start({ JOIN_CODE: CODE, ADMIN_CODE: ADMIN })));
 after(() => server.close());
 
 // Each request from its own address, or the tests run into the rate limit.
@@ -162,6 +163,99 @@ test("forget removes everything one Sprout sent and leaves the rest right", asyn
   } while (next);
   assert.deepStrictEqual([v.score, v.sprouts], [6, 1]);
   assert.strictEqual((await post("scores", { token: token("a"), videos: [video(1)] })).status, 403);
+});
+
+const admin = (action, body) => post(`admin/${action}`, { code: ADMIN, ...body });
+const everything = async () => {
+  const videos = [];
+  let next = null;
+  let first;
+  do {
+    const page = await admin("list", next ? { after: next } : {});
+    first ||= page;
+    videos.push(...page.videos);
+    next = page.next;
+  } while (next);
+  return { ...first, videos };
+};
+const onList = async (n) => (await everything()).videos.find((v) => v.id === id(n));
+
+test("the admin page needs its own, longer code", async () => {
+  const actions = [["list", {}], ["video", { id: id(1), removed: true }], ["sprout", { id: "0".repeat(64), removed: true }]];
+  for (const [action, body] of actions) {
+    for (const code of [undefined, "", CODE, "a longer code for the admim"]) assert.strictEqual((await post(`admin/${action}`, { ...body, code })).status, 403);
+  }
+  // Not set, too short, or the same as the join code: nobody gets in.
+  for (const secrets of [{ JOIN_CODE: CODE }, { JOIN_CODE: CODE, ADMIN_CODE: "only 15 letters" }, { JOIN_CODE: ADMIN, ADMIN_CODE: ` ${ADMIN}` }]) {
+    const other = await start(secrets);
+    for (const code of [undefined, "", "only 15 letters", ADMIN]) {
+      const res = await other.fetch("/v1/admin/list", { method: "POST", body: JSON.stringify({ code }) });
+      assert.strictEqual(res.status, 403);
+      await res.text();
+    }
+    await other.close();
+  }
+  for (const body of [{ id: "short", removed: true }, { id: id(1) }, { id: id(1), removed: "yes" }]) assert.strictEqual((await admin("video", body)).status, 400);
+  assert.strictEqual((await admin("sprout", { id: id(1), removed: true })).status, 400);
+  assert.strictEqual((await admin("nothing", { id: id(1), removed: true })).status, 400);
+});
+
+test("a removed video stays off until it's put back", async () => {
+  for (const c of ["c", "d"]) await post("join", { token: token(c), code: CODE });
+  await post("scores", { token: token("c"), videos: [video(700)] });
+  assert.strictEqual((await onList(700)).by.length, 1);
+  assert.strictEqual((await admin("video", { id: id(700), removed: true })).status, 200);
+  await post("scores", { token: token("d"), videos: [video(700, { score: 9, kind: "deep", level: 2 })] });
+  assert.strictEqual(await onList(700), undefined);
+  assert.deepStrictEqual((await everything()).removedVideos.map((v) => [v.id, v.title]), [[id(700), "Video 700"]]);
+  await admin("video", { id: id(700), removed: false });
+  const v = await onList(700);
+  assert.deepStrictEqual([v.score, v.by.length], [9, 2]);
+  assert.deepStrictEqual((await everything()).removedVideos, []);
+});
+
+test("a removed Sprout counts for nothing and can't come back by itself", async () => {
+  await post("scores", { token: token("c"), videos: [video(701), video(702, { score: 8 })] });
+  await post("scores", { token: token("d"), videos: [video(702, { score: 6 })] });
+  const before = await list();
+  const who = (await onList(701)).by[0];
+  assert.strictEqual((await admin("sprout", { id: who, removed: true })).status, 200);
+  assert.strictEqual(await onList(701), undefined);
+  assert.deepStrictEqual([(await onList(702)).score, (await onList(702)).by.length], [6, 1]);
+  assert.strictEqual((await list()).people, before.people - 1);
+  assert.strictEqual((await post("scores", { token: token("c"), videos: [video(703)] })).error, "not joined");
+  assert.strictEqual((await post("join", { token: token("c"), code: CODE })).error, "removed");
+  assert.ok((await everything()).sprouts.find((s) => s.id === who).removed);
+  // Another Sprout's no isn't held up by what the removed one said.
+  await post("scores", { token: token("d"), videos: [{ id: id(701), low: true }] });
+  // Put back: what it shared counts again.
+  await admin("sprout", { id: who, removed: false });
+  assert.deepStrictEqual((await onList(701)).by, [who]);
+  assert.strictEqual((await onList(702)).by.length, 2);
+  assert.strictEqual((await post("join", { token: token("c"), code: CODE })).status, 200);
+  // Removed Sprouts can still delete their data, and stay removed.
+  await admin("sprout", { id: who, removed: true });
+  assert.ok((await post("forget", { token: token("c") })).removed >= 2);
+  const s = (await everything()).sprouts.find((x) => x.id === who);
+  assert.deepStrictEqual([!!s.removed, s.videos, s.joined], [true, 0, null]);
+  assert.strictEqual((await post("join", { token: token("c"), code: CODE })).error, "removed");
+});
+
+test("the admin page only runs its own script, and other sites can't use it", async () => {
+  const get = async () => {
+    const res = await server.fetch("/admin", { headers: from() });
+    return { res, html: await res.text(), csp: res.headers.get("Content-Security-Policy") };
+  };
+  const one = await get();
+  const nonce = /script-src 'nonce-([^']+)'/.exec(one.csp)[1];
+  assert.ok(one.html.includes(`<script nonce="${nonce}">`) && !one.html.includes("{{nonce}}"));
+  assert.ok(!one.csp.includes("unsafe") && one.csp.includes("frame-ancestors 'none'"));
+  assert.notStrictEqual((await get()).csp, one.csp);
+  const ask = await server.fetch("/v1/admin/list", { method: "OPTIONS", headers: from() });
+  assert.strictEqual(ask.headers.get("Access-Control-Allow-Origin"), null);
+  const answer = await server.fetch("/v1/admin/list", { method: "POST", headers: from(), body: JSON.stringify({ code: ADMIN }) });
+  assert.strictEqual(answer.headers.get("Access-Control-Allow-Origin"), null);
+  await answer.text();
 });
 
 test("the browser may read answers from an extension", async () => {
