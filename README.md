@@ -97,6 +97,19 @@ page" switch) shows it as shelves and a library.
 Coming next: recommendations steered by your own goals. Roadmap:
 https://claude.ai/artifact/4YNVU5NNNtKndCVbLiiova
 
+## Keeping your data
+
+Firefox deletes an add-on's saved data (scores, your marks, the library,
+watch history) when the add-on is removed, and an add-on loaded as
+"temporary" is removed on every restart. To keep it:
+
+1. Once, in `about:config`, set `extensions.webextensions.keepStorageOnUninstall`
+   and `extensions.webextensions.keepUuidOnUninstall` to `true`. Data then
+   survives removing and adding the add-on.
+2. Since 0.17.0 a backup goes to `Downloads/better-youtube/backup.json` twice
+   a day and a few minutes after you mark a video. Load it back from the
+   welcome page after a fresh install.
+
 ## Install in Zen / Firefox
 
 **Quick try (lasts until you restart the browser):**
