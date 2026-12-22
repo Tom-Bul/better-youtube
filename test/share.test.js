@@ -331,6 +331,18 @@ test("the first videos go out as soon as they have a neutral score", async () =>
   assert.strictEqual(app.list.size, 1);
 });
 
+test("an empty list is asked for again after a minute, a full one after an hour", async () => {
+  const reads = async (shared) => {
+    const app = start({ local: { shared } });
+    await app.send("sharedVideos");
+    return app.requests.filter((r) => r.where === "videos").length;
+  };
+  const video = { id: "a", title: "A", channel: "C", score: 7, kind: "learn", themes: [], level: 1, sprouts: 1 };
+  assert.strictEqual(await reads({ at: Date.now() - 2 * 60000, people: 0, videos: [] }), 1);
+  assert.strictEqual(await reads({ at: Date.now() - 10000, people: 0, videos: [] }), 0);
+  assert.strictEqual(await reads({ at: Date.now() - 2 * 60000, people: 1, videos: [video] }), 0);
+});
+
 test("a round that's due goes out on the alarm, and is planned again when offline", async () => {
   const day = new Date().toISOString().slice(0, 10);
   const app = start({ local: { "lib:a": lib("a"), "nt:a": { ...learn, level: 2 }, share: { on: true, joined: true, token: "f".repeat(64), lastSent: 1 }, shareRun: { at: Date.now() - 11 * 60000, day, videos: 5 } } });

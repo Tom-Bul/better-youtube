@@ -136,6 +136,7 @@
   const SERVER = globalThis.BYT_SHARE_SERVER ?? "https://sprout.sprout-app.workers.dev";
   const SEND_EVERY_MS = 10 * 60000;
   const READ_EVERY_MS = 60 * 60000;
+  const READ_EMPTY_MS = 60000; // an empty list may fill up any moment
   const PER_REQUEST = 100;
   const PER_RUN = 20; // requests
   const PER_DAY = 8000; // videos, so a big library spreads over a few days
@@ -464,7 +465,8 @@
   let reading = null;
   async function readShared(force) {
     const { shared } = await browser.storage.local.get({ shared: null });
-    if (!force && shared && !shared.stale && Date.now() - shared.at < READ_EVERY_MS) return { shared, error: null };
+    const keep = shared && shared.videos.length ? READ_EVERY_MS : READ_EMPTY_MS;
+    if (!force && shared && !shared.stale && Date.now() - shared.at < keep) return { shared, error: null };
     try {
       const videos = [];
       let next = null;
