@@ -100,7 +100,10 @@ Reply with JSON only, like {"v0": "gaming:mid", "g0": "games", "v1": "learn:high
   function correctionsText(corrections) {
     if (!corrections || !corrections.length) return "";
     const lines = corrections.map(
-      (c) => `"${clean(c.title, 100)}" (${clean(c.channel, 40) || "?"}): ${c.vote === "good" ? "worth keeping" : "junk"}`
+      (c) =>
+        `"${clean(c.title, 100)}" (${clean(c.channel, 40) || "?"}): ${
+          c.kind && KINDS[c.kind] ? c.kind : c.vote === "good" ? "worth keeping" : "junk"
+        }`
     );
     return `\nThis viewer's own verdicts on similar videos (follow their taste):\n${lines.join("\n")}`;
   }
@@ -145,7 +148,9 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
       format: responseSchema(videos.length, { themes: !!opts.deep }),
       keep_alive: opts.keepAlive || "30m",
       // Cap the answer length: some models never stop when forced into JSON.
-      options: { temperature: 0, num_predict: Math.max(200, 24 * videos.length + 60) },
+      // A short context keeps the model's memory small: the default
+      // context of bigger models filled a 16 GB Mac and froze it.
+      options: { temperature: 0, num_ctx: 4096, num_predict: Math.max(200, 24 * videos.length + 60) },
       messages: [
         { role: "system", content: SYSTEM_PROMPT + (opts.deep ? DEEP_NOTE : "") + correctionsText(corrections) },
         {

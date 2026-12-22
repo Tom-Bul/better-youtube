@@ -277,3 +277,23 @@ test("videos scored before goals existed get one when the fast model is idle", a
   assert.strictEqual(app.local["s6:old"].kind, "learn"); // only the goal is taken
   assert.strictEqual(app.local["s6:nolib"].goals, undefined);
 });
+
+test("your kind and the bigger model's score are never undone by the fast model", async () => {
+  const app = start({ kind: "gaming:mid", slow: "card:gemma4:e2b-it-qat" });
+  const v = { id: "k", title: "Dune Sequels Explained", channel: "Alt" };
+  const pending = app.send("classify", v);
+  await until(() => app.calls.includes("card:gemma4:e2b-it-qat"));
+  await app.listener({ type: "adjust", video: v, action: "kind", kind: "learn" }, { tab: { id: 1 } });
+  const { verdicts } = await pending; // the batch answered "gaming" meanwhile
+  assert.strictEqual(verdicts.k.kind, "learn");
+  assert.strictEqual(app.local["s6:k"].kind, "learn");
+  assert.strictEqual(app.local["fb:k"].kind, "learn"); // and it teaches the prompt
+
+  const refined = { score: 9, kind: "deep", refined: "gemma4:12b", model: "gemma4:12b", t: 1 };
+  const app2 = start({ local: { "s6:r": refined, "s5:old": { score: 2, user: "hide", t: 1 } } });
+  const again = await app2.send("classify", { id: "r", title: "R" });
+  assert.strictEqual(again.verdicts.r.refined, "gemma4:12b");
+  assert.ok(!app2.calls.some((c) => c.startsWith("card")));
+  await until(() => app2.local["s6:old"]); // a new prompt version keeps your marks
+  assert.strictEqual(app2.local["s6:old"].user, "hide");
+});

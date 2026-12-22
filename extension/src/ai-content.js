@@ -191,6 +191,15 @@
     renderStatus();
   }
 
+  // An answer that was on its way while you changed a video, or while the
+  // bigger model checked it, must not undo that.
+  function setVerdict(id, v) {
+    const current = verdicts.get(id);
+    if (current && current.user && !v.user && !current.byChannel) return;
+    if (current && current.refined && !v.refined && !v.user) return;
+    verdicts.set(id, v);
+  }
+
   async function lookup() {
     lookupTimer = null;
     const batch = [...toLookUp.values()].slice(0, 200);
@@ -228,7 +237,7 @@
       for (const [id, q] of Object.entries(answer.quick || {})) {
         if (!verdicts.has(id)) verdicts.set(id, q);
       }
-      for (const [id, v] of Object.entries(answer.verdicts || {})) verdicts.set(id, v);
+      for (const [id, v] of Object.entries(answer.verdicts || {})) setVerdict(id, v);
     }
     refresh();
     scan(); // queue phase 2 for what's left
@@ -261,9 +270,7 @@
     }
     flushing = false;
     waitingSince = 0;
-    for (const [id, v] of Object.entries((answer && answer.verdicts) || {})) {
-      verdicts.set(id, v);
-    }
+    for (const [id, v] of Object.entries((answer && answer.verdicts) || {})) setVerdict(id, v);
     // If the model is unreachable, leave the page alone for a minute
     // instead of asking again on every scroll.
     stats.error = answer && answer.error ? answer.error : null;
@@ -338,11 +345,7 @@
   // scores arrive here.
   browser.runtime.onMessage.addListener((msg) => {
     if (!msg || msg.type !== "verdicts") return undefined;
-    for (const [id, v] of Object.entries(msg.verdicts || {})) {
-      const current = verdicts.get(id);
-      if (current && current.user) continue;
-      verdicts.set(id, v);
-    }
+    for (const [id, v] of Object.entries(msg.verdicts || {})) setVerdict(id, v);
     refresh();
     return undefined;
   });

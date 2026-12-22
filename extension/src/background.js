@@ -228,6 +228,24 @@ const whereFrom = (url) => {
   }
 };
 
+// A model's answer never replaces your own mark, and the fast model never
+// replaces the bigger model's. Used for every write of a model's answer:
+// you may adjust a video, or the review may finish, while a batch with it
+// is still waiting. Returns what is now saved for each id.
+const protectedVerdict = (v, bigModel) => !!v && (!!v.user || (!bigModel && !!v.refined));
+async function writeModelResults(verdicts, { bigModel = false } = {}) {
+  await memoryLoaded;
+  const allowed = {};
+  const now = {};
+  for (const [id, v] of Object.entries(verdicts)) {
+    const cur = memory.get(id);
+    if (protectedVerdict(cur, bigModel)) now[id] = cur;
+    else allowed[id] = now[id] = v;
+  }
+  if (Object.keys(allowed).length) await writeCache(allowed);
+  return now;
+}
+
 // ---------- Channel shortcut ----------
 // Many recommendations come from channels you've seen before. Once a
 // channel has 5+ AI scores that barely differ, new videos from it get the
@@ -288,6 +306,14 @@ async function trimCache() {
   const all = await browser.storage.local.get(null);
   // Drop scores from older prompt versions, then the oldest beyond the limit.
   const stale = Object.keys(all).filter((k) => isScoreKey(k) && !isCurrentKey(k));
+  // Your marks and the bigger model's scores outlive a new prompt version.
+  const carried = {};
+  for (const k of stale) {
+    const m = k.match(/^s\d+:(.+)$/);
+    const v = all[k];
+    if (m && v && (v.user || v.refined) && !all[cacheKey(m[1])]) carried[m[1]] = v;
+  }
+  if (Object.keys(carried).length) await writeCache(carried);
   if (stale.length) await browser.storage.local.remove(stale);
   const seen = Object.keys(all).filter((k) => k.startsWith(L.LIB));
   if (seen.length > CACHE_LIMIT) {
@@ -296,7 +322,7 @@ async function trimCache() {
     const old = seen.slice(0, seen.length - CACHE_LIMIT).filter((k) => !all[L.watchKey(all[k].id)]);
     await browser.storage.local.remove(old);
   }
-  const keys = Object.keys(all).filter((k) => k.startsWith(`s${SCORE_VERSION}:`) && !(all[k] && all[k].user));
+  const keys = Object.keys(all).filter((k) => k.startsWith(`s${SCORE_VERSION}:`) && !(all[k] && (all[k].user || all[k].refined)));
   if (keys.length <= CACHE_LIMIT) return;
   keys.sort((a, b) => (all[a].t || 0) - (all[b].t || 0));
   const dropped = keys.slice(0, keys.length - CACHE_LIMIT);
@@ -318,9 +344,12 @@ async function loadCorrections() {
     .filter((k) => k.startsWith("fb:"))
     .map((k) => all[k])
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  const good = items.filter((c) => c.vote === "good").slice(0, MAX_EXAMPLES / 2);
-  const junk = items.filter((c) => c.vote === "junk").slice(0, MAX_EXAMPLES / 2);
-  return [...good, ...junk];
+  // The kinds you picked yourself first: they're the clearest examples.
+  const kinds = items.filter((c) => c.kind).slice(0, MAX_EXAMPLES / 2);
+  const rest = MAX_EXAMPLES - kinds.length;
+  const good = items.filter((c) => !c.kind && c.vote === "good").slice(0, Math.ceil(rest / 2));
+  const junk = items.filter((c) => !c.kind && c.vote === "junk").slice(0, Math.floor(rest / 2));
+  return [...kinds, ...good, ...junk];
 }
 
 // Aborts when either does, also when one already has.
@@ -329,8 +358,28 @@ const eitherSignal = (a, b) => (b ? AbortSignal.any([a, b]) : a);
 // opts: queuedAt (for the log), kind (log label), deep (full-check
 // prompt), images (base64 thumbnails), signal (to cancel a full check when
 // on-screen videos need the model).
+// Only one model in memory at a time: the fast and the bigger model
+// together don't fit next to a browser in 16 GB, and the Mac froze.
+let loadedModel = null;
+async function useModel(model) {
+  if (loadedModel && loadedModel !== model) {
+    const old = loadedModel;
+    try {
+      await fetch(`${F.OLLAMA_URL}/api/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: old, keep_alive: 0 }),
+      });
+    } catch (e) {
+      // Ollama unloads it on its own later
+    }
+  }
+  loadedModel = model;
+}
+
 async function askOllama(videos, model, opts = {}) {
   const { queuedAt = Date.now(), kind = "scored" } = opts;
+  await useModel(model);
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
   const started = Date.now();
@@ -674,12 +723,18 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   result.model = model;
   if (review) {
     result.refined = model;
-    result.fast = verdict.kind || verdict.score;
+    result.fast = verdict.music ? "music" : verdict.kind || verdict.score;
+    result.fastScore = verdict.music ? null : verdict.score;
+    result.fastModel = verdict.model;
     if (!result.themes && verdict.themes) result.themes = verdict.themes;
     if (!result.goals && verdict.goals) result.goals = verdict.goals;
   }
   // A vote you gave while the check ran wins.
   const current = (await readCache([video.id]))[video.id];
+  if (current && current.refined && !review) {
+    notifyTab(tabId, { [video.id]: current }); // the bigger model already settled it
+    return;
+  }
   if (current && current.user) {
     const kept = { ...current };
     if (result.themes) kept.themes = result.themes;
@@ -787,8 +842,7 @@ async function lookup(videos, tabId) {
   let rest = unique.filter((v) => !known[v.id]);
   const guessed = await channelGuesses(rest, model);
   if (Object.keys(guessed).length) {
-    Object.assign(known, guessed);
-    await writeCache(guessed);
+    Object.assign(known, await writeModelResults(guessed));
     rest = rest.filter((v) => !guessed[v.id]);
   }
   await quickLoaded;
@@ -834,8 +888,7 @@ async function classify(videos, tabId) {
   let todo = unique.filter((v) => !known[v.id]);
   const guessed = await channelGuesses(todo, model);
   if (Object.keys(guessed).length) {
-    Object.assign(known, guessed);
-    await writeCache(guessed);
+    Object.assign(known, await writeModelResults(guessed));
     log({ type: "channel", videos: Object.keys(guessed).length });
     todo = todo.filter((v) => !guessed[v.id]);
   }
@@ -843,9 +896,8 @@ async function classify(videos, tabId) {
     const batch = todo.slice(i, i + BATCH);
     try {
       const queuedAt = Date.now();
-      const fresh = stamp(await scoreBatch(batch, model, queuedAt), model);
+      const fresh = await writeModelResults(stamp(await scoreBatch(batch, model, queuedAt), model));
       Object.assign(known, fresh);
-      await writeCache(fresh);
       await recordChannelScores(batch, fresh, model);
       learn(batch, fresh);
       queueDeep(batch, fresh, tabId);
@@ -1134,13 +1186,21 @@ const clampScore = (n) => Math.max(0, Math.min(10, Math.round(n)));
 
 async function saveAdjusted(video, verdict, vote, weight = 3) {
   await writeCache({ [video.id]: verdict });
-  if (vote) {
+  const kind = verdict.user === "kind" && !verdict.music ? verdict.kind : null;
+  if (vote || kind) {
     await browser.storage.local.set({
-      [`fb:${video.id}`]: { ...video, vote, action: verdict.user, aiScore: verdict.aiScore, at: new Date().toISOString() },
+      [`fb:${video.id}`]: {
+        ...video,
+        vote,
+        ...(kind ? { kind } : {}),
+        action: verdict.user,
+        aiScore: verdict.aiScore,
+        at: new Date().toISOString(),
+      },
     });
     correctionsMemo = null;
-    learn([video], { [video.id]: { ...verdict, user: vote } }, weight);
   }
+  if (vote) learn([video], { [video.id]: { ...verdict, user: vote } }, weight);
   log({ type: "feedback", vote: verdict.user, score: verdict.score, aiScore: verdict.aiScore, title: video.title, channel: video.channel });
 }
 
