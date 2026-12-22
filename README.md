@@ -79,7 +79,7 @@ The panel's "Open log" page lists every model request with timings, runs a
 65-video hand-labelled benchmark (`extension/bench/benchmark.json`) against
 any models, and saves the log to `Downloads/better-youtube/`.
 
-Review model (0.13.0): when the fast model has had nothing to do for 15 s,
+Review model (0.14.0): when the fast model has had nothing to do for 15 s,
 a slower, better model (default `gemma4:12b`, ~8 GB; pull it with
 `ollama pull gemma4:12b`) checks saved videos again with everything a full
 check sees, best scores first, resting 3 s between videos. On-screen work
