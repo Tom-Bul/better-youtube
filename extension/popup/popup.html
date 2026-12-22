@@ -18,6 +18,9 @@
     </label>
   </header>
 
+  <div id="temporary" class="problem" hidden>
+    <p>This copy is loaded temporarily, so Zen wipes it and your scores when it restarts. A backup is kept in Downloads/better-youtube; <a href="welcome.html#restore" target="_blank">bring it back</a> after reinstalling.</p>
+  </div>
   <div id="problem" class="problem" hidden>
     <p id="problemText"></p>
     <div id="problemCommand" class="command" hidden>
@@ -98,8 +101,16 @@
         <input type="text" id="reviewModel" spellcheck="false">
       </li>
       <li class="row">
-        <span><strong>Re-score everything</strong><small>Not needed after changing the model.</small></span>
+        <span><strong>Re-score Scout's guesses</strong><small>Your marks and Sage's scores are kept.</small></span>
         <button id="clearCache" type="button">Re-score</button>
+      </li>
+      <li class="row">
+        <span><strong>Backup</strong><small id="backupInfo">Saved to Downloads/better-youtube automatically.</small></span>
+        <button id="backupNow" type="button">Back up now</button>
+      </li>
+      <li class="row">
+        <span><strong>Restore from backup</strong><small>After reinstalling.</small></span>
+        <a class="button" href="welcome.html#restore" target="_blank">Open</a>
       </li>
       <li class="row">
         <span><strong>Log and benchmark</strong><small>Every AI request, timings, model tests.</small></span>

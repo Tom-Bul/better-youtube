@@ -287,3 +287,10 @@ button:disabled {
 #reviewCommand {
   margin-top: 6px;
 }
+.problem[hidden] {
+  display: none;
+}
+.problem a {
+  color: inherit;
+  font-weight: 600;
+}

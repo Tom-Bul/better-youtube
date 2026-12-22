@@ -220,9 +220,47 @@ browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
     }
   });
 
+  $("backupNow").addEventListener("click", async () => {
+    $("backupNow").disabled = true;
+    $("backupNow").textContent = "Backing up…";
+    let r = null;
+    try {
+      r = await browser.runtime.sendMessage({ type: "backup" });
+    } catch (e) {
+      r = null;
+    }
+    $("backupNow").disabled = false;
+    $("backupNow").textContent = r && r.ok ? "Backed up" : "Didn't work";
+    if (r && r.ok) $("backupInfo").textContent = `Just now: ${r.videos} videos and ${r.marks} of your marks.`;
+  });
+
   showStatus(settings);
   showReview();
+  showInstall();
 });
+
+// When the backup last ran, and a warning if this copy is temporary.
+async function showInstall() {
+  let info = null;
+  try {
+    info = await browser.runtime.sendMessage({ type: "install" });
+  } catch (e) {
+    info = null;
+  }
+  if (!info) return;
+  $("temporary").hidden = !info.temporary;
+  if (info.lastBackup) {
+    $("backupInfo").textContent = `Last saved ${ago(info.lastBackup)} to Downloads/better-youtube.`;
+  }
+}
+function ago(t) {
+  const min = Math.round((Date.now() - t) / 60000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} h ago`;
+  return new Date(t).toLocaleDateString();
+}
 
 async function showReview() {
   const line = $("reviewStatus");

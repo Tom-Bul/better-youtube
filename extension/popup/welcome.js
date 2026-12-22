@@ -79,3 +79,36 @@ if (globalThis.BYT_UI) {
     }
   }
 }
+
+// Restore from a backup file (Downloads/better-youtube/backup.json).
+const backupFile = document.getElementById("backupFile");
+const restoreResult = document.getElementById("restoreResult");
+if (backupFile && typeof browser !== "undefined") {
+  backupFile.addEventListener("change", async () => {
+    const file = backupFile.files && backupFile.files[0];
+    if (!file) return;
+    restoreResult.textContent = "Restoring…";
+    try {
+      const data = JSON.parse(await file.text());
+      const r = await browser.runtime.sendMessage({ type: "importBackup", file: data });
+      restoreResult.textContent =
+        r && r.ok
+          ? `Done: ${r.scores} scores and ${r.records} saved videos are back. Reload YouTube to see them.`
+          : `That didn't work: ${(r && r.error) || "unknown error"}.`;
+      restoreResult.className = r && r.ok ? "note ok" : "note bad";
+    } catch (e) {
+      restoreResult.textContent = "That file isn't a Better YouTube backup.";
+      restoreResult.className = "note bad";
+    }
+    backupFile.value = "";
+  });
+  browser.runtime
+    .sendMessage({ type: "install" })
+    .then((info) => {
+      if (!info) return;
+      document.getElementById("temporaryNote").hidden = !info.temporary;
+      // Right after a fresh install the restore box comes first and stands out.
+      if (info.reason === "install") document.getElementById("restore").classList.add("first");
+    })
+    .catch(() => {});
+}

@@ -13,6 +13,19 @@
       <p class="lead">Better YouTube removes the attention traps and quietly filters out rage-bait, drama and empty time-fillers, so what's left helps you grow. Everything runs on your own Mac. Nothing is sent anywhere.</p>
     </header>
 
+    <section id="restore" class="restore">
+      <div>
+        <h2>Reinstalled? Bring back your scores</h2>
+        <p class="note">Better YouTube saves a backup of your scores, marks and library to <b>Downloads/better-youtube/backup.json</b> twice a day and a few minutes after every change you make. Removing the add-on wipes its data, so load that file here after reinstalling.</p>
+        <p id="temporaryNote" class="warn" hidden>This copy was loaded from about:debugging, so it's temporary: Zen removes it, with its data, when it restarts. Your backup file stays safe in Downloads.</p>
+      </div>
+      <div class="restore-action">
+        <label class="button" for="backupFile">Choose backup.json</label>
+        <input type="file" id="backupFile" accept=".json,application/json" hidden>
+        <p id="restoreResult" class="note" aria-live="polite"></p>
+      </div>
+    </section>
+
     <section>
       <h2>What changes</h2>
       <div class="cards">

@@ -197,3 +197,31 @@ a.button {
   border-color: var(--accent);
   color: #fff;
 }
+
+/* Restore from backup */
+.restore {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 24px;
+  align-items: start;
+  padding: 20px 24px;
+  border: 1px solid var(--line, rgba(127, 127, 127, 0.2));
+  border-radius: 14px;
+  background: var(--card);
+}
+.restore h2 { margin-top: 0; }
+.restore.first { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.restore-action { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: 260px; text-align: right; }
+.restore .button {
+  display: inline-block;
+  padding: 9px 16px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+.restore .button:hover { filter: brightness(1.08); }
+.note.ok { color: var(--accent); }
+.note.bad, .warn { color: #d9534f; }
+.warn { font-size: 14px; }
