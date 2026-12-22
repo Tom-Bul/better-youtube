@@ -907,8 +907,19 @@ async function learn(videos, verdicts, weight = 1) {
   saveQuick();
 }
 
+// What the shared list says, for videos without a score of your own
+// (share.js; nothing unless you joined).
+const sharedGuesses = async (ids) => {
+  try {
+    return globalThis.BYT_SHARED ? await globalThis.BYT_SHARED(ids) : {};
+  } catch (e) {
+    console.warn("shared scores", e);
+    return {};
+  }
+};
+
 // Instant answers for a page's videos: saved scores, the channel shortcut,
-// then the quick pass. Never waits for the AI model.
+// the shared list, then the quick pass. Never waits for the AI model.
 async function lookup(videos, tabId) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
   const model = await getModel();
@@ -923,17 +934,19 @@ async function lookup(videos, tabId) {
   }
   await quickLoaded;
   const quick = {};
+  const shared = await sharedGuesses(rest.map((v) => v.id));
   for (const v of rest) {
     // A score from the previous model beats a guess from the title's words.
     const q =
       old[v.id] ||
       (musicChannel(v.channel) ? { score: 5, music: true, kind: "music", rule: "music channel" } : null) ||
+      shared[v.id] ||
       Q.quickVerdict(quickModel, v);
     if (q) quick[v.id] = q;
   }
   const counts = { rule: 0, words: 0 };
   for (const [id, q] of Object.entries(quick)) {
-    if (q.quick === F.OLD_MODEL) continue;
+    if (q.quick === F.OLD_MODEL || q.quick === "shared") continue;
     counts[q.quick || "rule"]++;
     if (!q.quick) {
       known[id] = q; // final, e.g. music mixes
@@ -1689,10 +1702,12 @@ async function adjust(msg, tabId) {
 
   if (action === "nudge") {
     const delta = msg.delta > 0 ? 1 : -1;
-    const score = clampScore(((cur && cur.score) ?? 5) + delta);
-    verdict = { ...base, ...(cur && cur.kind ? { kind: cur.kind } : {}), score, user: delta > 0 ? "up" : "down", userScore: score };
-    if (cur && cur.themes) verdict.themes = cur.themes;
-    if (cur && cur.goals) verdict.goals = cur.goals;
+    // Counted from what the badge showed, which may be the shared list's.
+    const seen = cur || (await sharedGuesses([video.id]))[video.id];
+    const score = clampScore(((seen && seen.score) ?? 5) + delta);
+    verdict = { ...base, ...(seen && seen.kind ? { kind: seen.kind } : {}), score, user: delta > 0 ? "up" : "down", userScore: score };
+    if (seen && seen.themes) verdict.themes = seen.themes;
+    if (seen && seen.goals) verdict.goals = seen.goals;
     delete verdict.music;
     const clear = Q.labelForScore(score);
     await saveAdjusted(video, verdict, clear || (delta > 0 ? "good" : "junk"), clear ? 2 : 1);

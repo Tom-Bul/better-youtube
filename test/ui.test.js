@@ -11,6 +11,13 @@ test("badge text", () => {
   assert.strictEqual(UI.label({ score: 8, kind: "learn", user: "up" }), "learn · 8");
 });
 
+test("a score from the shared list says so", () => {
+  const v = { score: 8, kind: "learn", quality: "high", quick: "shared" };
+  assert.deepStrictEqual([UI.label(v), UI.markOf(v), UI.band(v)], ["learn · ~8", "shared", "good"]);
+  assert.match(UI.tooltip(v), /^Learn \(from others\): From the shared list/);
+  assert.ok(!/Scout/.test(UI.tooltip(v)));
+});
+
 test("colour bands", () => {
   assert.strictEqual(UI.band({ score: 8 }), "good");
   assert.strictEqual(UI.band({ score: 4 }), "neutral");

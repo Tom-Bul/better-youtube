@@ -440,6 +440,12 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-loading="1"] {
 .byt-badge-mark[data-mark="scout"] svg {
   opacity: 0.85;
 }
+.byt-badge-mark[data-mark="shared"] svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+  opacity: 0.9;
+}
 .byt-badge-mark[data-mark="sage"] svg {
   width: 15px;
   height: 15px;

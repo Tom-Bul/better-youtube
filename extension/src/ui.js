@@ -120,15 +120,22 @@
   const SAGE = "Sage";
 
   // Which AI scored it: "scout" (the quick AI), "sage" (the deeper AI
-  // checked it again) or "" (a guess, a rule or a channel guess).
+  // checked it again), "shared" (other people's Sprouts) or "" (a guess, a
+  // rule or a channel guess).
   function markOf(v) {
+    if (v.quick === "shared") return "shared";
     if (v.refined) return "sage";
     if (v.quick || v.rule || v.fromChannel || isHidden(v) || v.user === "kind") return "";
     return "scout";
   }
 
   // Scout: a plain check. Sage: a check on a solid round seal.
-  const MARK_PATHS = { scout: ["M5 12.5l4.5 4.5L19 7.5"], sage: ["M7.5 12.3l3 3 6-6.3"] };
+  // Shared: two people.
+  const MARK_PATHS = {
+    scout: ["M5 12.5l4.5 4.5L19 7.5"],
+    sage: ["M7.5 12.3l3 3 6-6.3"],
+    shared: ["M9 11a3.2 3.2 0 1 0 0-6.4A3.2 3.2 0 0 0 9 11z", "M3 19.5c.5-3.2 2.8-5 6-5s5.5 1.8 6 5", "M16 5a3.2 3.2 0 0 1 0 5.7", "M17.8 14.9c1.8.7 2.9 2.3 3.2 4.6"],
+  };
   function setMark(span, key) {
     if (span.dataset.mark === key) return;
     span.dataset.mark = key;
@@ -183,6 +190,7 @@
     if (v.music) return "Music. Shown or hidden with the music switch in the top bar.";
     const reason = v.quick === "rule" || v.rule ? v.reason || v.rule : "";
     if (reason) return cap(reason) + ".";
+    if (v.quick === "shared") return "From the shared list: other people's Sprouts found it worth watching. Your own AI's score or your own mark takes its place.";
     if (v.quick === "old model") return "Scored by your previous AI model. The current one will check it.";
     if (v.quick) return "Quick guess from the words in the title. The AI will check it.";
     if (v.fromChannel) return "Scored from this channel's other videos.";
@@ -217,10 +225,10 @@
 
   function tooltip(v) {
     const k = kindOf(v);
-    const head = k ? cap(KIND_LOOK[k].name) + (v.quick ? " (guess)" : "") : `${v.quick ? "About " : ""}${v.score}/10`;
+    const head = k ? cap(KIND_LOOK[k].name) + (v.quick === "shared" ? " (from others)" : v.quick ? " (guess)" : "") : `${v.quick ? "About " : ""}${v.score}/10`;
     const by = v.refined
       ? `\nChecked again by ${SAGE}, the deeper AI.${earlier(v)}`
-      : markOf(v)
+      : markOf(v) === "scout"
       ? `\nScored by ${SCOUT}, the quick AI${v.deep ? ", with the video page, transcript and thumbnail" : ""}.`
       : "";
     const depth = v.checking && !v.refined ? `${by}\n${SAGE} is taking a closer look…` : by;
