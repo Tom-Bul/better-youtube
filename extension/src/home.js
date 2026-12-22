@@ -48,6 +48,7 @@
   // Goals: themes of the good videos, most shared first ({type:"themes"}).
   let goals = [];
   let allGoals = false; // "More" opened on the goals strip
+  let allSubs = false; // "More" opened on a goal's themes
   let loadedAt = 0;
   let loading = null;
   // View state lives for the tab, so going to a video and back keeps it.
@@ -69,6 +70,9 @@
   const goalsOf = (it) => (it.verdict && Array.isArray(it.verdict.goals) ? it.verdict.goals : []);
   const goalByName = (name) => goals.find((g) => g.theme === name);
   const subOf = (g) => (g && Array.isArray(g.sub) ? g.sub.filter((x) => x && x.theme) : []);
+  // What the strip shows: most good videos first (the number you see),
+  // ties in interest order. Picking a goal doesn't change the order.
+  const byCount = (list) => list.map((x, i) => [x, i]).sort((a, b) => (b[0].videos || 0) - (a[0].videos || 0) || a[1] - b[1]).map(([x]) => x);
   function onGoal(it) {
     if (!state.goal) return true;
     const themes = themesOf(it);
@@ -311,7 +315,20 @@
   }
 
   // "roman history" → "Roman history"; short ones like "ai" → "AI".
-  const cap = (s) => (String(s).length <= 2 ? String(s).toUpperCase() : String(s).charAt(0).toUpperCase() + String(s).slice(1));
+  const ACRONYMS = new Set(["ai", "ui", "ux", "vr", "ar", "us", "uk", "eu", "un", "uss", "nasa", "cpu", "gpu", "diy", "3d", "tv", "f1", "ww1", "ww2", "llm", "llms", "agi", "lgbt", "nba", "nfl", "mma", "rpg", "fps", "pc"]);
+  const SMALL = new Set(["a", "an", "and", "as", "at", "by", "for", "in", "of", "on", "or", "the", "to", "vs", "with"]);
+  // "thomas aquinas" → "Thomas Aquinas", "ai ethics" → "AI Ethics",
+  // "future of technology" → "Future of Technology".
+  const cap = (str) =>
+    String(str)
+      .split(/(\s+|-)/)
+      .map((w, i) => {
+        const low = w.toLowerCase();
+        if (ACRONYMS.has(low)) return low.toUpperCase();
+        if (i > 0 && SMALL.has(low)) return low;
+        return w.charAt(0).toUpperCase() + w.slice(1);
+      })
+      .join("");
 
   // "Your goals": a row of theme chips. Picking one narrows every shelf
   // and the library to that goal; picking it again shows everything.
@@ -326,6 +343,7 @@
     }
     const pick = (theme) => {
       Object.assign(state, { goal: state.goal === theme ? "" : theme, sub: "", shown: PAGE });
+      allSubs = false;
       saveState();
       render();
     };
@@ -335,13 +353,16 @@
       render();
     };
     // The goal you picked opens a second row: its specific themes.
-    const subs = subOf(goalByName(state.goal));
+    const subs = byCount(subOf(goalByName(state.goal)));
+    const SUB_SHOW = 8;
+    if (state.sub && subs.findIndex((x) => x.theme === state.sub) >= SUB_SHOW) allSubs = true;
+    const subsShown = allSubs ? subs : subs.slice(0, SUB_SHOW);
     const subRow =
       state.goal && subs.length > 1
         ? h(
             "div",
             { className: "byt-home-subgoals", role: "group", "aria-label": `Narrow ${state.goal}` },
-            subs.slice(0, 16).map((x) =>
+            subsShown.map((x) =>
               h(
                 "button",
                 {
@@ -353,12 +374,27 @@
                 cap(x.theme),
                 h("span", { className: "byt-home-goal-n" }, String(x.videos))
               )
-            )
+            ),
+            subs.length > SUB_SHOW
+              ? h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "byt-home-link",
+                    onclick: () => {
+                      allSubs = !allSubs;
+                      render();
+                    },
+                  },
+                  allSubs ? "Fewer" : `${subs.length - SUB_SHOW} more`
+                )
+              : null
           )
         : null;
     const SHOW = 6;
-    const shown = allGoals ? goals : goals.slice(0, SHOW);
-    if (state.goal && !shown.some((g) => g.theme === state.goal)) shown.push(goals.find((g) => g.theme === state.goal));
+    const sorted = byCount(goals);
+    const shown = allGoals ? sorted : sorted.slice(0, SHOW);
+    if (state.goal && !shown.some((g) => g.theme === state.goal)) shown.push(sorted.find((g) => g.theme === state.goal));
     return h(
       "div",
       { className: "byt-home-goals", role: "group", "aria-label": "Your goals" },
@@ -372,7 +408,7 @@
             "aria-pressed": state.goal === g.theme ? "true" : "false",
             title: `${g.videos} good video${g.videos === 1 ? "" : "s"} on ${g.theme}`,
             // Each goal keeps its own colour (Aurora look, home.css).
-            style: `--byt-goal:${GOAL_COLORS[goals.indexOf(g) % GOAL_COLORS.length]}`,
+            style: `--byt-goal:${GOAL_COLORS[sorted.indexOf(g) % GOAL_COLORS.length]}`,
             onclick: () => pick(g.theme),
           },
           cap(g.theme),
