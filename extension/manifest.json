@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Sprout",
-  "version": "0.25.7",
+  "version": "0.25.8",
   "description": "Sprout makes YouTube serve your growth: a local AI hides junk recommendations, and Shorts, autoplay and other attention traps go away.",
   "icons": {
     "48": "icons/icon.svg",
@@ -63,7 +63,7 @@
           "browsingActivity"
         ]
       },
-      "update_url": "https://raw.githubusercontent.com/Tom-Bul/better-youtube/updates/updates.json"
+      "update_url": "https://raw.githubusercontent.com/Tom-Bul/sprout/updates/updates.json"
     }
   },
   "background": {
