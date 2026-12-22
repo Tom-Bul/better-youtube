@@ -732,3 +732,16 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Full-screen video: Sprout's floating pill and notices step out of the
+   way, and come back when you leave full screen. */
+html:fullscreen #byt-status,
+html:fullscreen #byt-toast,
+html:has(:fullscreen) #byt-status,
+html:has(:fullscreen) #byt-toast,
+html:has(ytd-watch-flexy[fullscreen]) #byt-status,
+html:has(ytd-watch-flexy[fullscreen]) #byt-toast,
+html:has(ytd-app[fullscreen]) #byt-status,
+html:has(ytd-app[fullscreen]) #byt-toast {
+  display: none !important;
+}
