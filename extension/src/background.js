@@ -1491,13 +1491,26 @@ async function backup(reason = "scheduled") {
   const videos = Object.keys(data).filter((k) => k.startsWith(L.LIB)).length;
   const marks = Object.keys(data).filter((k) => k.startsWith("fb:")).length;
   if (!videos && !marks) return { ok: false, error: "nothing to back up" };
+  // Never let a smaller library (after data was lost) overwrite a good
+  // backup: then it goes to a separate file. A dated copy is also kept
+  // for each day.
+  // After a fresh start (storage was empty: the add-on was removed), the
+  // main file is left alone until you restore it on the welcome page, or
+  // the new library has grown past 300 videos.
+  const { lastBackupVideos = 0, backupMainOk = false } = await browser.storage.local.get({ lastBackupVideos: 0, backupMainOk: false });
+  const fresh = !backupMainOk && videos < 300;
+  const shrunk = fresh || videos < lastBackupVideos * 0.5;
+  const day = new Date().toISOString().slice(0, 10);
+  const files = shrunk ? [`better-youtube/backup-new-start-${day}.json`] : [BACKUP_FILE, `better-youtube/backups/backup-${day}.json`];
   const body = JSON.stringify({ app: "better-youtube", version: browser.runtime.getManifest().version, at: new Date().toISOString(), data });
   const url = URL.createObjectURL(new Blob([body], { type: "application/json" }));
   try {
-    await browser.downloads.download({ url, filename: BACKUP_FILE, conflictAction: "overwrite", saveAs: false });
-    await browser.storage.local.set({ lastBackup: Date.now() });
-    log({ type: "backup", reason, videos, marks, bytes: body.length });
-    return { ok: true, videos, marks };
+    for (const filename of files) {
+      await browser.downloads.download({ url, filename, conflictAction: "overwrite", saveAs: false });
+    }
+    await browser.storage.local.set({ lastBackup: Date.now(), ...(shrunk ? {} : { lastBackupVideos: videos }) });
+    log({ type: "backup", reason, videos, marks, bytes: body.length, files });
+    return { ok: true, videos, marks, files };
   } catch (e) {
     log({ type: "error", kind: "backup", error: String(e.message || e) });
     return { ok: false, error: String(e.message || e) };
@@ -1505,6 +1518,12 @@ async function backup(reason = "scheduled") {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 }
+
+// Data that survived from before (the library wasn't empty when the
+// add-on started) may update the main backup file.
+browser.storage.local.get(null).then((all) => {
+  if (Object.keys(all).some((k) => k.startsWith(L.LIB))) browser.storage.local.set({ backupMainOk: true });
+});
 
 async function backupIfDue() {
   const { lastBackup = 0 } = await browser.storage.local.get({ lastBackup: 0 });
@@ -1569,7 +1588,8 @@ async function importBackup(file) {
       count(k, "restored");
     } else count(k, "alreadyHere");
   }
-  if (Object.keys(out).length) await browser.storage.local.set(out);
+  out.backupMainOk = true; // restored: the main backup file may be updated again
+  await browser.storage.local.set(out);
   if (Object.keys(scores).length) await writeCache(scores);
   correctionsMemo = null;
   const restored = {
@@ -1577,7 +1597,7 @@ async function importBackup(file) {
     counts,
     // Older fields, as the welcome page read them before.
     scores: Object.keys(scores).length,
-    records: Object.values(out).length,
+    records: Object.keys(out).filter((k) => k !== "backupMainOk").length,
   };
   log({ type: "backup-restored", counts });
   return restored;
