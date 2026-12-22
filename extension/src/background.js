@@ -1495,26 +1495,55 @@ async function importBackup(file) {
   const all = await browser.storage.local.get(null);
   const out = {};
   const scores = {};
+  // Per kind of record: in the file, restored (was missing or worse here),
+  // already here (kept as it is, or merged without losing anything).
+  const kindOf = (k) =>
+    /^s\d+:/.test(k) ? "scores" : k.startsWith(L.LIB) ? "videos" : k.startsWith(L.WATCH) ? "watched" : k.startsWith("fb:") ? "marks" : "other";
+  const counts = {};
+  const count = (k, what) => {
+    const c = (counts[kindOf(k)] ||= { inFile: 0, restored: 0, alreadyHere: 0 });
+    c.inFile++;
+    if (what) c[what]++;
+  };
   for (const [k, v] of Object.entries(data)) {
     if (!keepInBackup(k) && !/^s\d+:/.test(k)) continue;
     const m = k.match(/^s\d+:(.+)$/);
     if (m) {
       const cur = all[cacheKey(m[1])];
       const better = v && (v.user || v.refined) && !(cur && (cur.user || (cur.refined && !v.user)));
-      if (!cur || better) scores[m[1]] = v;
+      if (!cur || better) {
+        scores[m[1]] = v;
+        count(k, "restored");
+      } else count(k, "alreadyHere");
     } else if (k.startsWith(L.LIB) && all[k]) {
       const a = all[k];
-      out[k] = { ...v, ...a, firstSeen: Math.min(a.firstSeen || Infinity, v.firstSeen || Infinity), seenCount: (a.seenCount || 0) + (v.seenCount || 0) };
+      out[k] = {
+        ...v,
+        ...a,
+        firstSeen: Math.min(a.firstSeen || Infinity, v.firstSeen || Infinity),
+        seenCount: Math.max(a.seenCount || 0, v.seenCount || 0),
+      };
+      count(k, "alreadyHere");
     } else if (k.startsWith(L.WATCH) && all[k]) {
       const a = all[k];
       out[k] = { ...v, ...a, maxPos: Math.max(a.maxPos || 0, v.maxPos || 0), opens: Math.max(a.opens || 0, v.opens || 0), done: !!(a.done || v.done) };
-    } else if (!all[k]) out[k] = v;
+      count(k, "alreadyHere");
+    } else if (!all[k]) {
+      out[k] = v;
+      count(k, "restored");
+    } else count(k, "alreadyHere");
   }
   if (Object.keys(out).length) await browser.storage.local.set(out);
   if (Object.keys(scores).length) await writeCache(scores);
   correctionsMemo = null;
-  const restored = { ok: true, scores: Object.keys(scores).length, records: Object.keys(out).length };
-  log({ type: "backup-restored", ...restored });
+  const restored = {
+    ok: true,
+    counts,
+    // Older fields, as the welcome page read them before.
+    scores: Object.keys(scores).length,
+    records: Object.values(out).length,
+  };
+  log({ type: "backup-restored", counts });
   return restored;
 }
 

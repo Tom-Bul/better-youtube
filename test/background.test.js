@@ -348,6 +348,12 @@ test("a backup brings back scores, marks, library and watch history", async () =
   await fresh.send("classify", v); // scored again meanwhile
   const res = await fresh.listener({ type: "importBackup", file }, {});
   assert.ok(res.ok);
+  assert.strictEqual(res.counts.scores.restored, 1); // your mark beats the fresh score
+  assert.strictEqual(res.counts.videos.alreadyHere, 1);
+  const twice = await fresh.listener({ type: "importBackup", file }, {});
+  assert.strictEqual(twice.counts.scores.restored, 0);
+  assert.strictEqual(twice.counts.scores.alreadyHere, 1);
+  assert.strictEqual(fresh.local["lib:k"].seenCount, 1); // restoring twice doesn't inflate it
   assert.strictEqual(fresh.local["s6:k"].kind, "light");
   assert.strictEqual(fresh.local["s6:k"].user, "kind");
   assert.strictEqual(fresh.local["watch:k"].done, true);
