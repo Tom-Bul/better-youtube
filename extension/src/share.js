@@ -132,8 +132,8 @@
   "use strict";
   if (typeof browser === "undefined" || typeof memoryLoaded === "undefined") return; // tests of the part above
   const S = globalThis.BYT_SHARE;
-  // Filled in once the server is online. Empty: sharing isn't offered.
-  const SERVER = globalThis.BYT_SHARE_SERVER || "";
+  // The shared list (server/). Empty: sharing isn't offered.
+  const SERVER = globalThis.BYT_SHARE_SERVER ?? "https://sprout.sprout-app.workers.dev";
   const SEND_EVERY_MS = 10 * 60000;
   const READ_EVERY_MS = 60 * 60000;
   const PER_REQUEST = 100;
