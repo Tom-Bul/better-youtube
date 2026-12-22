@@ -525,7 +525,7 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-
 #byt-status[data-stale="1"] {
   cursor: pointer;
 }
-#byt-status[data-mode="hide"] {
+#byt-status[data-clickable="1"] {
   cursor: pointer;
 }
 #byt-status[data-peek="1"] {
@@ -535,10 +535,14 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-
 .byt-status-main {
   white-space: nowrap;
 }
+.byt-status-main {
+  display: block;
+}
 .byt-status-more {
   display: none;
   font-weight: 400;
-  opacity: 0.8;
+  font-size: 1.2rem;
+  opacity: 0.75;
 }
 #byt-status:hover,
 #byt-status:focus-visible {
@@ -546,8 +550,15 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-
 }
 #byt-status:hover .byt-status-more,
 #byt-status:focus-visible .byt-status-more,
-#byt-status[data-state="error"] .byt-status-more {
-  display: inline;
+#byt-status[data-state="error"] .byt-status-more,
+#byt-status[data-state="busy"] .byt-status-more {
+  display: block;
+}
+/* Two lines on hover: what's going on, then what a click does. */
+.byt-status-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 @keyframes byt-pulse {
   50% { opacity: 0.3; }

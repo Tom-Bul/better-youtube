@@ -514,6 +514,13 @@
           title: "Your Better YouTube page: the best videos you've been shown",
           onclick: async (e) => {
             e.preventDefault();
+            // Already on it: the button switches back to YouTube's own home.
+            if (document.getElementById(ROOT_ID)) {
+              state.feedOnly = true;
+              render();
+              window.scrollTo(0, 0);
+              return;
+            }
             Object.assign(state, { view: "home", feedOnly: false, shown: PAGE });
             saveState();
             if (!settings.myHome) {
@@ -531,7 +538,12 @@
       );
       start.append(b);
     }
-    b.classList.toggle("on", !!document.getElementById(ROOT_ID));
+    const on = !!document.getElementById(ROOT_ID);
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.title = on
+      ? "You're on your page. Click to go back to YouTube's own home."
+      : "Your Better YouTube page: the best videos you've been shown";
   }
 
   // The home container and the masthead appear late, and YouTube

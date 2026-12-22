@@ -488,6 +488,11 @@
       document.documentElement.classList.remove("byt-peek");
       return;
     }
+    // A chip from an older version has different markup: replace it.
+    if (chip && !chip.querySelector(".byt-status-text")) {
+      chip.remove();
+      chip = null;
+    }
     if (!chip) {
       chip = document.createElement("button");
       chip.type = "button";
@@ -496,19 +501,23 @@
       main.className = "byt-status-main";
       const more = document.createElement("span");
       more.className = "byt-status-more";
-      chip.append(main, more);
+      const text = document.createElement("span");
+      text.className = "byt-status-text";
+      text.append(main, more);
+      chip.append(text);
       chip.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
         if (chip.dataset.stale === "1") return location.reload();
-        if (chip.dataset.mode !== "hide" || chip.dataset.state === "error") return;
+        if (chip.dataset.clickable !== "1") return;
         document.documentElement.classList.toggle("byt-peek");
         root.BYT_UI.lastStatus && renderStatus(root.BYT_UI.lastStatus);
       });
       (document.body || document.documentElement).append(chip);
     }
     root.BYT_UI.lastStatus = { enabled, stats, waitingSince, busy, filterMode };
-    const [main, more] = chip.children;
+    const main = chip.querySelector(".byt-status-main");
+    const more = chip.querySelector(".byt-status-more");
     chip.dataset.mode = filterMode;
     if (stats.error && isStale(stats.error)) {
       // This page still runs an extension version that was replaced or
@@ -522,20 +531,39 @@
     chip.dataset.stale = "";
     if (stats.error) {
       chip.dataset.state = "error";
-      main.textContent = "AI offline";
-      more.textContent = `${stats.error}. Rules still work. Open the Better YouTube panel to fix it.`;
+      chip.dataset.clickable = "";
+      main.textContent = "AI is off, quick rules only";
+      more.textContent = "Open the Better YouTube panel to fix it";
+      chip.title = `Better YouTube: ${stats.error}`;
       return;
     }
+    // One plain sentence about this page, and on hover what a click does.
     const peeking = document.documentElement.classList.contains("byt-peek");
     const wait = waitingSince ? Math.round((Date.now() - waitingSince) / 1000) : 0;
-    chip.dataset.state = busy ? "busy" : "ok";
-    main.textContent = stats.hidden ? `${stats.hidden} filtered` : "All clear";
-    const parts = [`${stats.scored} scored`];
-    if (stats.quick) parts.push(`${stats.quick} quick guesses`);
-    if (waitingSince) parts.push(`AI thinking ${wait}s`);
-    else if (busy) parts.push("scoring…");
-    if (filterMode === "hide" && stats.hidden) parts.push(peeking ? "click to hide them again" : "click to peek");
-    more.textContent = parts.join(" · ");
+    const sorting = typeof document !== "undefined" ? document.querySelectorAll('[data-byt-verdict="pending"]').length : 0;
+    const n = stats.hidden;
+    const videos = (k) => `${k} video${k === 1 ? "" : "s"}`;
+    chip.dataset.state = busy || sorting ? "busy" : "ok";
+    chip.dataset.clickable = filterMode === "hide" && n ? "1" : "";
+    if (peeking && n) {
+      main.textContent = `Showing ${videos(n)} that were hidden`;
+      more.textContent = "Click to hide them again";
+    } else if (n) {
+      main.textContent = filterMode === "hide" ? `${videos(n)} hidden` : `${videos(n)} blurred`;
+      more.textContent = filterMode === "hide" ? "Click to see them" : "Click a blurred video to watch it anyway";
+    } else {
+      main.textContent = "Nothing hidden here";
+      more.textContent = "No junk on this page so far";
+    }
+    if (sorting || busy) {
+      const what = sorting ? `Sorting ${videos(sorting)}…` : "Sorting new videos…";
+      if (n) more.textContent = wait > 10 ? `${what} Your AI is busy.` : what;
+      else {
+        main.textContent = what;
+        more.textContent = wait > 10 ? "Your AI is busy, this can take a moment" : "Junk will be hidden as it's found";
+      }
+    }
+    chip.title = "Better YouTube";
     chip.dataset.peek = peeking ? "1" : "";
   }
 
