@@ -442,11 +442,69 @@
     const v = it.verdict || {};
     return score(it) * 10 + (v.refined ? 2 : v.quick || v.rule ? 0 : 1);
   };
+  // Top picks are drawn at random once per page load (so a refresh
+  // brings a new set, but nothing shuffles while you look) from videos
+  // that are still top quality: 8 and up as checked by the AI, or 7 and
+  // up that you rated up, not watched yet. Higher scores are a bit more likely, the
+  // last set is avoided when there are enough others, and goals are
+  // mixed so it isn't five of the same.
+  let drawn = null; // { key, ids }
+  const LAST_PICKS = "byt-last-picks";
+  const checked = (it) => {
+    const v = it.verdict || {};
+    if (v.user === "up" || v.user === "good") return score(it) >= 7;
+    return !v.quick && !v.rule && score(it) >= 8;
+  };
+  function drawPicks() {
+    const ok = (it) => !hiddenByYou(it) && musicOk(it) && onGoal(it) && kind(it) !== "junk" && !isWatched(it);
+    const key = `${state.goal}|${state.sub}|${settings.musicMode}`;
+    if (drawn && drawn.key === key) {
+      const kept = drawn.ids.map((id) => items.find((it) => it.id === id)).filter((it) => it && ok(it));
+      if (kept.length >= Math.min(3, drawn.ids.length)) return kept;
+    }
+    let pool = items.filter((it) => ok(it) && checked(it));
+    // Too few top videos (early days, or a small goal): best first, as before.
+    if (pool.length < 7) {
+      const list = items.filter(ok).sort((a, b) => sure(b) - sure(a) || byBest(a, b)).slice(0, 5);
+      drawn = { key, ids: list.map((it) => it.id) };
+      return list;
+    }
+    let last = [];
+    try {
+      last = JSON.parse(localStorage.getItem(LAST_PICKS) || "[]");
+    } catch (e) {
+      last = [];
+    }
+    const lastSet = new Set(last);
+    if (pool.filter((it) => !lastSet.has(it.id)).length >= 5) pool = pool.filter((it) => !lastSet.has(it.id));
+    const goalOf = (it) => goalsOf(it)[0] || themesOf(it)[0] || "";
+    const chosen = [];
+    const goalCount = new Map();
+    while (chosen.length < 5 && pool.length) {
+      const weights = pool.map((it) => {
+        const base = Math.pow(Math.max(1, score(it) - 6), 2) * (it.verdict && it.verdict.refined ? 1.3 : 1);
+        return base * Math.pow(0.35, goalCount.get(goalOf(it)) || 0);
+      });
+      let r = Math.random() * weights.reduce((x, y) => x + y, 0);
+      let i = 0;
+      while (i < pool.length - 1 && (r -= weights[i]) > 0) i++;
+      const it = pool.splice(i, 1)[0];
+      chosen.push(it);
+      goalCount.set(goalOf(it), (goalCount.get(goalOf(it)) || 0) + 1);
+    }
+    // The surest of the five gets the big spot.
+    chosen.sort((a, b) => sure(b) - sure(a) || byBest(a, b));
+    drawn = { key, ids: chosen.map((it) => it.id) };
+    try {
+      localStorage.setItem(LAST_PICKS, JSON.stringify(drawn.ids));
+    } catch (e) {
+      /* private mode: fine */
+    }
+    return chosen;
+  }
+
   function picks(used) {
-    const list = items
-      .filter((it) => !hiddenByYou(it) && musicOk(it) && onGoal(it) && kind(it) !== "junk" && !isWatched(it))
-      .sort((a, b) => sure(b) - sure(a) || byBest(a, b))
-      .slice(0, 5);
+    const list = drawPicks();
     if (list.length < 3) return null;
     for (const it of list) used.add(it.id);
     const big = card(list[0]);
