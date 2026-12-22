@@ -2,6 +2,8 @@
 // Checks the local AI setup and ticks off the steps that are done.
 const $ = (id) => document.getElementById(id);
 const ORDER = ["install", "origin", "model"];
+// Show the steps for this computer: Windows or Mac (the Mac's are the default).
+document.documentElement.dataset.os = /Win/i.test(navigator.platform || navigator.userAgent) ? "win" : "mac";
 // Which step a problem from the background's status check points at.
 const FIRST_UNDONE = { offline: "install", ollama: "install", origin: "origin", model: "model" };
 

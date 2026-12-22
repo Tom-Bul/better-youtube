@@ -252,3 +252,8 @@ a.button {
 .join .note {
   flex-basis: 100%;
 }
+
+html[data-os="win"] .os-mac,
+html:not([data-os="win"]) .os-win {
+  display: none;
+}
