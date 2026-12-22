@@ -684,9 +684,11 @@ html.byt-myhome #byt-home h2 {
   color: var(--byt-muted);
 }
 
-/* Goals as colour cards. */
+/* Goals as glass tiles (Tom picked "Glass tiles"): the page's dark glass,
+   each goal's colour only as a dot and a soft glow in the corner. The
+   picked one lights up in its colour. */
 html.byt-myhome #byt-home .byt-home-goals {
-  gap: 12px;
+  gap: 10px;
   margin-bottom: 24px;
 }
 html.byt-myhome #byt-home .byt-home-goals-label {
@@ -697,42 +699,77 @@ html.byt-myhome #byt-home .byt-home-goals-label {
   text-transform: uppercase;
 }
 html.byt-myhome #byt-home .byt-home-goal:not(.small) {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
-  min-width: 150px;
-  height: 88px;
-  padding: 14px 16px;
-  border: 0;
-  border-radius: 18px;
-  background: var(--byt-goal, #6ee7a0);
-  color: #062016 !important;
-  font: 700 1.7rem/1.15 "Roboto", "Arial", sans-serif;
+  gap: 8px;
+  min-width: 166px;
+  max-width: 220px;
+  height: 78px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.045);
+  color: #ffffff !important;
+  font: 600 1.5rem/1.2 "Roboto", "Arial", sans-serif;
   text-align: left;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+}
+/* The colour dot before the name. */
+html.byt-myhome #byt-home .byt-home-goal:not(.small)::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  top: 18px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--byt-goal, #6ee7a0);
+}
+html.byt-myhome #byt-home .byt-home-goal:not(.small) {
+  padding-left: 30px;
+}
+/* The soft glow in the corner. */
+html.byt-myhome #byt-home .byt-home-goal:not(.small)::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: -30px;
+  bottom: -40px;
+  width: 120px;
+  height: 90px;
+  border-radius: 50%;
+  background: var(--byt-goal, #6ee7a0);
+  opacity: 0.22;
+  filter: blur(28px);
+  transition: opacity 0.3s ease;
+  pointer-events: none;
 }
 html.byt-myhome #byt-home .byt-home-goal:not(.small):hover {
-  background: var(--byt-goal, #6ee7a0);
-  transform: translateY(-3px);
-  box-shadow: 0 14px 26px rgba(0, 0, 0, 0.35);
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.16);
 }
-html.byt-myhome #byt-home .byt-home-goal:not(.small):active {
-  transform: scale(0.95);
+html.byt-myhome #byt-home .byt-home-goal:not(.small):hover::after {
+  opacity: 0.34;
 }
 html.byt-myhome #byt-home .byt-home-goal:not(.small) .byt-home-goal-n {
+  margin-left: -16px; /* line up under the dot */
   min-width: 0;
   padding: 0;
   background: none;
-  color: rgba(6, 32, 22, 0.72);
-  font: 500 1.3rem/1 "Roboto", "Arial", sans-serif;
+  color: var(--byt-muted);
+  font: 400 1.3rem/1 "Roboto", "Arial", sans-serif;
   text-align: left;
 }
 html.byt-myhome #byt-home .byt-home-goal.on:not(.small) {
-  box-shadow: 0 0 0 3px var(--byt-bg), 0 0 0 5px var(--byt-goal), 0 12px 26px rgba(0, 0, 0, 0.35);
+  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--byt-goal);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--byt-goal) 35%, transparent);
 }
-html.byt-myhome #byt-home .byt-home-goals:has(.byt-home-goal.on:not(.small)) .byt-home-goal:not(.on):not(.small) {
-  opacity: 0.5;
+html.byt-myhome #byt-home .byt-home-goal.on:not(.small)::after {
+  opacity: 0.45;
 }
 html.byt-myhome .byt-home-subgoals {
   margin: 4px 0 0;

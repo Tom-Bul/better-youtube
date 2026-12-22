@@ -307,7 +307,7 @@
             )
           )
         : null;
-    const SHOW = 8;
+    const SHOW = 6;
     const shown = allGoals ? goals : goals.slice(0, SHOW);
     if (state.goal && !shown.some((g) => g.theme === state.goal)) shown.push(goals.find((g) => g.theme === state.goal));
     return h(
