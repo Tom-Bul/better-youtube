@@ -376,14 +376,58 @@
     }
   }
   let anchorTimer = null;
+  let tidyTimer = null;
   window.addEventListener(
     "scroll",
     () => {
       clearTimeout(anchorTimer);
       anchorTimer = setTimeout(noteAnchors, 120);
+      clearTimeout(tidyTimer);
+      tidyTimer = setTimeout(tidyAbove, 700);
     },
     { passive: true }
   );
+
+  // Placeholders you've scrolled past are taken out once you stop
+  // scrolling, but only when nothing you can see moves: the page is
+  // scrolled by exactly the space they took. In a grid that's only true
+  // for some counts (taking out a whole row's worth keeps every video in
+  // its column), so a few counts are tried, measured, and put back if the
+  // videos on screen would shift. All of it happens before the browser
+  // draws, so a try that's put back is never seen.
+  function tidyAbove() {
+    tidyTimer = null;
+    if (document.hidden) return;
+    const above = [...document.querySelectorAll('[data-byt-soft="1"]')].filter((card) => {
+      const r = card.getBoundingClientRect();
+      return (r.width || r.height) && r.bottom < -40;
+    });
+    if (!above.length) return;
+    const seen = [];
+    for (const card of document.querySelectorAll("[data-byt-id]")) {
+      const r = card.getBoundingClientRect();
+      if ((!r.width && !r.height) || r.bottom <= 0 || card.dataset.bytSoft === "1") continue;
+      if (r.top >= window.innerHeight) break;
+      seen.push({ card, top: r.top, left: r.left });
+      if (seen.length >= 30) break;
+    }
+    if (!seen.length) return;
+    for (let k = above.length, tries = 0; k >= 1 && tries < 8; k--, tries++) {
+      const out = above.slice(0, k);
+      for (const card of out) card.dataset.bytSoft = "out";
+      const moved = seen[0].card.getBoundingClientRect().top - seen[0].top;
+      const still = seen.every(({ card, top, left }) => {
+        const r = card.getBoundingClientRect();
+        return (r.width || r.height) && Math.abs(r.left - left) < 1 && Math.abs(r.top - top - moved) < 1;
+      });
+      if (still) {
+        if (Math.abs(moved) >= 1) window.scrollBy(0, moved);
+        noteAnchors();
+        return;
+      }
+      for (const card of out) card.dataset.bytSoft = "1";
+    }
+  }
   const musicState = () =>
     ["byt-music-hide", "byt-music-only"].filter((c) => document.documentElement.classList.contains(c)).join();
   let musicClasses = musicState();

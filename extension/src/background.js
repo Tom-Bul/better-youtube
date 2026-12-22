@@ -117,7 +117,29 @@ let memory = new Map();
 const memoryLoaded = browser.storage.local.get(null).then((all) => {
   const prefix = `s${SCORE_VERSION}:`;
   for (const [k, v] of Object.entries(all)) if (k.startsWith(prefix)) memory.set(k.slice(prefix.length), v);
+  for (const [k, rec] of Object.entries(all)) {
+    if (k.startsWith(L.LIB) && rec && rec.channel) countChannelMusic(rec.channel, memory.get(k.slice(L.LIB.length)));
+  }
 });
+
+// Channels that post almost only music (from the videos scored so far):
+// their new videos are taken for music at once, without the AI, so they
+// are out of the feed before you scroll to them.
+const channelMusic = new Map(); // lowercase channel -> { music, n }
+const MUSIC_CHANNEL_MIN = 2;
+const MUSIC_CHANNEL_SHARE = 0.8;
+function countChannelMusic(channel, verdict) {
+  const name = String(channel || "").trim().toLowerCase();
+  if (!name || !verdict || verdict.quick || (verdict.rule && verdict.rule !== "music")) return;
+  const c = channelMusic.get(name) || { music: 0, n: 0 };
+  c.n++;
+  if (verdict.music || verdict.kind === "music") c.music++;
+  channelMusic.set(name, c);
+}
+function musicChannel(channel) {
+  const c = channelMusic.get(String(channel || "").trim().toLowerCase());
+  return !!c && c.n >= MUSIC_CHANNEL_MIN && c.music / c.n >= MUSIC_CHANNEL_SHARE;
+}
 
 async function readCache(ids) {
   await memoryLoaded;
@@ -293,6 +315,7 @@ async function channelGuesses(videos, model) {
 async function recordChannelScores(videos, verdicts, model) {
   const byChannel = {};
   for (const v of videos) {
+    if (v.channel && verdicts[v.id]) countChannelMusic(v.channel, verdicts[v.id]);
     if (!v.channel || !v.channel.trim() || !verdicts[v.id] || verdicts[v.id].music) continue;
     (byChannel[channelKey(v.channel, model)] ||= []).push(verdicts[v.id].score);
   }
@@ -921,7 +944,10 @@ async function lookup(videos, tabId) {
   const quick = {};
   for (const v of rest) {
     // A score from the previous model beats a guess from the title's words.
-    const q = old[v.id] || Q.quickVerdict(quickModel, v);
+    const q =
+      old[v.id] ||
+      (musicChannel(v.channel) ? { score: 5, music: true, kind: "music", rule: "music channel" } : null) ||
+      Q.quickVerdict(quickModel, v);
     if (q) quick[v.id] = q;
   }
   const counts = { rule: 0, words: 0 };

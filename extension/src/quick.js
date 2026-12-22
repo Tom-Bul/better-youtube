@@ -10,11 +10,20 @@
 (function (root) {
   // Titles that are almost always music, never anything else.
   const MUSIC_WORDS =
-    /\b(full album|vinyl (mix|rip|set)|lo-?fi (beats|hip hop|mix)|jazz (mix|playlist|radio)|dj mix|official (music )?video|official audio|ambient music|music for (study|studying|work|sleep|focus))\b/i;
+    /\b(full album|vinyl (mix|rip|set)|lo-?fi (beats|hip hop|mix)|jazz (mix|playlist|radio)|dj mix|official (music |lyric )?video|official (audio|visuali[sz]er)|ambient music|music for (study|studying|work|sleep|focus)|original (motion picture |video game |series )?(soundtrack|score)|soundtrack (mashup|tribute|mix|compilation|suite)|lyric video|visuali[sz]er|live performance|remix|playlist|ambien(t|ce)|slowed|(relaxing|calming|background|study|focus|work|sleep|meditation|piano|classical|jazz|chill) music|(ambient|my|piano|jazz|chill) mix|\d+ ?(hours?|hr) (loop|edit|version|mix|extended))\b|\((official )?(lyrics?|audio)( video)?\)|\[(lyrics?|audio)\]/i;
+  // Channels that only post music: YouTube's auto-made "Artist - Topic"
+  // channels and VEVO. "OST" is matched with its capitals only.
+  const MUSIC_CHANNEL = /( - Topic|VEVO)$/i;
+  const OST = /\bOST\b/;
   // score: what the rule gives. Junk rules hide at once; "music mix" just
   // saves the AI a question (mixes are fine as background, never growth).
   const RULES = [
-    { test: (v) => /^Mix - /.test(v.title || "") || MUSIC_WORDS.test(v.title || ""), rule: "music", music: true, final: true },
+    {
+      test: (v) => /^Mix - /.test(v.title || "") || MUSIC_WORDS.test(v.title || "") || OST.test(v.title || "") || MUSIC_CHANNEL.test((v.channel || "").trim()),
+      rule: "music",
+      music: true,
+      final: true,
+    },
     { test: (v) => seconds(v.duration) > 0 && seconds(v.duration) < 60, rule: "under a minute", score: 1 },
     // Rage-bait debate titles: a capitalised "DESTROYED"/"DISMANTLES" is
     // the hook every time. Case-sensitive on purpose: "destroys" in normal
