@@ -166,6 +166,55 @@
     return el;
   }
 
+  // ---------- Hover preview ----------
+  // Rest the pointer on a thumbnail for a moment and it plays through
+  // three frames YouTube saves from each video (a quarter, half and three
+  // quarters in), cross-fading, with a small progress strip. Only still
+  // pictures, one card at a time: no video player, so nothing counts as
+  // watched and the Mac stays cool. A sharper set is used for the big card.
+  const PREVIEW_DELAY = 450;
+  const PREVIEW_STEP = 1100;
+  let preview = null;
+  function stopPreview() {
+    if (!preview) return;
+    clearTimeout(preview.start);
+    clearInterval(preview.timer);
+    preview.layer?.remove();
+    preview.thumb.classList.remove("byt-previewing");
+    preview = null;
+  }
+  function startPreview(thumb) {
+    const cardEl = thumb.closest("[data-byt-home-id]");
+    if (!cardEl) return;
+    const id = cardEl.dataset.bytHomeId;
+    const size = cardEl.classList.contains("big") ? "hq" : "mq";
+    const frames = [1, 2, 3].map((n) => `https://i.ytimg.com/vi/${encodeURIComponent(id)}/${size}${n}.jpg`);
+    const imgs = frames.map((src) => h("img", { src, alt: "", className: "byt-preview-frame", onerror: (e) => e.target.remove() }));
+    const bars = frames.map(() => h("span", null));
+    const layer = h("span", { className: "byt-preview", "aria-hidden": "true" }, imgs, h("span", { className: "byt-preview-steps" }, bars));
+    thumb.append(layer);
+    thumb.classList.add("byt-previewing");
+    preview.layer = layer;
+    let i = 0;
+    const show = () => {
+      const live = imgs.filter((x) => x.isConnected);
+      if (!live.length) return stopPreview();
+      imgs.forEach((x, n) => x.classList.toggle("on", n === i));
+      bars.forEach((b, n) => b.classList.toggle("on", n <= i));
+      i = (i + 1) % frames.length;
+    };
+    show();
+    preview.timer = setInterval(show, PREVIEW_STEP);
+  }
+  document.addEventListener("mouseover", (e) => {
+    const thumb = e.target.closest?.(`#${ROOT_ID} .byt-home-thumb`);
+    if (preview && preview.thumb === thumb) return;
+    stopPreview();
+    if (!thumb) return;
+    preview = { thumb, start: setTimeout(() => startPreview(thumb), PREVIEW_DELAY) };
+  });
+  document.addEventListener("visibilitychange", stopPreview);
+
   // −/+ and the ⋯ menu (ui.js) changed a verdict: keep our copy current.
   document.addEventListener("byt-verdict", (e) => {
     const { id, verdict } = e.detail || {};
