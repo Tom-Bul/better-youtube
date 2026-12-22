@@ -37,16 +37,16 @@
     <section>
       <h2>Reading the badges</h2>
       <ul class="legend">
-        <li><span class="badge good">🎓 deep dive · 9</span> Lectures, documentaries, long thoughtful conversations.</li>
-        <li><span class="badge good">📚 learning · 7</span> Teaches a skill or explains something.</li>
-        <li><span class="badge neutral">📰 news · 5</span> News and commentary.</li>
-        <li><span class="badge neutral">🍿 fun · 4</span> Entertainment. Fine in moderation.</li>
-        <li><span class="badge neutral">🎮 gaming · 4</span> Games. Fine in moderation.</li>
-        <li><span class="badge junk">🚫 junk · 1</span> Rage-bait, drama, clickbait: filtered out.</li>
-        <li><span class="badge music">🎵</span> Music.</li>
-        <li><span class="badge good quick">📚 learning · ~7</span> A "~" is a quick guess. The AI confirms it in a moment.</li>
-        <li><span class="badge good">📚 learning · 8 ✓</span> ✓ means the full video was checked: page, transcript and thumbnail.</li>
-        <li><span class="badge good user">📚 learning · 8</span> A white ring means you set it. Your call always wins.</li>
+        <li><span class="badge" data-kind="deep">deep dive · 9</span> Lectures, documentaries, long thoughtful conversations.</li>
+        <li><span class="badge" data-kind="learn">learning · 7</span> Teaches a skill or explains something.</li>
+        <li><span class="badge" data-kind="news">news · 5</span> News and commentary.</li>
+        <li><span class="badge" data-kind="light">fun · 4</span> Entertainment. Fine in moderation.</li>
+        <li><span class="badge" data-kind="gaming">gaming · 4</span> Games. Fine in moderation.</li>
+        <li><span class="badge" data-kind="junk">junk · 1</span> Rage-bait, drama, clickbait: filtered out.</li>
+        <li><span class="badge" data-kind="music">music</span> Music.</li>
+        <li><span class="badge quick" data-kind="learn">learning · ~7</span> A hollow icon and "~" mean a quick guess. The AI confirms it in a moment.</li>
+        <li><span class="badge" data-kind="learn">learning · 8 ✓</span> ✓ means the full video was checked: page, transcript and thumbnail.</li>
+        <li><span class="badge user" data-kind="learn">learning · 8</span> A white ring means you set it. Your call always wins.</li>
       </ul>
       <p class="note">Point at a badge to see why a video got it. The counter in the bottom-right corner shows how many were filtered; click it to peek at them.</p>
     </section>
@@ -85,6 +85,7 @@
       <p><a class="button primary" href="https://www.youtube.com/">Go to YouTube</a></p>
     </section>
   </main>
+  <script src="../src/ui.js"></script>
   <script src="welcome.js"></script>
 </body>
 </html>

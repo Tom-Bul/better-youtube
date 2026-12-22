@@ -40,3 +40,23 @@ for (const b of document.querySelectorAll(".copy")) {
 }
 $("check").addEventListener("click", check);
 check();
+
+// Icon chips on the legend's badges, drawn from the same icons as the real badges.
+if (globalThis.BYT_UI) {
+  for (const badge of document.querySelectorAll(".badge[data-kind]")) {
+    const paths = BYT_UI.ICONS[badge.dataset.kind];
+    if (!paths) continue;
+    const NS = "http://www.w3.org/2000/svg";
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    for (const d of paths) {
+      const p = document.createElementNS(NS, "path");
+      p.setAttribute("d", d);
+      svg.append(p);
+    }
+    chip.append(svg);
+    badge.prepend(chip);
+  }
+}

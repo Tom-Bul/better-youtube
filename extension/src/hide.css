@@ -96,6 +96,15 @@ html.byt-comments ytd-engagement-panel-section-list-renderer[target-id="engageme
   --byt-neutral: #5b6470;
   --byt-junk: #b0413e;
   --byt-music: #6a4fb3;
+  /* One colour per category, for the badge's icon chip. */
+  --byt-k-deep: #1f7f8f;
+  --byt-k-learn: #2e7d5b;
+  --byt-k-news: #3a6db3;
+  --byt-k-light: #b8741a;
+  --byt-k-gaming: #a03c8c;
+  --byt-k-music: #6a4fb3;
+  --byt-k-junk: #b0413e;
+  --byt-k-hidden: #5b6470;
   --byt-font: 500 1.2rem/1 "Roboto", "Arial", sans-serif;
 }
 
@@ -212,10 +221,10 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge {
   align-items: center;
   height: 22px;
   border-radius: 11px;
-  background: var(--byt-neutral);
+  background: rgba(20, 20, 20, 0.82);
   color: #fff;
   font: var(--byt-font);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 1px 3px rgba(0, 0, 0, 0.35);
   cursor: help;
   user-select: none;
   overflow: hidden;
@@ -225,10 +234,9 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge {
 @keyframes byt-pop {
   from { opacity: 0; transform: scale(0.85); }
 }
-/* Not scored yet: a small dark pill with only a spinner, sitting where
-   the middle of a finished badge will be, so it can open out both ways. */
+/* Not scored yet: a small dark pill with only a spinner, at the badge's
+   left edge, which opens out to the right into the finished badge. */
 html.byt-show-scores [data-byt-verdict] > .byt-badge[data-loading="1"] {
-  left: 30px;
   background: rgba(20, 20, 20, 0.72);
   cursor: progress;
 }
@@ -252,20 +260,58 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-loading="1"] {
 @keyframes byt-spin {
   to { transform: rotate(360deg); }
 }
-html.byt-show-scores [data-byt-verdict] > .byt-badge[data-band="good"] { background: var(--byt-good); }
-html.byt-show-scores [data-byt-verdict] > .byt-badge[data-band="junk"] { background: var(--byt-junk); }
-html.byt-show-scores [data-byt-verdict] > .byt-badge[data-band="music"] { background: var(--byt-music); }
 .byt-badge-score {
-  padding: 0 8px;
+  padding: 0 8px 0 5px;
   white-space: nowrap;
 }
-/* Quick guesses: same colour, but hollow, until the AI confirms. */
-html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"] {
-  background: rgba(20, 20, 20, 0.78) !important;
-  box-shadow: inset 0 0 0 2px var(--byt-neutral), 0 1px 3px rgba(0, 0, 0, 0.35);
+
+/* The coloured round chip with a line icon: one colour per category. */
+.byt-badge-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-left: 3px;
+  border-radius: 50%;
+  background: var(--byt-chip, var(--byt-neutral));
+  color: #fff;
+  transition: background-color 0.35s ease, box-shadow 0.35s ease;
 }
-html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"][data-band="good"] { box-shadow: inset 0 0 0 2px var(--byt-good); }
-html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"][data-band="junk"] { box-shadow: inset 0 0 0 2px var(--byt-junk); }
+.byt-badge-icon svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+[data-icon="deep"] { --byt-chip: var(--byt-k-deep); }
+[data-icon="learn"] { --byt-chip: var(--byt-k-learn); }
+[data-icon="news"] { --byt-chip: var(--byt-k-news); }
+[data-icon="light"] { --byt-chip: var(--byt-k-light); }
+[data-icon="gaming"] { --byt-chip: var(--byt-k-gaming); }
+[data-icon="music"] { --byt-chip: var(--byt-k-music); }
+[data-icon="junk"] { --byt-chip: var(--byt-k-junk); }
+[data-icon="hidden"] { --byt-chip: var(--byt-k-hidden); }
+[data-icon="worth"] { --byt-chip: var(--byt-k-learn); }
+/* A plain score with no category: a small dot in the score's colour. */
+.byt-badge[data-icon=""] .byt-badge-icon {
+  width: 8px;
+  height: 8px;
+  margin-left: 7px;
+}
+.byt-badge[data-icon=""][data-band="good"] { --byt-chip: var(--byt-good); }
+.byt-badge[data-icon=""][data-band="junk"] { --byt-chip: var(--byt-junk); }
+.byt-badge[data-loading="1"] .byt-badge-icon {
+  display: none;
+}
+/* Quick guesses: the chip is hollow until the AI confirms. */
+html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"] .byt-badge-icon {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--byt-chip, var(--byt-neutral));
+}
 
 /* A full check (page, transcript, thumbnail) is running: soft pulse. */
 html.byt-show-scores [data-byt-verdict] > .byt-badge[data-checking="1"] .byt-badge-score {
@@ -279,7 +325,7 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-checking="1"] .byt-bad
   gap: 1px;
   height: 100%;
   padding: 0 3px 0 2px;
-  border-left: 1px solid rgba(255, 255, 255, 0.3);
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
 }
 [data-byt-verdict]:hover > .byt-badge .byt-badge-votes,
 [data-byt-verdict]:has(> .byt-menu) > .byt-badge .byt-badge-votes,
@@ -369,14 +415,20 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-
   padding: 0 4px 2px;
 }
 .byt-menu-kinds .byt-menu-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   width: auto;
-  padding: 4px 9px;
+  padding: 3px 9px 3px 4px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.08);
   font-size: 1.2rem;
 }
 .byt-menu-kinds .byt-menu-item.on {
-  background: #2e7d5b;
+  box-shadow: inset 0 0 0 1.5px var(--byt-chip);
+}
+.byt-menu-kinds .byt-badge-icon {
+  margin: 0;
 }
 
 /* Toast: what a click did, with Undo. */

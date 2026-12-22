@@ -4,11 +4,11 @@ const UI = require("../extension/src/ui.js");
 
 test("badge text", () => {
   assert.strictEqual(UI.label({ score: 7 }), "7/10");
-  assert.strictEqual(UI.label({ score: 7, quick: "words" }), "✨ worth it?");
+  assert.strictEqual(UI.label({ score: 7, quick: "words" }), "worth it?");
   assert.strictEqual(UI.label({ score: 6, quick: "old model" }), "~6");
-  assert.strictEqual(UI.label({ score: 5, music: true }), "🎵");
-  assert.strictEqual(UI.label({ score: 1, user: "hide" }), "🚫 hidden");
-  assert.strictEqual(UI.label({ score: 8, kind: "learn", user: "up" }), "📚 learning · 8");
+  assert.strictEqual(UI.label({ score: 5, music: true }), "music");
+  assert.strictEqual(UI.label({ score: 1, user: "hide" }), "hidden");
+  assert.strictEqual(UI.label({ score: 8, kind: "learn", user: "up" }), "learning · 8");
 });
 
 test("colour bands", () => {
@@ -37,11 +37,20 @@ test("fully checked videos get a tick", () => {
 });
 
 test("kinds show as an icon and a word", () => {
-  assert.strictEqual(UI.label({ score: 7, kind: "learn" }), "📚 learning · 7");
-  assert.strictEqual(UI.label({ score: 9, kind: "deep", deep: true }), "🎓 deep dive · 9 ✓");
-  assert.strictEqual(UI.label({ score: 4, kind: "gaming", quick: "words" }), "🎮 gaming · ~4");
-  assert.strictEqual(UI.label({ score: 1, quick: "rule", reason: "rage-bait title" }), "🚫 junk · ~1");
+  assert.strictEqual(UI.label({ score: 7, kind: "learn" }), "learning · 7");
+  assert.strictEqual(UI.label({ score: 9, kind: "deep", deep: true }), "deep dive · 9 ✓");
+  assert.strictEqual(UI.label({ score: 4, kind: "gaming", quick: "words" }), "gaming · ~4");
+  assert.strictEqual(UI.label({ score: 1, quick: "rule", reason: "rage-bait title" }), "junk · ~1");
   assert.strictEqual(UI.band({ score: 5, kind: "news" }), "neutral");
   assert.strictEqual(UI.band({ score: 7, kind: "learn" }), "good");
   assert.match(UI.filteredText({ score: 4, kind: "light" }), /^Filtered · fun \(4\/10\)\n/);
+});
+
+test("badge icon follows the kind, hidden and guesses", () => {
+  assert.strictEqual(UI.iconOf({ score: 7, kind: "learn" }), "learn");
+  assert.strictEqual(UI.iconOf({ score: 1, user: "hide" }), "hidden");
+  assert.strictEqual(UI.iconOf({ score: 5, music: true }), "music");
+  assert.strictEqual(UI.iconOf({ score: 7, quick: "words" }), "worth");
+  assert.strictEqual(UI.iconOf({ score: 5 }), "");
+  for (const k of Object.keys(UI.KIND_LOOK)) assert.ok(UI.ICONS[k], k);
 });

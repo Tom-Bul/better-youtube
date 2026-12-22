@@ -8,14 +8,67 @@
   // How each kind of video looks on its badge. Kinds come from the
   // engine (BYT_FILTER.KINDS); the band picks the colour in hide.css.
   const KIND_LOOK = {
-    junk: { icon: "🚫", name: "junk", band: "junk", about: "Rage-bait, drama, clickbait or empty filler." },
-    light: { icon: "🍿", name: "fun", band: "neutral", about: "Entertainment: fine in moderation." },
-    gaming: { icon: "🎮", name: "gaming", band: "neutral", about: "Games: fine in moderation." },
-    news: { icon: "📰", name: "news", band: "neutral", about: "News and commentary." },
-    learn: { icon: "📚", name: "learning", band: "good", about: "Teaches a skill or explains something." },
-    deep: { icon: "🎓", name: "deep dive", band: "good", about: "A lecture, documentary or long, thoughtful conversation." },
-    music: { icon: "🎵", name: "music", band: "music", about: "Music." },
+    junk: { name: "junk", band: "junk", about: "Rage-bait, drama, clickbait or empty filler." },
+    light: { name: "fun", band: "neutral", about: "Entertainment: fine in moderation." },
+    gaming: { name: "gaming", band: "neutral", about: "Games: fine in moderation." },
+    news: { name: "news", band: "neutral", about: "News and commentary." },
+    learn: { name: "learning", band: "good", about: "Teaches a skill or explains something." },
+    deep: { name: "deep dive", band: "good", about: "A lecture, documentary or long, thoughtful conversation." },
+    music: { name: "music", band: "music", about: "Music." },
   };
+
+  // Line icons drawn in the badge's coloured chip (24x24 grid, stroked).
+  const ICONS = {
+    deep: ["M2 9.5l10-5 10 5-10 5z", "M6 11.5v4.5c3.5 2.5 8.5 2.5 12 0v-4.5", "M22 9.5v5"],
+    learn: ["M2 5h6.5A3.5 3.5 0 0112 8.5V20a2.5 2.5 0 00-2.5-2.5H2z", "M22 5h-6.5A3.5 3.5 0 0012 8.5V20a2.5 2.5 0 012.5-2.5H22z"],
+    news: ["M4 5h12v14H6a2 2 0 01-2-2z", "M16 9h4v8a2 2 0 01-2 2", "M7.5 9h5", "M7.5 12.5h5", "M7.5 16h3"],
+    light: ["M12 3a9 9 0 100 18 9 9 0 000-18z", "M8 14a4.5 4.5 0 008 0", "M9 9.5h.01", "M15 9.5h.01"],
+    gaming: [
+      "M6.5 7h11A4.5 4.5 0 0122 11.5v1a3.5 3.5 0 01-6.3 2.1L14.5 13h-5l-1.2 1.6A3.5 3.5 0 012 12.5v-1A4.5 4.5 0 016.5 7z",
+      "M7 9.5v3", "M5.5 11h3", "M15.5 10.5h.01", "M17.5 12h.01",
+    ],
+    music: ["M9 18V5l11-2v13", "M6 21a3 3 0 100-6 3 3 0 000 6z", "M17 19a3 3 0 100-6 3 3 0 000 6z"],
+    junk: ["M12 3a9 9 0 100 18 9 9 0 000-18z", "M5.6 5.6l12.8 12.8"],
+    hidden: [
+      "M3 3l18 18", "M10.6 5.1A10 10 0 0112 5c5 0 9 4.5 10 7a13 13 0 01-2.6 3.6",
+      "M6.6 6.6A13 13 0 002 12c1 2.5 5 7 10 7a9.8 9.8 0 005.4-1.6", "M9.9 9.9a3 3 0 004.2 4.2",
+    ],
+    worth: ["M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z", "M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"],
+  };
+
+  // Which icon a badge shows: a kind, "hidden", "worth", or "" (a plain
+  // score, shown as a dot in the band's colour).
+  function iconOf(v) {
+    if (isHidden(v)) return "hidden";
+    const k = kindOf(v);
+    if (k) return k;
+    if (v.quick === "words" && v.score >= 6) return "worth";
+    return "";
+  }
+
+  // The coloured round chip with a line icon, e.g. for "learn".
+  function iconChip(key) {
+    const chip = document.createElement("span");
+    chip.className = "byt-badge-icon";
+    setIcon(chip, key);
+    return chip;
+  }
+  function setIcon(chip, key) {
+    if (chip.dataset.icon === key) return;
+    chip.dataset.icon = key;
+    chip.textContent = "";
+    if (!ICONS[key]) return;
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    for (const d of ICONS[key]) {
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("d", d);
+      svg.append(path);
+    }
+    chip.append(svg);
+  }
 
   // The kind of a verdict. Rules and the word model give numbers only:
   // clear junk counts as junk, the rest keeps its number.
@@ -48,21 +101,20 @@
     return "junk";
   }
 
-  // Short text on the badge: an icon and a word, not a number.
-  // A trailing "?" marks a guess the AI hasn't confirmed yet.
+  // Short text on the badge, next to its icon chip: "learning · 7".
   function label(v) {
-    if (isHidden(v)) return "🚫 hidden";
+    if (isHidden(v)) return "hidden";
     const k = kindOf(v);
     const guess = v.quick ? "?" : "";
     const tick = v.deep ? " ✓" : "";
-    if (k === "music") return "🎵";
+    if (k === "music") return "music";
     // Tom wants the number too, for now: "📚 learning · 7".
     if (k) {
       // A guess shows as "~7".
       const n = typeof v.score === "number" ? ` · ${v.quick ? "~" : ""}${v.score}` : guess;
-      return `${KIND_LOOK[k].icon} ${KIND_LOOK[k].name}${n}${tick}`;
+      return `${KIND_LOOK[k].name}${n}${tick}`;
     }
-    if (v.quick === "words" && v.score >= 6) return "✨ worth it?";
+    if (v.quick === "words" && v.score >= 6) return "worth it?";
     if (v.quick) return `~${v.score}`;
     return `${v.score}/10${tick}`;
   }
@@ -121,7 +173,7 @@
     let badge = card.querySelector(":scope > .byt-badge");
     // A badge from an older version (e.g. a tab left open across an
     // update) has different markup: replace it.
-    if (badge && !badge.querySelector(":scope > .byt-badge-score")) {
+    if (badge && !badge.querySelector(":scope > .byt-badge-icon")) {
       badge.remove();
       badge = null;
     }
@@ -145,7 +197,7 @@
         b.textContent = icon;
         votes.append(b);
       }
-      badge.append(text, votes);
+      badge.append(iconChip(""), text, votes);
       card.append(badge);
     }
     return badge;
@@ -153,8 +205,9 @@
 
   // Changes the badge's words with a smooth width change and a fade, so
   // "scoring" turning into "📚 learning · 7" (or ~7 into 8 ✓) doesn't pop.
+  const textOf = (badge) => badge.querySelector(":scope > .byt-badge-score");
   function setLabel(badge, text) {
-    const span = badge.firstChild;
+    const span = textOf(badge);
     if (span.textContent === text) return;
     const animate = badge.isConnected && span.textContent && typeof badge.animate === "function" && badge.offsetWidth;
     const from = animate ? badge.offsetWidth : 0;
@@ -184,15 +237,16 @@
     badge.dataset.quick = "";
     badge.dataset.user = "";
     badge.title = "Scoring this video…";
-    badge.firstChild.textContent = "";
+    badge.dataset.icon = "";
+    textOf(badge).textContent = "";
   }
 
-  // The spinner pill opens outward, both ways, into the finished badge,
-  // while its colour fades from dark to the band's colour (hide.css).
+  // The spinner pill opens out to the right into the finished badge,
+  // and the icon chip and words fade in.
   function growFromPending(badge, text) {
     const pill = badge.isConnected && badge.offsetWidth ? badge.getBoundingClientRect() : null;
     badge.dataset.loading = "";
-    badge.firstChild.textContent = text;
+    textOf(badge).textContent = text;
     if (!pill || typeof badge.animate !== "function") return;
     const done = badge.getBoundingClientRect();
     const left = Math.max(0, Math.min(done.width - pill.width, pill.left - done.left));
@@ -202,12 +256,17 @@
       [{ clipPath: `inset(0 ${right}px 0 ${left}px round 11px)` }, { clipPath: "inset(0 0 0 0 round 11px)" }],
       { duration: 420, easing: ease }
     );
-    badge.firstChild.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], { duration: 420, easing: "ease-out" });
+    for (const part of [badge.firstChild, textOf(badge)]) {
+      part.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], { duration: 420, easing: "ease-out" });
+    }
   }
 
   function renderBadge(card, v) {
     const badge = ensureBadge(card);
     badge.bytVerdict = v;
+    const icon = iconOf(v);
+    setIcon(badge.firstChild, icon);
+    badge.dataset.icon = icon;
     if (badge.dataset.loading === "1") growFromPending(badge, label(v));
     else setLabel(badge, label(v));
     badge.title = tooltip(v);
@@ -248,7 +307,7 @@
     document.dispatchEvent(new CustomEvent("byt-verdict", { detail: { id, verdict } }));
   }
 
-  const kindWord = (k) => (KIND_LOOK[k] ? `${KIND_LOOK[k].icon} ${KIND_LOOK[k].name}` : k);
+  const kindWord = (k) => (KIND_LOOK[k] ? KIND_LOOK[k].name : k);
 
   async function act(card, action, extra = {}) {
     closeMenu();
@@ -317,6 +376,8 @@
     kinds.className = "byt-menu-kinds";
     for (const k of ["deep", "learn", "news", "light", "gaming", "music", "junk"]) {
       const b = item(kindWord(k), "kind", { kind: k }, kindOf(v) === k ? "on" : "");
+      b.dataset.icon = k;
+      b.prepend(iconChip(k));
       kinds.append(b);
     }
     menu.append(kinds);
@@ -455,7 +516,7 @@
     chip.dataset.peek = peeking ? "1" : "";
   }
 
-  const api = { toast, act, renderPending, KIND_LOOK, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
+  const api = { toast, act, renderPending, KIND_LOOK, ICONS, iconOf, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_UI = api;
 })(globalThis);
