@@ -1420,7 +1420,9 @@ async function recheckOld() {
   try {
     await memoryLoaded;
     let batch = [...seenOld.values()].filter((v) => oldScout(memory.get(v.id))).slice(-BATCH);
-    if (!batch.length) {
+    // Videos with no saved title are skipped (and remembered as such), so
+    // a few rounds find a batch if there is one.
+    for (let round = 0; !batch.length && round < 5; round++) {
       const ids = [...memory.entries()]
         .filter(([id, v]) => oldScout(v) && RECHECK_KINDS.has(v.kind) && !recheckSkip.has(id))
         .sort(([, a], [, b]) => (b.score || 0) - (a.score || 0) || (b.t || 0) - (a.t || 0))
@@ -1435,8 +1437,8 @@ async function recheckOld() {
         else recheckSkip.add(id);
         if (batch.length === BATCH) break;
       }
-      if (!batch.length) return recheckOld.again();
     }
+    if (!batch.length) return false;
     running = true;
     const model = await getModel();
     try {
@@ -1464,10 +1466,6 @@ async function recheckOld() {
     }
   }
 }
-recheckOld.again = () => {
-  rechecking = false;
-  return recheckOld();
-};
 
 // Videos scored before goals existed: the fast model names their broad
 // goal, 12 at a time, when it has nothing else to do. Only the goal is
@@ -1493,7 +1491,7 @@ async function backfillGoals() {
       else goalsSkip.add(id);
       if (batch.length === BATCH) break;
     }
-    if (!batch.length) return backfillGoals.again();
+    if (!batch.length) return await backfillGoals.again(); // awaited, so its own finally runs first
     running = true;
     const model = await getModel();
     let answer = {};
