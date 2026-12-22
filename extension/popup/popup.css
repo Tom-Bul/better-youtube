@@ -35,14 +35,24 @@
 }
 /* The panel is 360px wide; when it scrolls, the scrollbar takes its
    room from the content instead of adding a sideways scroll. */
+/* Firefox sizes the panel from its content and adds room when a
+   scrollbar shows up, so the panel used to grow and shrink as sections
+   opened. Fixed width, the scrollbar's room always kept, and long
+   words wrap instead of pushing it wider. */
 html {
   width: 360px;
+  min-width: 360px;
+  max-width: 360px;
   overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 body {
   margin: 0;
   padding: 14px 16px 16px;
-  width: 100%;
+  width: auto;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   background: var(--bg);
   color: var(--text);
 }
@@ -50,6 +60,8 @@ body {
 @media (min-width: 600px) {
   html {
     width: auto;
+    min-width: 0;
+    max-width: none;
   }
   body {
     width: 360px;
