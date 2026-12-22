@@ -56,8 +56,6 @@ const ms = (ns) => (typeof ns === "number" ? Math.round(ns / 1e6) : null);
 // Ollama refuses requests whose Origin it does not know, and a Firefox
 // extension's origin is a random moz-extension:// address. Dropping the
 // header for requests to Ollama avoids having to configure Ollama.
-// YouTube's Android app identity, used only for the transcript fallback.
-const ANDROID_CLIENT = { clientName: "ANDROID", clientVersion: "20.10.38", androidSdkVersion: 30, hl: "en", gl: "US" };
 async function installOriginRule() {
   if (!browser.declarativeNetRequest) return;
   try {
@@ -73,28 +71,6 @@ async function installOriginRule() {
           },
           condition: {
             requestDomains: ["localhost", "127.0.0.1"],
-            resourceTypes: ["xmlhttprequest"],
-          },
-        },
-        // Transcript fallback (see fetchTranscript): only the extension's
-        // own requests (tabIds -1), never YouTube's.
-        {
-          id: 2,
-          priority: 1,
-          action: {
-            type: "modifyHeaders",
-            requestHeaders: [
-              { header: "origin", operation: "set", value: "https://www.youtube.com" },
-              {
-                header: "user-agent",
-                operation: "set",
-                value: `com.google.android.youtube/${ANDROID_CLIENT.clientVersion} (Linux; U; Android 14) gzip`,
-              },
-            ],
-          },
-          condition: {
-            urlFilter: "||www.youtube.com/youtubei/v1/player",
-            tabIds: [-1],
             resourceTypes: ["xmlhttprequest"],
           },
         },
@@ -451,7 +427,7 @@ let activity = { state: "idle", since: Date.now() };
 function setActivity(next) {
   activity = { ...next, since: Date.now() };
 }
-const TASK_NAMES = { "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", goals: "goals", "second-opinion": "score", neutral: "shared score" };
+const TASK_NAMES = { "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", goals: "goals", "second-opinion": "score", neutral: "shared score" };
 
 async function askOllama(videos, model, opts = {}) {
   try {
@@ -635,7 +611,31 @@ async function fetchWithTimeout(url, { signal, ...init } = {}) {
   }
 }
 
+// Video pages opened in the background are limited per day, so Sprout
+// stays a light visitor (each is one ordinary page load, like opening the
+// video). The best candidates come first anyway: Sage takes the highest
+// scores first and full checks the videos about to be hidden. Past the
+// limit, checks still run on the card and the thumbnail.
+const PAGE_FETCHES_PER_DAY = 150;
+let pageBudget = null; // { day, n }
+async function pagesLeft() {
+  const day = new Date().toISOString().slice(0, 10);
+  if (!pageBudget) pageBudget = (await browser.storage.local.get({ pageFetches: null })).pageFetches;
+  return !pageBudget || pageBudget.day !== day ? PAGE_FETCHES_PER_DAY : Math.max(0, PAGE_FETCHES_PER_DAY - pageBudget.n);
+}
+async function takePageFetch() {
+  const day = new Date().toISOString().slice(0, 10);
+  if (!pageBudget) pageBudget = (await browser.storage.local.get({ pageFetches: null })).pageFetches;
+  if (!pageBudget || pageBudget.day !== day) pageBudget = { day, n: 0 };
+  if (pageBudget.n >= PAGE_FETCHES_PER_DAY) return false;
+  pageBudget.n++;
+  if (pageBudget.n === PAGE_FETCHES_PER_DAY) log({ type: "page-limit", limit: PAGE_FETCHES_PER_DAY });
+  browser.storage.local.set({ pageFetches: pageBudget });
+  return true;
+}
+
 async function fetchVideoPage(id, signal) {
+  if (!(await takePageFetch())) return null;
   const res = await fetchWithTimeout(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`, {
     credentials: "include",
     signal,
@@ -645,14 +645,10 @@ async function fetchVideoPage(id, signal) {
   return details.description || details.category || details.tags.length ? details : null;
 }
 
-// Transcripts. The caption link on the web page now usually needs a
-// "proof of origin" token that only YouTube's own player can make, and
-// without it YouTube answers with an empty body. So when that happens we
-// ask YouTube's API the way the Android app does, whose caption links
-// don't need the token. Returns { text, status } so the log can say which
-// way worked and why a transcript is missing.
-let webCaptionsEmpty = 0; // after a few empty answers, go straight to the Android way
-
+// Transcripts: only the caption link on the video's own web page. It now
+// usually needs a token that only YouTube's player can make, so it's
+// often empty. (An earlier fallback posed as YouTube's Android app; it was
+// never switched on and is removed, since it bent YouTube's terms.)
 async function readCaptions(url, signal, init = {}) {
   if (!url || !/^https:\/\/www\.youtube\.com\/api\/timedtext/.test(url)) return null;
   const res = await fetchWithTimeout(`${url}&fmt=json3`, { ...init, signal });
@@ -671,48 +667,14 @@ async function readCaptions(url, signal, init = {}) {
   }
 }
 
-async function androidCaptionUrl(id, signal) {
-  const res = await fetchWithTimeout("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
-    method: "POST",
-    credentials: "omit",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ context: { client: ANDROID_CLIENT }, videoId: id }),
-    signal,
-  });
-  if (!res) return null;
-  try {
-    const data = await res.json();
-    const tracks = data && data.captions && data.captions.playerCaptionsTracklistRenderer
-      ? data.captions.playerCaptionsTracklistRenderer.captionTracks
-      : null;
-    return F.pickCaptionUrl(tracks);
-  } catch (e) {
-    return null;
-  }
-}
-
 async function fetchTranscript(id, webUrl, signal) {
   if (!webUrl) return { text: "", status: "no captions" };
-  if (webCaptionsEmpty < 3 || !(await browser.storage.sync.get({ androidTranscripts: false })).androidTranscripts) {
-    const web = await readCaptions(webUrl, signal, { credentials: "include" });
-    if (web) {
-      webCaptionsEmpty = 0;
-      return { text: web, status: "web" };
-    }
-    if (web === "") webCaptionsEmpty++;
-  }
-  if (signal && signal.aborted) return { text: "", status: "cancelled" };
-  // The Android route makes the extension look like YouTube's app to skip
-  // YouTube's token check, so it stays off unless Tom turns it on.
-  const { androidTranscripts } = await browser.storage.sync.get({ androidTranscripts: false });
-  if (!androidTranscripts) return { text: "", status: "web empty (YouTube wants its token), Android route off" };
-  const url = await androidCaptionUrl(id, signal);
-  if (url === null) return { text: "", status: "web empty, android request failed" };
-  if (!url) return { text: "", status: "web empty, android has no captions" };
-  const text = await readCaptions(url, signal, { credentials: "omit" });
-  if (text) return { text, status: "android" };
-  return { text: "", status: text === "" ? "web and android empty (token needed?)" : "android caption request failed" };
+  const web = await readCaptions(webUrl, signal, { credentials: "include" });
+  if (web) return { text: web, status: "web" };
+  return { text: "", status: web === "" ? "web empty (YouTube wants its token)" : "caption request failed" };
 }
+// The old setting for the removed Android route.
+if (browser.storage.sync.remove) browser.storage.sync.remove("androidTranscripts").catch(() => {});
 
 let visionWorks = true; // set false if the model refuses images
 async function fetchThumbnail(id, signal) {
@@ -964,6 +926,7 @@ async function lookup(videos, tabId) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
   const model = await getModel();
   const { known, old } = await readScores(unique.map((v) => v.id), model);
+  noteSeenOld(unique);
   await hideBlocked(unique, known, old);
   let rest = unique.filter((v) => !known[v.id]);
   const guessed = await channelGuesses(rest, model);
@@ -1336,8 +1299,10 @@ async function reviewModelInstalled(model, fresh = false) {
 // Sage skips what's already below 5 (Tom: not worth its time) and music.
 const SAGE_MIN_SCORE = 5;
 // Sage's own older verdicts are looked at again only when the rules
-// changed for them: deep dives and 9-10s from before prompt version 2.
-const staleRefined = (v) => !!v.refined && (v.pv || 1) < F.PROMPT_VERSION && (v.kind === "deep" || v.score >= 9);
+// changed for them: before prompt version 3 (the categories of 0.28.0),
+// the ones that are now learn, make or think.
+const staleRefined = (v) =>
+  !!v.refined && (v.pv || 1) < F.PROMPT_VERSION && F.GROWTH.includes(F.modernKind(v.kind, v.goals));
 const wantsReview = (v) =>
   !!v && (!v.refined || staleRefined(v)) && !v.user && !v.music && v.kind !== "music" && !v.rule && !v.quick && !v.checking &&
   Number.isFinite(v.score) && v.score >= SAGE_MIN_SCORE;
@@ -1378,7 +1343,15 @@ async function runNextReview() {
     return scheduleReview(REVIEW_IDLE_MS - idle);
   }
   if (await catchUpMissed()) return; // ran a batch; pump comes back here
+  if (await recheckOld()) return; // old scores, sorted into the new categories
   if (await backfillGoals()) return; // ran one; pump comes back here
+  // Sage's second looks open the video's page: with none left for today,
+  // they wait for tomorrow instead of looking with less.
+  if (!(await pagesLeft())) {
+    setActivity({ state: "idle" });
+    if (!REVIEW_TIMING.idle && REVIEW_TIMING.idle !== 0) scheduleReview(30 * 60000);
+    return;
+  }
   reviewStarting = true;
   let item = null;
   let review = null;
@@ -1420,6 +1393,81 @@ async function runNextReview() {
     else scheduleReview(rest);
   }
 }
+
+// ---------- The categories of 0.28.0: sorting old scores again ----------
+// Scores from before prompt version 3 show at once, renamed (capScore),
+// and Scout sorts them again when it has nothing else to do, best first:
+// everything it called learn, deep, news or gaming, and old fun and junk
+// only when they're seen again on a page. Never music, your marks, rule
+// answers or Sage's (Sage re-checks its own, see staleRefined).
+const RECHECK_KINDS = new Set(["learn", "deep", "news", "gaming"]);
+const oldScout = (v) =>
+  !!v && (v.pv || 1) < F.PROMPT_VERSION && !v.user && !v.refined && !v.music && v.kind !== "music" && !v.rule && !v.quick &&
+  !v.fromChannel && !v.byChannel && !!v.kind;
+const seenOld = new Map(); // id -> video, old fun/junk seen on a page lately
+function noteSeenOld(videos) {
+  for (const v of videos) {
+    const saved = memory.get(v.id);
+    if (oldScout(saved) && !RECHECK_KINDS.has(saved.kind) && v.title) seenOld.set(v.id, v);
+  }
+  while (seenOld.size > 200) seenOld.delete(seenOld.keys().next().value);
+}
+const recheckSkip = new Set();
+let rechecking = false;
+async function recheckOld() {
+  if (running || rechecking || waiting.length || aiDownSince) return false;
+  rechecking = true;
+  try {
+    await memoryLoaded;
+    let batch = [...seenOld.values()].filter((v) => oldScout(memory.get(v.id))).slice(-BATCH);
+    if (!batch.length) {
+      const ids = [...memory.entries()]
+        .filter(([id, v]) => oldScout(v) && RECHECK_KINDS.has(v.kind) && !recheckSkip.has(id))
+        .sort(([, a], [, b]) => (b.score || 0) - (a.score || 0) || (b.t || 0) - (a.t || 0))
+        .slice(0, 40)
+        .map(([id]) => id);
+      if (!ids.length) return false;
+      const libs = await browser.storage.local.get(ids.map(L.libKey));
+      batch = [];
+      for (const id of ids) {
+        const rec = libs[L.libKey(id)];
+        if (rec && rec.title) batch.push({ id, title: rec.title, channel: rec.channel, duration: rec.durationText, meta: [rec.viewsText, rec.ageText].filter(Boolean).join(", ") });
+        else recheckSkip.add(id);
+        if (batch.length === BATCH) break;
+      }
+      if (!batch.length) return recheckOld.again();
+    }
+    running = true;
+    const model = await getModel();
+    try {
+      const fresh = await writeModelResults(stamp(await askOllama(batch, model, { kind: "re-sort" }), model));
+      notifyTab(null, Object.fromEntries(Object.entries(fresh).map(([id, v]) => [id, F.forModel(v, model)])));
+      for (const v of batch) {
+        seenOld.delete(v.id);
+        if (!fresh[v.id] || oldScout(fresh[v.id])) recheckSkip.add(v.id); // no answer: don't ask forever
+      }
+    } catch (e) {
+      log({ type: "error", kind: "re-sort", error: String(e.message || e) });
+      for (const v of batch) {
+        seenOld.delete(v.id);
+        recheckSkip.add(v.id);
+      }
+      return false;
+    }
+    return true;
+  } finally {
+    rechecking = false;
+    if (running) {
+      running = false;
+      if (waiting.length) pump();
+      else scheduleReview(REVIEW_REST_MS);
+    }
+  }
+}
+recheckOld.again = () => {
+  rechecking = false;
+  return recheckOld();
+};
 
 // Videos scored before goals existed: the fast model names their broad
 // goal, 12 at a time, when it has nothing else to do. Only the goal is
@@ -1721,9 +1769,10 @@ async function restoreMarks() {
     const base = { ...(ai || {}), ai, aiScore: fb.aiScore ?? (ai ? ai.score : undefined) };
     delete base.refined;
     delete base.quick;
-    if (fb.kind && F.KINDS[fb.kind] && fb.kind !== "music") {
-      const score = fb.userScore ?? F.KINDS[fb.kind].scores[1];
-      back[fb.id] = { ...base, kind: fb.kind, score, user: "kind", ...(fb.userScore != null ? { userScore: score } : {}) };
+    const fbKind = F.modernKind(fb.kind, ai && ai.goals); // "deep"/"gaming" from before 0.28.0
+    if (fbKind && F.KINDS[fbKind] && fbKind !== "music") {
+      const score = fb.userScore ?? F.KINDS[fbKind].scores[1];
+      back[fb.id] = { ...base, kind: fbKind, score, user: "kind", ...(fb.userScore != null ? { userScore: score } : {}) };
     } else if (fb.userScore != null && (fb.action === "up" || fb.action === "down")) {
       back[fb.id] = { ...base, score: fb.userScore, userScore: fb.userScore, user: fb.action };
     } else if (fb.action === "hide") {
@@ -1755,6 +1804,10 @@ if (browser.runtime.onInstalled) {
   browser.runtime.onInstalled.addListener((d) => {
     installInfo = { temporary: !!d.temporary, reason: d.reason, previousVersion: d.previousVersion || null };
     log({ type: "installed", version: browser.runtime.getManifest().version, ...installInfo });
+    // Which browser and version, so a minimum version can be checked.
+    if (browser.runtime.getBrowserInfo) {
+      browser.runtime.getBrowserInfo().then((b) => log({ type: "browser", name: b.name, version: b.version, buildID: b.buildID })).catch(() => {});
+    }
     browser.storage.local.set({ install: { ...installInfo, at: Date.now() } });
   });
 }

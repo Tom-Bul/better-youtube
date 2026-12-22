@@ -97,11 +97,11 @@ html.byt-comments ytd-engagement-panel-section-list-renderer[target-id="engageme
   --byt-junk: #b0413e;
   --byt-music: #6a4fb3;
   /* One colour per category, for the badge's icon chip. */
-  --byt-k-deep: #1f7f8f;
   --byt-k-learn: #2e7d5b;
+  --byt-k-make: #a03c8c;
+  --byt-k-think: #1f7f8f;
   --byt-k-news: #3a6db3;
   --byt-k-light: #b8741a;
-  --byt-k-gaming: #a03c8c;
   --byt-k-music: #6a4fb3;
   --byt-k-junk: #b0413e;
   --byt-k-hidden: #5b6470;
@@ -394,11 +394,11 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-loading="1"] {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-[data-icon="deep"] { --byt-icon-bg: var(--byt-k-deep); }
 [data-icon="learn"] { --byt-icon-bg: var(--byt-k-learn); }
+[data-icon="make"] { --byt-icon-bg: var(--byt-k-make); }
+[data-icon="think"] { --byt-icon-bg: var(--byt-k-think); }
 [data-icon="news"] { --byt-icon-bg: var(--byt-k-news); }
 [data-icon="light"] { --byt-icon-bg: var(--byt-k-light); }
-[data-icon="gaming"] { --byt-icon-bg: var(--byt-k-gaming); }
 [data-icon="music"] { --byt-icon-bg: var(--byt-k-music); }
 [data-icon="junk"] { --byt-icon-bg: var(--byt-k-junk); }
 [data-icon="hidden"] { --byt-icon-bg: var(--byt-k-hidden); }

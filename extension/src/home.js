@@ -8,20 +8,20 @@
 (function () {
   const ROOT_ID = "byt-home";
   const SHELVES = [
-    { key: "deep", title: "Deep dives", note: "Lectures, documentaries, long talks", test: (it) => kind(it) === "deep" },
-    { key: "learn", title: "Learning", note: "Teaches a skill or explains something", test: (it) => kind(it) === "learn" },
-    { key: "news", title: "News", note: "News and commentary", test: (it) => kind(it) === "news" },
-    { key: "light", title: "Fun", note: "Entertainment, for when you want a break", test: (it) => kind(it) === "light" },
-    { key: "gaming", title: "Gaming", note: "Games and game culture", test: (it) => kind(it) === "gaming" },
+    { key: "learn", title: "Learn", note: "Understand how something works", test: (it) => kind(it) === "learn" },
+    { key: "make", title: "Make", note: "See how it's done, and try it", test: (it) => kind(it) === "make" },
+    { key: "think", title: "Think", note: "Ideas to chew on", test: (it) => kind(it) === "think" },
+    { key: "news", title: "News", note: "What just happened", test: (it) => kind(it) === "news" },
+    { key: "light", title: "Fun", note: "Films, games and comedy, for a break", test: (it) => kind(it) === "light" },
     { key: "music", title: "Music", note: "Songs, albums, mixes", test: (it) => isMusic(it) },
   ];
   const FILTERS = [
     { key: "all", label: "All" },
-    { key: "deep", label: "Deep dives", icon: "deep" },
-    { key: "learn", label: "Learning", icon: "learn" },
+    { key: "learn", label: "Learn", icon: "learn" },
+    { key: "make", label: "Make", icon: "make" },
+    { key: "think", label: "Think", icon: "think" },
     { key: "news", label: "News", icon: "news" },
     { key: "light", label: "Fun", icon: "light" },
-    { key: "gaming", label: "Gaming", icon: "gaming" },
     { key: "music", label: "Music", icon: "music" },
     { key: "liked", label: "Rated up" },
   ];
@@ -61,6 +61,8 @@
     { view: "home", source: "mine", filter: "all", goal: "", sub: "", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
     JSON.parse(sessionStorage.getItem("byt-home") || "{}")
   );
+  // A filter from before the categories changed (deep dives, gaming).
+  if (!FILTERS.some((f) => f.key === state.filter)) state.filter = "all";
   const saveState = () => sessionStorage.setItem("byt-home", JSON.stringify({ ...state, shown: PAGE, feedOnly: false }));
 
   const isMusic = (it) => !!it.verdict && (it.verdict.music || it.verdict.kind === "music");

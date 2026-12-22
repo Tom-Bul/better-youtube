@@ -28,7 +28,7 @@ const area = (store) => ({
 });
 
 const lib = (id, more) => ({ id, title: `Title ${id}`, channel: "Channel", durationSec: 600, durationText: "10:00", where: { home: 1 }, shown: { home: 1 }, ...more });
-const learn = { score: 7, kind: "learn", quality: "mid", goals: ["history"], model: "gemma4:e2b-it-qat", pv: 2 };
+const learn = { score: 7, kind: "learn", quality: "mid", goals: ["history"], model: "gemma4:e2b-it-qat", pv: 3 };
 
 // neutral: what the AI says when it isn't shown your marks.
 function start({ local = {}, neutral = () => "learn:mid", consent = ["websiteContent", "browsingActivity"], server = true } = {}) {
@@ -191,7 +191,7 @@ test("sharing stays off when it's switched off while videos are being sent", asy
 
 test("guesses don't count as your AI's score", () => {
   assert.ok(S.candidate(lib("a"), learn));
-  assert.ok(S.candidate(lib("a"), { ...learn, kind: "light", score: 5 }));
+  assert.ok(S.candidate(lib("a"), { ...learn, kind: "light", quality: "high", score: 5 }));
   for (const v of [null, { ...learn, quick: "words" }, { ...learn, rule: "clip" }, { score: 7, fromChannel: true, model: "m" }, { score: 7 }]) {
     assert.ok(!S.candidate(lib("a"), v), JSON.stringify(v));
   }
