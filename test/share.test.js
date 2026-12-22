@@ -1,0 +1,229 @@
+// Sharing: the real background scripts against a pretend browser and
+// Ollama, and a pretend shared list that keeps what it's sent.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const S = require("../extension/src/share.js");
+const F = require("../extension/src/filter.js");
+
+const SRC = path.join(__dirname, "../extension/src");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(check) {
+  for (let i = 0; i < 300 && !(await check()); i++) await sleep(5);
+  assert.ok(await check(), "timed out waiting");
+}
+const area = (store) => ({
+  get: async (q) =>
+    structuredClone(
+      q === null
+        ? { ...store }
+        : Array.isArray(q)
+          ? Object.fromEntries(q.filter((k) => k in store).map((k) => [k, store[k]]))
+          : Object.fromEntries(Object.entries(q).map(([k, d]) => [k, k in store ? store[k] : d]))
+    ),
+  set: async (o) => void Object.assign(store, structuredClone(o)),
+  remove: async (keys) => [].concat(keys).forEach((k) => delete store[k]),
+});
+
+const lib = (id, more) => ({ id, title: `Title ${id}`, channel: "Channel", durationSec: 600, durationText: "10:00", where: { home: 1 }, ...more });
+const learn = { score: 7, kind: "learn", quality: "mid", goals: ["history"], model: "gemma4:e2b-it-qat", pv: 2 };
+
+// neutral: what the AI says when it isn't shown your marks.
+function start({ local = {}, neutral = () => "learn:mid", consent = ["websiteContent", "browsingActivity"], server = true } = {}) {
+  const prompts = [];
+  const requests = [];
+  const list = new Map();
+  const net = { down: false };
+  const listeners = [];
+  const fetch = async (url, init = {}) => {
+    url = String(url);
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (url.startsWith("https://share.test")) {
+      if (net.down) throw new TypeError("NetworkError");
+      const where = url.replace("https://share.test/v1/", "");
+      requests.push({ where, body: structuredClone(body) });
+      const answer = (o, status = 200) => ({ ok: status === 200, status, json: async () => structuredClone(o) });
+      if (where === "join") return body.code === "right code" ? answer({ ok: true }) : answer({ error: "wrong code" }, 403);
+      if (where === "scores") {
+        for (const v of body.videos) v.gone ? list.delete(v.id) : list.set(v.id, v);
+        return answer({ ok: true, saved: body.videos.length });
+      }
+      if (where === "forget") {
+        const removed = list.size;
+        list.clear();
+        return answer({ ok: true, removed });
+      }
+      return answer({ videos: [...list.values()].map((v) => ({ ...v, sprouts: 1 })), people: 1, next: null });
+    }
+    if (url.includes("/api/chat")) {
+      const text = body.messages[1].content;
+      prompts.push(body);
+      const titles = [...text.matchAll(/^v\d+: "Title ([^"]*)"/gm)].map((m) => m[1]);
+      return { ok: true, json: async () => ({ message: { content: titles.map((t, i) => `v${i} ${neutral(t)} history`).join("\n") } }) };
+    }
+    if (url.includes("/api/tags")) return { ok: true, json: async () => ({ models: [{ name: "gemma4:e4b-it-qat" }, { name: "gemma4:e2b-it-qat" }] }) };
+    if (url.includes("/watch?v=")) return { ok: true, text: async () => "" };
+    return { ok: true, arrayBuffer: async () => new ArrayBuffer(4), json: async () => ({ videos: [] }) };
+  };
+  const data = { list: consent };
+  const context = vm.createContext({
+    BYT_REVIEW_TIMING: { idle: 0, rest: 0 },
+    BYT_SHARE_SERVER: server ? "https://share.test" : "",
+    console, setTimeout, clearTimeout, AbortController, AbortSignal, btoa, fetch, URL, crypto,
+    browser: {
+      storage: { local: area(local), sync: area({}) },
+      permissions: { getAll: async () => ({ data_collection: data.list }) },
+      runtime: { getURL: (p) => p, getManifest: () => ({ version: "test" }), onMessage: { addListener: (f) => listeners.push(f) } },
+      tabs: { sendMessage: async () => {} },
+    },
+  });
+  for (const f of ["filter.js", "library.js", "quick.js", "background.js", "share.js"]) vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
+  const send = async (type, more) => {
+    const answers = listeners.map((l) => l({ type, ...more }, {})).filter((a) => a !== undefined);
+    assert.strictEqual(answers.length, 1, `${type} needs exactly one answer`);
+    return structuredClone(await answers[0]);
+  };
+  return { send, list, requests, prompts, local, net, data, context };
+}
+
+test("with sharing off nothing is asked, sent or looked up", async () => {
+  const app = start({ local: { "lib:a": lib("a"), "s6:a": { ...learn, refined: "x", themes: ["rome"] } } });
+  const { total, examples } = await app.send("sharePreview");
+  assert.strictEqual(total, 1);
+  assert.strictEqual(examples[0].title, "Title a");
+  const s = await app.send("shareStatus");
+  assert.deepStrictEqual([s.available, s.on, s.sent, s.checking], [true, false, 0, 1]);
+  await sleep(50);
+  assert.strictEqual(app.requests.length, 0);
+  assert.ok(!("nt:a" in app.local));
+});
+
+test("without a server, sharing isn't offered", async () => {
+  const app = start({ server: false });
+  assert.strictEqual((await app.send("shareStatus")).available, false);
+  assert.strictEqual((await app.send("shareSet", { on: true, code: "right code" })).ok, false);
+  assert.strictEqual((await app.send("sharedVideos")).ok, false);
+});
+
+test("shares only good neutral scores, made without your marks", async () => {
+  const local = {
+    "fb:z": { id: "z", title: "My secret taste", vote: "good", kind: "deep", at: "2026-12-22" },
+    "lib:good": lib("good"), "s6:good": { ...learn, themes: ["rome"] },
+    "lib:taste": lib("taste"), "s6:taste": { ...learn, score: 8, quality: "high", refined: "x" }, // you like it, others wouldn't
+    "lib:marked": lib("marked"), "s6:marked": { score: 1, user: "hide", ai: { ...learn }, aiScore: 7 },
+    "lib:low": lib("low"), "s6:low": { ...learn, kind: "light", score: 4 },
+    "lib:song": lib("song"), "s6:song": { score: 5, kind: "music", music: true, model: "m" },
+    "lib:opened": lib("opened", { where: { direct: 2 } }), "s6:opened": { ...learn },
+    "watch:good": { id: "good", opens: 3, played: 500, maxPos: 590, durationSec: 600 },
+  };
+  const app = start({ local, neutral: (t) => (t === "taste" ? "light:mid" : "learn:mid") });
+  assert.strictEqual((await app.send("shareSet", { on: true, code: "nope" })).error, "wrong code");
+  assert.strictEqual((await app.send("shareStatus")).on, false);
+  assert.strictEqual((await app.send("shareSet", { on: true, code: "right code" })).ok, true);
+  await until(() => "nt:taste" in local && "nt:marked" in local);
+  const neutral = app.prompts.filter((p) => /"Title good"/.test(p.messages[1].content) && !/full check/.test(p.messages[0].content));
+  assert.ok(neutral.length >= 1);
+  assert.ok(neutral.every((p) => !p.messages[0].content.includes("My secret taste")));
+  assert.strictEqual(local["nt:good"].model, "gemma4:e4b-it-qat");
+  for (const id of ["low", "song", "opened"]) assert.ok(!(`nt:${id}` in local), id);
+
+  vm.runInContext("BYT_SHARE_SEND()", app.context);
+  await until(() => app.list.size === 2);
+  assert.deepStrictEqual([...app.list.keys()].sort(), ["good", "marked"]);
+  assert.deepStrictEqual(Object.keys(app.list.get("good")).sort(), ["channel", "goal", "id", "kind", "level", "model", "quality", "rules", "score", "seconds", "themes", "title"]);
+  assert.ok(!/taste|opens|played|hide|user/.test(JSON.stringify(app.requests)));
+  // Your own scores are untouched.
+  assert.strictEqual(local["s6:marked"].user, "hide");
+  assert.strictEqual(local["s6:taste"].kind, "learn");
+
+  // The list: the video you hid stays out.
+  const seen = await app.send("sharedVideos");
+  assert.deepStrictEqual(seen.items.map((i) => i.id), ["good"]);
+  assert.deepStrictEqual([seen.people, seen.items[0].by, seen.items[0].mine, seen.items[0].watch.opens], [1, 1, true, 3]);
+
+  // Nothing changed: nothing is sent again. No longer good: taken back.
+  const before = app.requests.filter((r) => r.where === "scores").length;
+  await vm.runInContext("BYT_SHARE_SEND()", app.context);
+  assert.strictEqual(app.requests.filter((r) => r.where === "scores").length, before);
+  local["nt:good"] = { ...local["nt:good"], kind: "light", score: 4 };
+  await vm.runInContext("BYT_SHARE_SEND()", app.context);
+  assert.ok(!app.list.has("good"));
+});
+
+test("guesses don't count as your AI's score", () => {
+  assert.ok(S.candidate(lib("a"), learn));
+  assert.ok(S.candidate(lib("a"), { ...learn, kind: "light", score: 5 }));
+  for (const v of [null, { ...learn, quick: "words" }, { ...learn, rule: "clip" }, { score: 7, fromChannel: true, model: "m" }, { score: 7 }]) {
+    assert.ok(!S.candidate(lib("a"), v), JSON.stringify(v));
+  }
+});
+
+test("switching off stops sending; deleting removes what was sent", async () => {
+  const local = { "lib:a": lib("a"), "s6:a": { ...learn, refined: "x" }, "nt:a": { ...learn, level: 2 } };
+  const app = start({ local });
+  await app.send("shareSet", { on: true, code: "right code" });
+  await until(() => app.list.size === 1);
+  await app.send("shareSet", { on: false });
+  local["lib:b"] = lib("b");
+  local["nt:b"] = { ...learn, level: 2 };
+  await vm.runInContext("BYT_SHARE_SEND()", app.context);
+  assert.strictEqual(app.list.size, 1);
+
+  app.net.down = true;
+  assert.deepStrictEqual(await app.send("shareDelete"), { ok: false, error: "offline" });
+  assert.ok(local.share.token, "the token is needed to delete later");
+  app.net.down = false;
+  assert.strictEqual((await app.send("shareDelete")).ok, true);
+  assert.strictEqual(app.list.size, 0);
+  assert.ok(!("share" in local));
+});
+
+test("taking the permission back in Firefox stops sharing", async () => {
+  const local = { "lib:a": lib("a"), "nt:a": { ...learn, level: 2 }, share: { on: true, joined: true, token: "f".repeat(64) } };
+  const app = start({ local, consent: [] });
+  await vm.runInContext("BYT_SHARE_SEND()", app.context);
+  assert.strictEqual(app.list.size, 0);
+  assert.strictEqual(local.share.on, false);
+  assert.strictEqual((await app.send("shareSet", { on: true, code: "right code" })).error, "no permission");
+});
+
+test("offline, the last list is still shown", async () => {
+  const app = start();
+  app.list.set("x", { id: "x", title: "X", channel: "C", score: 8, kind: "learn", goal: "science", seconds: 3700, level: 2 });
+  app.list.set("y", { id: "y", title: "Y", channel: "Blocked", score: 8, kind: "learn" });
+  app.local["block:blocked"] = { channel: "Blocked" };
+  const first = await app.send("sharedVideos");
+  assert.deepStrictEqual(first.items.map((i) => [i.id, i.durationText, i.mine]), [["x", "1:01:40", false]]);
+  app.net.down = true;
+  const again = await app.send("sharedVideos", { force: true });
+  assert.deepStrictEqual([again.ok, again.items.length, again.error], [true, 1, "offline"]);
+});
+
+// server/ is on main; a branch from before it has nothing to compare with.
+const noServer = !fs.existsSync(path.join(__dirname, "../server/src/check.js"));
+test("the server knows the same goals", { skip: noServer }, async () => {
+  const { GOALS } = await import("../server/src/check.js");
+  assert.deepStrictEqual(GOALS, F.GOALS);
+  assert.strictEqual(S.GOOD, 6);
+});
+
+test("on-screen videos cancel a neutral batch, which is done again later", async () => {
+  const local = { "lib:a": lib("a"), "s6:a": { ...learn, refined: "x" }, share: { on: true, joined: true, token: "f".repeat(64) } };
+  const app = start({ local });
+  // The first neutral request hangs until it's aborted.
+  const real = app.context.fetch;
+  let hung = false;
+  app.context.fetch = (url, init) => {
+    if (!hung && String(url).includes("/api/chat")) {
+      hung = true;
+      return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+    }
+    return real(url, init);
+  };
+  await until(() => hung);
+  const { verdicts } = await app.send("classify", { videos: [{ id: "b", title: "Title b", channel: "Other" }] });
+  assert.strictEqual(verdicts.b.kind, "learn");
+  await until(() => "nt:a" in local);
+});

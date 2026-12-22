@@ -57,6 +57,10 @@
       "data_collection_permissions": {
         "required": [
           "none"
+        ],
+        "optional": [
+          "websiteContent",
+          "browsingActivity"
         ]
       },
       "update_url": "https://raw.githubusercontent.com/Tom-Bul/better-youtube/updates/updates.json"
@@ -68,6 +72,7 @@
       "src/quick.js",
       "src/library.js",
       "src/background.js",
+      "src/share.js",
       "src/onboarding.js"
     ]
   }

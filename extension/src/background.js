@@ -423,7 +423,7 @@ let activity = { state: "idle", since: Date.now() };
 function setActivity(next) {
   activity = { ...next, since: Date.now() };
 }
-const TASK_NAMES = { "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", goals: "goals", "second-opinion": "score" };
+const TASK_NAMES = { "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", goals: "goals", "second-opinion": "score", neutral: "shared score" };
 
 async function askOllama(videos, model, opts = {}) {
   try {
@@ -480,7 +480,7 @@ async function askOllamaRaw(videos, model, opts = {}) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
-        F.buildRequest(videos, model, await recentCorrections(), { deep: opts.deep, images: opts.images, keepAlive: opts.keepAlive, json: opts.json })
+        F.buildRequest(videos, model, opts.neutral ? [] : await recentCorrections(), { deep: opts.deep, images: opts.images, keepAlive: opts.keepAlive, json: opts.json })
       ),
       signal: eitherSignal(abort.signal, opts.signal),
     });
@@ -1363,7 +1363,12 @@ async function runNextReview() {
   } finally {
     reviewStarting = false;
   }
-  if (!item) return; // nothing to do: lookups and classify wake it again
+  if (!item) {
+    // Spare time only: share.js scores a batch for the shared list, then
+    // pump comes back here. Otherwise lookups and classify wake it again.
+    if (globalThis.BYT_SHARE_IDLE) await globalThis.BYT_SHARE_IDLE();
+    return;
+  }
   if (running || waiting.length || deepQueue.size) return pump();
   running = true;
   const abort = new AbortController();
@@ -1700,7 +1705,7 @@ const marksRestored = restoreMarks().catch((e) => console.warn("restore marks", 
 // panel can load the file back ("importBackup").
 const BACKUP_FILE = "better-youtube/backup.json";
 const BACKUP_EVERY_MS = 12 * 3600 * 1000;
-const keepInBackup = (k) => k.startsWith(`s${SCORE_VERSION}:`) || /^(lib|watch|fb|block|ch\d+):/.test(k);
+const keepInBackup = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k === "share" || /^(lib|watch|fb|block|ch\d+):/.test(k);
 let installInfo = { temporary: false, reason: null };
 if (browser.runtime.onInstalled) {
   browser.runtime.onInstalled.addListener((d) => {
