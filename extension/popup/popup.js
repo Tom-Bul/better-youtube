@@ -269,19 +269,20 @@ browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
 });
 
 // ---------- Sharing ----------
-// Hidden until the shared list exists. Turning it on asks Firefox for
-// permission straight from the click (Firefox 140+), then joins.
+// Hidden until the shared list exists. Joining lets you see everyone's
+// videos. Turning sharing on asks Firefox for permission straight from the
+// click, and joins too if that's still needed.
 const SHARE_ERRORS = {
   "wrong code": "That join code didn't work. Check it and try again.",
   offline: "Couldn't reach the shared list. It'll try again when you're online.",
   "no permission": "Sharing needs your OK in Firefox's prompt. Turn the switch on again to see it.",
-  "not joined": "Type the join code to start sharing.",
+  "not joined": "Type the join code first.",
+  removed: "This Sprout was taken off the shared list, so it can't see or share videos there.",
   "slow down": "Too many tries at once. Wait a few minutes and try again.",
   "permission taken back": "Sharing stopped because the permission was taken back in Firefox. Turn it on again to share.",
 };
 const sayShareError = (code) => SHARE_ERRORS[code] || "Something went wrong with sharing. It'll try again on its own.";
 let shareJoined = false;
-let dataPermission = false; // this Firefox knows data_collection permissions
 
 async function showShare() {
   let st = null;
@@ -293,15 +294,10 @@ async function showShare() {
   const section = $("shareSection");
   section.hidden = !(st && st.available);
   if (section.hidden) return;
-  try {
-    dataPermission = "data_collection" in (await browser.permissions.getAll());
-  } catch (e) {
-    dataPermission = false;
-  }
   shareJoined = !!st.joined;
   $("shareOn").checked = !!st.on;
   $("shareCodeRow").hidden = shareJoined;
-  $("shareDelete").hidden = !st.sent;
+  $("shareDelete").hidden = !st.joined;
   const people = st.people > 1 ? ` ${st.people} Sprouts share so far.` : "";
   let line = "";
   if (st.error) line = sayShareError(st.error);
@@ -311,7 +307,7 @@ async function showShare() {
     if (st.checking) parts.push(`${st.checking} getting a fair score first`);
     const next = st.nextAt ? ` Next round around ${clockTime(st.nextAt)}.` : "";
     line = `${parts.join(", ")}.${next}${st.lastSent ? ` Last sent ${ago(st.lastSent)}.` : ""}${people}`;
-  } else line = `Off. You can still look at everyone's videos on your Sprout page.${people}`;
+  } else if (st.joined) line = `Sharing is off. You can still see everyone's videos on your Sprout page.${people}`;
   $("shareStatus").textContent = line;
 }
 
@@ -366,10 +362,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     // Firefox may close this panel to show its prompt, so the background
     // gets the code first and finishes the job if we're gone.
-    if (dataPermission) browser.runtime.sendMessage({ type: "shareSet", on: true, code, waitForPermission: true }).catch(() => {});
+    browser.runtime.sendMessage({ type: "shareSet", on: true, code, waitForPermission: true }).catch(() => {});
     // Ask right away, inside the click, or Firefox won't show the prompt.
-    const asked = dataPermission ? browser.permissions.request({ data_collection: ["websiteContent", "browsingActivity"] }) : Promise.resolve(true);
-    asked
+    browser.permissions
+      .request({ data_collection: ["websiteContent", "browsingActivity"] })
       .catch(() => false)
       .then(async (ok) => {
         if (!ok) {
@@ -393,6 +389,22 @@ document.addEventListener("DOMContentLoaded", () => {
         showShare();
       });
   });
+  $("shareJoin").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = $("shareCode").value.trim();
+    if (!code) {
+      $("shareStatus").textContent = SHARE_ERRORS["not joined"];
+      return;
+    }
+    $("shareStatus").textContent = "Joining…";
+    const r = await browser.runtime.sendMessage({ type: "shareJoin", code }).catch(() => ({ ok: false, error: "offline" }));
+    if (!r || !r.ok) {
+      $("shareStatus").textContent = sayShareError(r && r.error);
+      return;
+    }
+    $("shareCode").value = "";
+    showShare();
+  });
   $("shareDelete").addEventListener("click", async () => {
     const b = $("shareDelete");
     if (b.dataset.sure !== "1") {
@@ -400,7 +412,7 @@ document.addEventListener("DOMContentLoaded", () => {
       b.textContent = "Click again to delete it all";
       setTimeout(() => {
         b.dataset.sure = "";
-        b.textContent = "Delete what I shared";
+        b.textContent = "Delete what I shared and leave";
       }, 4000);
       return;
     }
@@ -414,7 +426,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     b.disabled = false;
     b.dataset.sure = "";
-    b.textContent = "Delete what I shared";
+    b.textContent = "Delete what I shared and leave";
     if (r && r.ok === false) $("shareStatus").textContent = sayShareError(r.error);
     else showShare();
   });

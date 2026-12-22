@@ -20,6 +20,8 @@ export const RULES = 2;
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const TOKEN = /^[a-f0-9]{64}$/;
 export const isToken = (t) => typeof t === "string" && TOKEN.test(t);
+export const isVideoId = (v) => typeof v === "string" && VIDEO_ID.test(v);
+export const isChannel = (c) => typeof c === "string" && c.length > 0 && c.length <= 200;
 
 // One line of plain text: no control or text-direction characters.
 export function text(value, max) {

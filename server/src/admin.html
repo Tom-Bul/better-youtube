@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprout: look after the shared list</title>
+<style nonce="{{nonce}}">
+  :root { color-scheme: dark; --bg: #08140f; --card: #12231b; --line: #24392e; --text: #e8f3ec; --soft: #9db5a7; --mint: #6fd09a; --red: #f08a7b; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0 auto; max-width: 960px; padding: 32px 20px 80px; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 32px 0 8px; }
+  p { margin: 0 0 12px; color: var(--soft); }
+  input { width: 100%; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; }
+  button { padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; cursor: pointer; white-space: nowrap; }
+  button:hover { border-color: var(--mint); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button.sure { background: var(--red); border-color: var(--red); color: #2a0d08; }
+  button.main { background: var(--mint); border-color: var(--mint); color: #06170e; font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+  #search { margin-bottom: 10px; }
+  #enter { max-width: 420px; }
+  #enter form { display: flex; gap: 8px; }
+  #say { min-height: 24px; margin-top: 12px; }
+  #say.bad { color: var(--red); }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; align-items: center; gap: 14px; padding: 10px 12px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  li img { width: 80px; height: 45px; object-fit: cover; border-radius: 6px; background: var(--line); flex: none; }
+  li > div { flex: 1; min-width: 0; }
+  li strong { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li small { color: var(--soft); }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<h1>Look after the shared list</h1>
+<section id="enter">
+  <p>Type the admin code to see the list. It isn't the join code.</p>
+  <form id="form">
+    <input id="code" type="password" autocomplete="current-password" aria-label="Admin code" required autofocus>
+    <button class="main" id="open">Open</button>
+  </form>
+</section>
+<p id="say" role="status"></p>
+<main id="list" hidden>
+  <h2>Sprouts</h2>
+  <p>Removing a Sprout takes off everything only it shared, and it can't see the list or share again. Someone who knows the join code could start over with a new Sprout, so change JOIN_CODE in Cloudflare too.</p>
+  <ul id="sprouts"></ul>
+  <h2 id="videosTitle">Videos</h2>
+  <p>A removed video or channel stays off, even when a Sprout shares it again.</p>
+  <input id="search" type="search" placeholder="Search by title or channel, or paste a YouTube link" aria-label="Search videos">
+  <p id="filter" hidden></p>
+  <ul id="videos"></ul>
+  <button id="more" hidden>Show more</button>
+  <section id="removedPart" hidden>
+    <h2>Removed videos and channels</h2>
+    <ul id="removed"></ul>
+  </section>
+</main>
+<script nonce="{{nonce}}">
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const STEP = 100;
+  let code = ""; // only kept while this page is open
+  let data = null; // { videos, sprouts, removedVideos, removedChannels }
+  let only = ""; // show one Sprout's videos
+  let shown = STEP;
+
+  const say = (text, bad) => {
+    $("say").textContent = text;
+    $("say").classList.toggle("bad", !!bad);
+  };
+  const ERRORS = {
+    "wrong code": "That code didn't work. It's the ADMIN_CODE secret in Cloudflare: 16 or more characters, and not the same as the join code.",
+    "slow down": "Too many tries at once. Wait a minute and try again.",
+  };
+  async function ask(action, body) {
+    let res, answer;
+    try {
+      res = await fetch(`/v1/admin/${action}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, ...body }) });
+      answer = await res.json();
+    } catch {
+      throw new Error("Couldn't reach the server. Check your internet and try again.");
+    }
+    if (!res.ok) throw new Error(ERRORS[answer.error] || "Something went wrong. Try again.");
+    return answer;
+  }
+  async function load() {
+    const first = await ask("list", {});
+    const videos = first.videos;
+    for (let next = first.next; next; ) {
+      const page = await ask("list", { after: next });
+      videos.push(...page.videos);
+      next = page.next;
+    }
+    data = { videos, sprouts: first.sprouts, removedVideos: first.removedVideos, removedChannels: first.removedChannels };
+    render();
+  }
+
+  // Everything is written as text, never as HTML: titles come from strangers.
+  const el = (tag, text, more) => Object.assign(document.createElement(tag), text == null ? {} : { textContent: text }, more);
+  const day = (t) => new Date(t).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+  const nameOf = (id) => `Sprout ${id.slice(0, 6)}`;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const videoLink = (id, title) => el("a", title, { href: `https://www.youtube.com/watch?v=${id}`, target: "_blank", rel: "noreferrer noopener" });
+  const picture = (id) => el("img", null, { src: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, alt: "", loading: "lazy" });
+
+  function row(title, detail, buttons, image) {
+    const li = el("li");
+    if (image) li.append(image);
+    const text = el("div");
+    const strong = el("strong");
+    strong.append(title);
+    text.append(strong, el("small", detail));
+    li.append(text, ...buttons);
+    return li;
+  }
+  // The first press asks, the second one does it. Putting back needs one.
+  // `after` updates the page; without it the list is loaded again.
+  function act(label, sure, action, body, done, after = load) {
+    const b = el("button", label, { type: "button" });
+    b.onclick = async () => {
+      if (sure && !b.classList.contains("sure")) {
+        b.classList.add("sure");
+        b.textContent = sure;
+        setTimeout(() => {
+          b.classList.remove("sure");
+          b.textContent = label;
+        }, 4000);
+        return;
+      }
+      b.disabled = true;
+      try {
+        await ask(action, body);
+        await after();
+        say(done);
+      } catch (e) {
+        b.disabled = false;
+        say(e.message, true);
+      }
+    };
+    return b;
+  }
+
+  function render() {
+    $("enter").hidden = true;
+    $("list").hidden = false;
+    $("sprouts").replaceChildren(
+      ...data.sprouts.map((s) => {
+        const look = el("button", only === s.id ? "Show all" : "Its videos", { type: "button" });
+        look.onclick = () => {
+          only = only === s.id ? "" : s.id;
+          shown = STEP;
+          render();
+        };
+        return row(
+          nameOf(s.id),
+          [s.joined && `joined ${day(s.joined)}`, plural(s.videos, "video"), s.removed && `removed ${day(s.removed)}`].filter(Boolean).join(" · "),
+          s.removed
+            ? [act("Put back", null, "sprout", { id: s.id, removed: false }, `${nameOf(s.id)} is back. It has to join again to share new videos.`)]
+            : [look, act("Remove", "Remove it?", "sprout", { id: s.id, removed: true }, `${nameOf(s.id)} was removed.`)]
+        );
+      })
+    );
+    if (!data.sprouts.length) $("sprouts").append(el("li", "Nobody has joined yet."));
+
+    const typed = $("search").value.trim();
+    const link = /(?:v=|youtu\.be\/|shorts\/|live\/|^)([A-Za-z0-9_-]{11})(?:$|[?&#])/.exec(typed);
+    const words = typed.toLowerCase();
+    const found = data.videos.filter(
+      (v) => (!only || v.by.includes(only)) && (!words || (link && v.id === link[1]) || `${v.title} ${v.channel}`.toLowerCase().includes(words))
+    );
+    $("videosTitle").textContent = `Videos (${data.videos.length})`;
+    $("filter").hidden = !only;
+    $("filter").textContent = only ? `Only what ${nameOf(only)} shared.` : "";
+    $("videos").replaceChildren(
+      ...found.slice(0, shown).map((v) =>
+        row(
+          videoLink(v.id, v.title),
+          `${v.score} · ${v.kind} · ${v.channel} · from ${v.by.map(nameOf).join(", ")}`,
+          [act("Remove", "Remove it?", "video", { id: v.id, removed: true }, `“${v.title}” was removed.`, () => {
+            data.videos = data.videos.filter((x) => x.id !== v.id);
+            data.removedVideos.unshift({ id: v.id, title: v.title, removed: Date.now() });
+            render();
+          }), ...(v.channel ? [act("Remove channel", "Whole channel?", "channel", { id: v.channel, removed: true }, `Everything from ${v.channel} was removed.`)] : [])],
+          picture(v.id)
+        )
+      )
+    );
+    if (!found.length) $("videos").append(el("li", typed || only ? "No video matches." : "The list is empty."));
+    $("more").hidden = found.length <= shown;
+
+    $("removedPart").hidden = !data.removedVideos.length && !data.removedChannels.length;
+    $("removed").replaceChildren(
+      ...data.removedChannels.map((c) =>
+        row(c.id, `whole channel · removed ${day(c.removed)}`, [act("Put back", null, "channel", { id: c.id, removed: false }, `${c.id} can be on the list again.`)])
+      ),
+      ...data.removedVideos.map((v) =>
+        row(videoLink(v.id, v.title || v.id), `removed ${day(v.removed)}`, [act("Put back", null, "video", { id: v.id, removed: false }, "The video can be on the list again.")], picture(v.id))
+      )
+    );
+  }
+
+  $("form").onsubmit = async (e) => {
+    e.preventDefault();
+    code = $("code").value.trim();
+    $("open").disabled = true;
+    say("Opening…");
+    try {
+      await load();
+      $("code").value = "";
+      say("");
+    } catch (err) {
+      say(err.message, true);
+    }
+    $("open").disabled = false;
+  };
+  $("search").oninput = () => {
+    shown = STEP;
+    render();
+  };
+  $("more").onclick = () => {
+    shown += STEP;
+    render();
+  };
+</script>
+</body>
+</html>
