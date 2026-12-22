@@ -214,8 +214,10 @@ test("learn, make and think score 6/7/8; 9 and 10 need Scout and Sage both", () 
   assert.strictEqual(v("low").score, 6);
   assert.strictEqual(v("mid").score, 7);
   assert.strictEqual(v("top").score, 8); // Scout alone: 8 at most
-  const sage = { refined: "m" };
+  const sage = { refined: "m", fast: "learn" };
   assert.strictEqual(v("high", { ...sage, fastQuality: "mid" }).score, 8);
+  assert.strictEqual(v("top", { ...sage, fast: "junk", fastQuality: "top" }).score, 8); // Scout didn't call it growth
+  assert.strictEqual(v("high", { ...sage, fast: "light", fastQuality: "high" }).score, 8);
   assert.strictEqual(v("high", { ...sage, fastQuality: "high" }).score, 9);
   assert.strictEqual(v("top", { ...sage, fastQuality: "top" }).score, 10);
   assert.strictEqual(F.capScore({ kind: "light", quality: "top", score: 0, pv: F.PROMPT_VERSION }).score, 5);

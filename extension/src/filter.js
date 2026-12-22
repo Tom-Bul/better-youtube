@@ -420,6 +420,8 @@ Then one more line: themes: topic, topic`;
     const q = QUALITIES.includes(v.quality) ? v.quality : "mid";
     const band = KINDS[v.kind].scores[QUALITIES.indexOf(q)];
     if (!v.refined || (v.pv || 1) < PROMPT_VERSION) return band; // Scout alone: 8 at most
+    // Both must agree it's a growth video (learn, make or think), and rate it.
+    if (!GROWTH.includes(modernKind(v.fast, v.goals))) return band;
     const scout = v.fastQuality;
     if (q === "top" && scout === "top") return 10;
     if (atLeast(q, "high") && atLeast(scout, "high")) return 9;
