@@ -211,7 +211,7 @@
       ? h(
           "div",
           { className: "byt-home-meta byt-home-who" },
-          everyone.people <= 1 && it.mine ? "only you so far" : it.by > 1 ? `scored by ${it.by} Sprouts` : "scored by 1 Sprout",
+          it.mine && (everyone.people <= 1 || !(it.by > 1)) ? "only you so far" : it.by > 1 ? `scored by ${it.by} Sprouts` : "scored by 1 Sprout",
           it.mine && everyone.people > 1 ? h("b", null, " · also in yours") : null
         )
       : null;
@@ -401,6 +401,8 @@
   // and the library to that goal; picking it again shows everything.
   function goalStrip() {
     if (!goals.length) {
+      // Everyone's side with nothing in it: the empty message below says it all.
+      if (everyoneOn()) return null;
       return h(
         "div",
         { className: "byt-home-goals empty" },
