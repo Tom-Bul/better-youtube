@@ -154,9 +154,16 @@
     return r.bottom > -200 && r.top < window.innerHeight * 2;
   }
 
+  const sentLater = new Set();
+  function hasSize(el) {
+    const r = el.getBoundingClientRect();
+    return !!(r.width || r.height);
+  }
+
   function scan() {
     // Background tabs wait: the model's time goes to the tab you're looking at.
     if (!settings.aiFilter || document.hidden) return;
+    const later = []; // unscored cards further down the page
     for (const card of document.querySelectorAll(CARD)) {
       // A lockup inside a rich item is the same video: handle the outer one.
       if (card.parentElement && card.parentElement.closest(CARD)) continue;
@@ -181,6 +188,17 @@
       const v = verdicts.get(info.id);
       const final = v && !v.quick;
       if (!final && (nearViewport(card) || (v && card.dataset.bytVerdict === "junk"))) {
+        pending.set(info.id, info);
+      } else if (!final && !pending.has(info.id) && !sentLater.has(info.id) && hasSize(card)) {
+        later.push(info);
+      }
+    }
+    // When everything near the screen is done, Scout carries on down the
+    // page, a batch at a time, so it really finishes before Sage starts
+    // (and the corner pill's "Scout is sorting" is true).
+    if (!pending.size && !flushing && later.length) {
+      for (const info of later.slice(0, 12)) {
+        sentLater.add(info.id); // once: a video the AI can't answer isn't retried forever
         pending.set(info.id, info);
       }
     }
@@ -280,6 +298,7 @@
     }
     refresh();
     if (pending.size && !stats.error) timer = setTimeout(flush, 0);
+    else if (!stats.error) scan(); // more of the page left for Scout?
   }
 
   // A small chip in the corner that says what the filter is doing, so
