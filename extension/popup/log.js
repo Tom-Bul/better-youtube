@@ -7,7 +7,7 @@ const sec = (ms) => (typeof ms === "number" ? `${(ms / 1000).toFixed(1)} s` : ""
 const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
 // Log entries that are a request to the model.
-const isRequest = (e) => ["scored", "full-check", "second-opinion"].includes(e.type);
+const isRequest = (e) => ["scored", "full-check", "second-opinion", "review"].includes(e.type);
 
 function td(text, cls) {
   const el = document.createElement("td");
@@ -74,14 +74,18 @@ function render() {
   // Averaged apart: a full check covers one video with its page and
   // thumbnail, so mixing them would hide how fast each one is.
   const perVideoOf = (list) => avg(list.slice(-20).map((e) => e.totalMs / e.videos));
-  const perVideo = perVideoOf(scored.filter((e) => e.type !== "full-check"));
+  const perVideo = perVideoOf(scored.filter((e) => e.type !== "full-check" && e.type !== "review"));
   const perFull = perVideoOf(scored.filter((e) => e.type === "full-check"));
+  const reviews = scored.filter((e) => e.type === "review");
+  const perReview = perVideoOf(reviews);
+  const changed = reviews.filter((e) => e.results && e.results[0] && e.results[0].fast != null && String(e.results[0].fast) !== String(e.results[0].kind || e.results[0].score)).length;
   $("summary").textContent = [
     `Version ${current.version}`,
     `${scored.length} requests, ${errors.length} errors`,
     current.corrections && current.corrections.length ? `${current.corrections.length} corrections from you` : null,
     perVideo != null ? `quick scoring: ${sec(perVideo)} per video` : null,
     perFull != null ? `full checks: ${sec(perFull)} per video` : null,
+    perReview != null ? `review model: ${sec(perReview)} per video, changed the kind of ${changed} of ${reviews.length}` : null,
     last.length ? `output speed ${avg(last.map((e) => e.tokensPerSecond || 0)).toFixed(1)} tokens/s` : null,
     last.length ? `model load ${sec(avg(last.map((e) => e.ollamaLoadMs || 0)))} avg` : null,
   ]
@@ -121,7 +125,7 @@ async function load() {
 $("refresh").addEventListener("click", load);
 
 browser.storage.sync.get({ model: "gemma4:e2b-it-qat" }).then(({ model }) => {
-  const others = ["gemma4:e2b-it-qat", "gemma3:4b"].filter((m) => m !== model);
+  const others = ["gemma4:e2b-it-qat", "gemma4:12b", "gemma3:4b"].filter((m) => m !== model);
   $("benchModels").value = [model, ...others].join(", ");
 });
 $("runBench").addEventListener("click", async () => {

@@ -339,7 +339,7 @@ async function askOllama(videos, model, opts = {}) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
-        F.buildRequest(videos, model, await recentCorrections(), { deep: opts.deep, images: opts.images })
+        F.buildRequest(videos, model, await recentCorrections(), { deep: opts.deep, images: opts.images, keepAlive: opts.keepAlive })
       ),
       signal: eitherSignal(abort.signal, opts.signal),
     });
@@ -384,6 +384,7 @@ async function askOllama(videos, model, opts = {}) {
           : undefined,
         score: verdicts[v.id] ? (verdicts[v.id].music ? "🎵" : verdicts[v.id].score) : null,
         kind: verdicts[v.id] ? verdicts[v.id].kind : undefined,
+        fast: opts.fast,
       })),
     });
     if (!Object.keys(verdicts).length) {
@@ -417,6 +418,7 @@ const waiting = [];
 let running = false;
 let runningDeep = null; // { abort, item } while a full check runs
 function enqueue(task) {
+  lastFastWork = Date.now();
   return new Promise((resolve, reject) => {
     waiting.push({ task, resolve, reject });
     if (runningDeep) runningDeep.abort.abort();
@@ -560,7 +562,7 @@ async function fetchThumbnail(id, signal) {
 // (8+) to learn their themes for the home page's goals.
 function wantsDeep(v) {
   if (F.userLiked(v) && !v.themes && v.user !== "kind") return true; // liked: learn its themes
-  return !!v && !v.deep && !v.music && !v.user && !v.rule && !v.quick && v.score >= 1;
+  return !!v && !v.deep && !v.refined && !v.music && !v.user && !v.rule && !v.quick && v.score >= 1;
 }
 const uncertain = (v) => !v.user && v.score <= 7;
 
@@ -595,7 +597,8 @@ async function pickDeep() {
 
 let deepStarting = false;
 async function runNextDeep() {
-  if (running || deepStarting || !deepQueue.size) return;
+  if (running || deepStarting) return;
+  if (!deepQueue.size) return runNextReview();
   deepStarting = true;
   const item = await pickDeep();
   deepStarting = false;
@@ -616,11 +619,11 @@ async function runNextDeep() {
   }
 }
 
-async function deepCheck({ video, tabId, verdict }, signal) {
-  const model = await getModel();
+async function deepCheck({ video, tabId, verdict, review }, signal) {
+  const model = review ? review.model : await getModel();
   // The model was switched since this was queued: the new one scores the
   // card first, and that queues a new full check.
-  if (F.forModel(verdict, model).quick) return;
+  if (!review && F.forModel(verdict, model).quick) return;
   if (signal.aborted) throw new Error("cancelled");
   notifyTab(tabId, { [video.id]: { ...verdict, checking: true } });
   const [page, image] = await Promise.all([fetchVideoPage(video.id, signal), fetchThumbnail(video.id, signal)]);
@@ -641,13 +644,16 @@ async function deepCheck({ video, tabId, verdict }, signal) {
       transcript,
       transcriptStatus,
     };
+    const askKind = review
+      ? { kind: "review", deep: true, keepAlive: "10m", fast: verdict.kind || verdict.score }
+      : { kind: "full-check", deep: true };
     let answer;
     try {
-      answer = await askOllama([full], model, { kind: "full-check", deep: true, images: image ? [image] : [], signal });
+      answer = await askOllama([full], model, { ...askKind, images: image ? [image] : [], signal });
     } catch (e) {
       if (!image || signal.aborted || !/image|vision|multimodal/i.test(String(e.message))) throw e;
       visionWorks = false; // this model can't see: carry on with text only
-      answer = await askOllama([full], model, { kind: "full-check", deep: true, signal });
+      answer = await askOllama([full], model, { ...askKind, signal });
     }
     const a = answer[video.id];
     if (!a) throw new Error("no score in the full check");
@@ -666,6 +672,11 @@ async function deepCheck({ video, tabId, verdict }, signal) {
         };
   }
   result.model = model;
+  if (review) {
+    result.refined = model;
+    result.fast = verdict.kind || verdict.score;
+    if (!result.themes && verdict.themes) result.themes = verdict.themes;
+  }
   // A vote you gave while the check ran wins.
   const current = (await readCache([video.id]))[video.id];
   if (current && current.user) {
@@ -681,9 +692,18 @@ async function deepCheck({ video, tabId, verdict }, signal) {
   notifyTab(tabId, { [video.id]: result });
 }
 
+// tabId null: every open YouTube tab (the review pass isn't tied to one).
 function notifyTab(tabId, verdicts) {
-  if (tabId == null || !browser.tabs) return;
-  browser.tabs.sendMessage(tabId, { type: "verdicts", verdicts }).catch(() => {});
+  if (!browser.tabs) return;
+  if (tabId != null) {
+    browser.tabs.sendMessage(tabId, { type: "verdicts", verdicts }).catch(() => {});
+    return;
+  }
+  if (!browser.tabs.query) return;
+  browser.tabs
+    .query({ url: "https://www.youtube.com/*" })
+    .then((tabs) => tabs.forEach((t) => notifyTab(t.id, verdicts)))
+    .catch(() => {});
 }
 
 // Benchmark only: the benchmark's videos have no real page, so its version
@@ -903,6 +923,127 @@ async function benchmark(models, strictness) {
   }
 }
 
+// ---------- Review pass ----------
+// A slower, better model (gemma4:12b by default) checks videos again with
+// everything a full check sees, once the fast model has nothing to do:
+// best scores first, so what the home page shows is checked first. Any
+// on-screen work stops it at once (it's picked up again later), and it
+// rests between videos so the fanless laptop doesn't heat up.
+const REVIEW_TIMING = globalThis.BYT_REVIEW_TIMING || {}; // tests only
+const REVIEW_IDLE_MS = REVIEW_TIMING.idle ?? 15000; // after the last on-screen request
+const REVIEW_REST_MS = REVIEW_TIMING.rest ?? 3000; // between reviews
+let lastFastWork = 0;
+let reviewTimer = null;
+let reviewInstalled = { model: null, ok: false, at: 0 };
+let reviewsDone = 0;
+const reviewSkip = new Set(); // no title known: can't be reviewed
+
+async function getReview() {
+  const { reviewOn, reviewModel } = await browser.storage.sync.get({
+    reviewOn: true,
+    reviewModel: F.DEFAULT_REVIEW_MODEL,
+  });
+  return { on: !!reviewOn, model: reviewModel || F.DEFAULT_REVIEW_MODEL };
+}
+
+async function reviewModelInstalled(model) {
+  if (reviewInstalled.model === model && Date.now() - reviewInstalled.at < 10 * 60000) return reviewInstalled.ok;
+  let ok = false;
+  try {
+    const res = await fetch(`${F.OLLAMA_URL}/api/tags`);
+    const { models = [] } = res.ok ? await res.json() : {};
+    ok = models.some((m) => m.name === model || m.name === `${model}:latest`);
+  } catch (e) {
+    ok = false;
+  }
+  reviewInstalled = { model, ok, at: Date.now() };
+  return ok;
+}
+
+const wantsReview = (v) => !!v && !v.refined && !v.user && !v.music && !v.rule && !v.quick && !v.checking && Number.isFinite(v.score);
+
+// The best-scored unreviewed videos we know a title for.
+async function nextReview() {
+  await memoryLoaded;
+  const candidates = [...memory.entries()]
+    .filter(([id, v]) => wantsReview(v) && !reviewSkip.has(id))
+    .sort(([, a], [, b]) => b.score - a.score || (b.t || 0) - (a.t || 0))
+    .slice(0, 40);
+  if (!candidates.length) return null;
+  const libs = await browser.storage.local.get(candidates.map(([id]) => L.libKey(id)));
+  for (const [id, verdict] of candidates) {
+    const rec = libs[L.libKey(id)];
+    if (rec && rec.title) {
+      return { video: { id, title: rec.title, channel: rec.channel, duration: rec.durationText, meta: [rec.viewsText, rec.ageText].filter(Boolean).join(", ") }, verdict, tabId: null };
+    }
+    reviewSkip.add(id);
+  }
+  return nextReview();
+}
+
+function scheduleReview(ms) {
+  clearTimeout(reviewTimer);
+  reviewTimer = setTimeout(() => {
+    reviewTimer = null;
+    pump();
+  }, ms);
+}
+
+let reviewStarting = false;
+async function runNextReview() {
+  if (running || reviewStarting || waiting.length || deepQueue.size) return;
+  const idle = Date.now() - lastFastWork;
+  if (idle < REVIEW_IDLE_MS) return scheduleReview(REVIEW_IDLE_MS - idle);
+  reviewStarting = true;
+  let item = null;
+  let review = null;
+  try {
+    review = await getReview();
+    if (review.on && review.model !== (await getModel()) && (await reviewModelInstalled(review.model))) item = await nextReview();
+  } finally {
+    reviewStarting = false;
+  }
+  if (!item) return; // nothing to do: lookups and classify wake it again
+  if (running || waiting.length || deepQueue.size) return pump();
+  running = true;
+  const abort = new AbortController();
+  runningDeep = { abort, item };
+  let rest = REVIEW_REST_MS;
+  try {
+    await deepCheck({ ...item, review }, abort.signal);
+    reviewsDone++;
+  } catch (e) {
+    if (abort.signal.aborted) {
+      notifyTab(null, { [item.video.id]: item.verdict }); // stop the "checking" pulse
+    } else {
+      reviewSkip.add(item.video.id);
+      log({ type: "error", kind: "review", title: item.video.title, error: String(e.message || e) });
+      rest = 60000; // e.g. Ollama gone or out of memory: try again in a minute
+    }
+  } finally {
+    runningDeep = null;
+    running = false;
+    if (waiting.length || deepQueue.size) pump();
+    else scheduleReview(rest);
+  }
+}
+
+// Start reviewing a while after the browser starts, even with no YouTube tab.
+setTimeout(() => pump(), REVIEW_IDLE_MS);
+
+async function reviewStatus() {
+  const review = await getReview();
+  await memoryLoaded;
+  let left = 0;
+  let done = 0;
+  for (const v of memory.values()) {
+    if (v && v.refined) done++;
+    else if (wantsReview(v)) left++;
+  }
+  const installed = review.on ? await reviewModelInstalled(review.model) : false;
+  return { ...review, installed, done, left, running: !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null) };
+}
+
 // ---------- Your adjustments ----------
 // The badge's −/+ and menu: nudge the score, hide a video or a whole
 // channel, set the kind, go back to the AI's score, or undo. Only −/+ and
@@ -1119,6 +1260,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
       .then(({ strictness }) => benchmark(msg.models || [], strictness));
   }
   if (msg && msg.type === "adjust") return adjust(msg, tabId);
+  if (msg && msg.type === "reviewStatus") return reviewStatus();
   if (msg && msg.type === "feedback") return feedback(msg.video, msg.vote, msg.aiScore);
   if (msg && msg.type === "getLog") {
     return Promise.all([logLoaded, browser.storage.local.get(null)]).then(([, all]) => ({

@@ -3,6 +3,9 @@
 
 (function (root) {
   const DEFAULT_MODEL = "gemma4:e2b-it-qat";
+  // The slower, better model that checks videos again when the fast one
+  // has nothing to do, best scores first.
+  const DEFAULT_REVIEW_MODEL = "gemma4:12b";
   // Bump when the prompt or answer format changes, so old scores are redone.
   // Saved scores live in storage.local under "s<version>:<videoId>".
   const SCORE_VERSION = 6;
@@ -125,7 +128,7 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
       stream: false,
       think: false,
       format: responseSchema(videos.length, { themes: !!opts.deep }),
-      keep_alive: "30m",
+      keep_alive: opts.keepAlive || "30m",
       // Cap the answer length: some models never stop when forced into JSON.
       options: { temperature: 0, num_predict: 200 },
       messages: [
@@ -283,6 +286,8 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
     if (!verdict || verdict.user || verdict.rule) return verdict;
     if (verdict.quick && verdict.quick !== OLD_MODEL) return verdict;
     const { quick, ...rest } = verdict;
+    // Checked again by the bigger review model: better than any fast score.
+    if (rest.refined) return rest;
     const sameModel = (rest.model || LEGACY_MODEL) === (model || DEFAULT_MODEL);
     const current = rest.kind || rest.music || rest.fromChannel;
     return sameModel && current ? rest : { ...rest, quick: OLD_MODEL };
@@ -370,6 +375,7 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
     SCORE_VERSION,
     KINDS,
     scoreKey,
+    DEFAULT_REVIEW_MODEL,
     userLiked,
     userDisliked,
     normalTheme,

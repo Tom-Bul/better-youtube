@@ -33,8 +33,9 @@ function area(store) {
 }
 
 // slow: which step of the full check takes long ("page", "transcript", "model").
-function start({ local = {}, sync = {}, slow, kind = "light" } = {}) {
+function start({ local = {}, sync = {}, slow, kind = "light", tags = null } = {}) {
   const calls = [];
+  const reviewOrder = [];
   let listener;
   const fetch = async (url, init = {}) => {
     url = String(url);
@@ -45,6 +46,7 @@ function start({ local = {}, sync = {}, slow, kind = "light" } = {}) {
     if (url.includes("/api/chat")) {
       const body = JSON.parse(init.body);
       const deep = /full check of one video/.test(body.messages[0].content);
+      if (body.model === "gemma4:12b") reviewOrder.push(body.messages[1].content.match(/v0: "([^"]*)"/)[1].toLowerCase());
       await step(deep ? "model" : `card:${body.model}`);
       const keys = Object.keys(body.format.properties);
       const answer = (k) => (k === "themes" ? ["Roman History", "roman history", "Guitar!"] : kind);
@@ -61,9 +63,11 @@ function start({ local = {}, sync = {}, slow, kind = "light" } = {}) {
       return { ok: true, text: async () => PAGE };
     }
     if (url.includes("ytimg")) return { ok: true, arrayBuffer: async () => new ArrayBuffer(4) };
+    if (url.includes("/api/tags") && tags) return { ok: true, json: async () => ({ models: tags }) };
     return { ok: true, json: async () => ({ videos: [] }) };
   };
   const context = vm.createContext({
+    BYT_REVIEW_TIMING: { idle: 0, rest: 0 },
     console, setTimeout, clearTimeout, AbortController, AbortSignal, btoa, fetch, URL,
     browser: {
       storage: { local: area(local), sync: area(sync) },
@@ -79,7 +83,7 @@ function start({ local = {}, sync = {}, slow, kind = "light" } = {}) {
     vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
   }
   const send = (type, ...videos) => listener({ type, videos }, { tab: { id: 1 } });
-  return { send, calls, local, sync, listener: (...a) => listener(...a) };
+  return { send, calls, local, sync, reviewOrder, listener: (...a) => listener(...a) };
 }
 
 const video = (id) => ({ id, title: `Thing ${id}`, channel: `Channel ${id}` });
@@ -233,4 +237,28 @@ test("adjust: nudge, kind, hide, hide a channel, reset and undo", async () => {
   await app.listener({ type: "adjust", action: "unhideChannel", channel: "Chan" }, {});
   assert.strictEqual(app.local["s6:a"].kind, "light");
   assert.ok(!app.local["block:chan"]);
+});
+
+test("the review model re-checks the best scores first once the fast one is idle", async () => {
+  const local = {
+    "s6:low": { score: 3, kind: "light", model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:top": { score: 9, kind: "deep", model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:mid": { score: 7, kind: "learn", model: "gemma4:e2b-it-qat", deep: true, t: 1 },
+    "lib:low": { id: "low", title: "Low" },
+    "lib:top": { id: "top", title: "Top" },
+    "lib:mid": { id: "mid", title: "Mid" },
+  };
+  const app = start({ local, kind: "learn:high", tags: [{ name: "gemma4:12b" }] });
+  await until(() => ["top", "mid", "low"].every((id) => app.local[`s6:${id}`].refined));
+  assert.strictEqual(app.local["s6:top"].refined, "gemma4:12b");
+  assert.strictEqual(app.local["s6:top"].kind, "learn");
+  assert.strictEqual(app.local["s6:top"].fast, "deep");
+  const order = app.reviewOrder.slice(0, 3);
+  assert.strictEqual(order.join(), "top,mid,low");
+  // A reviewed score stays put when looked up with the fast model.
+  const { verdicts } = await app.send("lookup", { id: "top", title: "Top" });
+  assert.strictEqual(verdicts.top.refined, "gemma4:12b");
+  const st = await app.listener({ type: "reviewStatus" }, {});
+  assert.strictEqual(st.done, 3);
+  assert.strictEqual(st.installed, true);
 });
