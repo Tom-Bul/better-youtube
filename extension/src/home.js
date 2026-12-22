@@ -108,6 +108,10 @@
     for (const [k, v] of Object.entries(props || {})) {
       if (k === "dataset") Object.assign(el.dataset, v);
       else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      // aria-* and other dashed names are attributes, not properties.
+      else if (k.includes("-")) {
+        if (v != null && v !== false) el.setAttribute(k, String(v));
+      }
       else if (v != null && v !== false) el[k] = v;
     }
     for (const c of children.flat()) if (c != null && c !== false) el.append(c);
