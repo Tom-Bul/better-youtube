@@ -52,6 +52,17 @@
     "music",
   ];
 
+  // Broad goals: every video is put in one, so a few goals cover most of
+  // what you watch. The specific themes of a full check ("roman history")
+  // sit under them ("history").
+  const GOALS = [
+    "history", "science", "space", "nature", "technology", "programming", "engineering", "maths",
+    "health & fitness", "psychology", "philosophy", "self-improvement", "business", "money",
+    "politics & society", "art & design", "filmmaking", "music making", "writing & books", "languages",
+    "cooking", "crafts & DIY", "games", "sports", "travel", "entertainment", "other",
+  ];
+  const goalKey = (i) => `g${i}`;
+
   // Kept short: on a laptop every prompt token costs time on each request.
   const SYSTEM_PROMPT = `You sort YouTube videos for someone who wants to grow, not to be hooked. For each video pick ONE kind:
 junk: rage-bait, outrage/"DESTROYED"/"DISMANTLES" debates, drama, gossip, clickbait, pranks, memes, compilations, reaction videos, shouting titles; conspiracy and fear hooks ("They hid...", "nobody is telling you"); streamer and YouTuber drama; pseudo-science (manifestation, frequency healing, astrology); meme and slang origins; vague AI hype ("EVERYTHING changes now").
@@ -64,7 +75,8 @@ music: songs, albums, DJ mixes, jazz/lo-fi/ambient/study playlists, concerts. (A
 Judge the substance, not the volume: a loud word ("INSANE", "MASSIVE") on a real topic is still learn or news; junk is when the hook IS the content. Use the length: a clip under 2 minutes is rarely learn or deep. A description, when given, says more than the title.
 Examples: "Pro-Choice Student DESTROYED by Logic!" junk:low. "I Played 100% of Some Game" gaming:mid. "Movie Reaction! First Time Watching" junk:mid. "Dune Part Three review" light:mid. "How Index Funds Work" learn:mid. "The Making of Outer Wilds - Documentary" deep:high.
 Then say how good it is for its kind: low (lazy, padded, clickbait-y), mid (ordinary), high (carefully made, from a real expert or craftsman, rich in substance). Music gets no rating.
-Reply with JSON only, one answer per video id, like {"v0": "gaming:mid", "v1": "learn:high", "v2": "music"}.`;
+Also give each video's broad goal area (g0 for v0, and so on), the one that fits best from: ${GOALS.join(", ")}.
+Reply with JSON only, like {"v0": "gaming:mid", "g0": "games", "v1": "learn:high", "g1": "history", "v2": "music", "g2": "entertainment"}.`;
 
   // Scores are keyed by video id ("v0", "v1", ...) so a skipped or extra
   // item can't shift every score onto the wrong video.
@@ -75,7 +87,10 @@ Reply with JSON only, one answer per video id, like {"v0": "gaming:mid", "v1": "
   // its answer in markdown, writing three times as many tokens.
   function responseSchema(n, opts = {}) {
     const properties = {};
-    for (let i = 0; i < n; i++) properties[key(i)] = { type: "string", enum: ANSWERS };
+    for (let i = 0; i < n; i++) {
+      properties[key(i)] = { type: "string", enum: ANSWERS };
+      properties[goalKey(i)] = { type: "string", enum: GOALS };
+    }
     // A full check also names the video's themes, which become the
     // suggested goals on the home page.
     if (opts.themes) properties.themes = { type: "array", items: { type: "string" }, maxItems: 3 };
@@ -130,7 +145,7 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
       format: responseSchema(videos.length, { themes: !!opts.deep }),
       keep_alive: opts.keepAlive || "30m",
       // Cap the answer length: some models never stop when forced into JSON.
-      options: { temperature: 0, num_predict: 200 },
+      options: { temperature: 0, num_predict: Math.max(200, 24 * videos.length + 60) },
       messages: [
         { role: "system", content: SYSTEM_PROMPT + (opts.deep ? DEEP_NOTE : "") + correctionsText(corrections) },
         {
@@ -155,6 +170,11 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
       if (!video || out[video.id]) continue;
       const verdict = verdictFor(value);
       if (verdict) out[video.id] = verdict;
+    }
+    for (const [, index, goal] of content.matchAll(/"g(\d+)"\s*:\s*"([^"]+)"/g)) {
+      const video = videos[Number(index)];
+      const g = String(goal).toLowerCase().trim();
+      if (video && out[video.id] && GOALS.includes(g) && g !== "other") out[video.id].goals = [g];
     }
     const themes = parseThemes(content);
     if (themes.length && videos.length === 1 && out[videos[0].id] && !out[videos[0].id].music) out[videos[0].id].themes = themes;
@@ -375,6 +395,7 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
     SCORE_VERSION,
     KINDS,
     scoreKey,
+    GOALS,
     DEFAULT_REVIEW_MODEL,
     userLiked,
     userDisliked,

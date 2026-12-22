@@ -242,6 +242,10 @@ async function showReview() {
     line.textContent = "Off. Only the quick AI scores videos.";
     return;
   }
+  if (!r.installed && r.problem) {
+    line.textContent = "Can't reach Ollama right now, so the bigger model can't be checked. Is Ollama running?";
+    return;
+  }
   if (!r.installed) {
     line.textContent = `The bigger model isn't downloaded yet. Paste this in Terminal:`;
     $("reviewCode").textContent = `ollama pull ${r.model}`;

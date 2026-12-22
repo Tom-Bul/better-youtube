@@ -33,8 +33,14 @@ test("parseResponse survives junk and missing keys", () => {
   assert.deepStrictEqual(F.parseResponse(videos, numbers), { aaa111: { score: 10 }, bbb222: { score: 2 } });
 });
 
-test("the answer schema asks for one score per video id", () => {
-  assert.deepStrictEqual(F.buildRequest(videos).format.required, ["v0", "v1"]);
+test("the answer schema asks for one kind and one goal per video id", () => {
+  assert.deepStrictEqual(F.buildRequest(videos).format.required, ["v0", "g0", "v1", "g1"]);
+});
+
+test("goals are read per video, and unknown ones are dropped", () => {
+  const out = F.parseResponse(videos, { message: { content: '{"v0":"learn:mid","g0":"history","v1":"light:low","g1":"cats"}' } });
+  assert.deepStrictEqual(out.aaa111.goals, ["history"]);
+  assert.strictEqual(out.bbb222.goals, undefined);
 });
 
 test("parseResponse reads pairs out of messy answers", () => {

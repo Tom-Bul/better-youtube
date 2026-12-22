@@ -155,25 +155,42 @@
     return { items: out, total };
   }
 
-  // items: library items ({ ...lib, verdict, watch }). Returns
-  // [{ theme, weight, videos, ids }] for every theme of a good video.
+  // Goals for the home page, from the good videos (score 6+ or liked):
+  // [{ theme: "history", weight, videos, ids, sub: [{ theme: "roman
+  // history", weight, videos, ids }] }], biggest first. The top level is
+  // the video's broad goal (verdict.goals); sub holds the specific themes
+  // of full checks. Each video counts 1, plus 1 if you opened it, 2 if you
+  // watched it and 2 if you liked it. Videos with themes but no broad
+  // goal yet are listed under their first theme on their own.
   function rankThemes(items) {
-    const byTheme = new Map();
+    const top = new Map();
+    const add = (map, name, w, id) => {
+      const e = map.get(name) || { theme: name, weight: 0, videos: 0, ids: [], subMap: new Map() };
+      e.weight += w;
+      e.videos += 1;
+      e.ids.push(id);
+      map.set(name, e);
+      return e;
+    };
     for (const i of items) {
       const v = i.verdict;
-      if (!v || v.music || !Array.isArray(v.themes) || !v.themes.length) continue;
+      if (!v || v.music) continue;
       const liked = v.user === "good" || v.user === "up";
       if (v.user === "junk" || v.user === "down" || v.user === "hide" || (!liked && !(v.score >= 6))) continue;
+      const themes = Array.isArray(v.themes) ? v.themes : [];
+      const goal = Array.isArray(v.goals) && v.goals[0];
+      if (!goal && !themes.length) continue;
       const w = 1 + (i.watch && i.watch.opens ? 1 : 0) + (isWatched(i.watch) ? 2 : 0) + (liked ? 2 : 0);
-      for (const t of v.themes) {
-        const e = byTheme.get(t) || { theme: t, weight: 0, videos: 0, ids: [] };
-        e.weight += w;
-        e.videos += 1;
-        e.ids.push(i.id);
-        byTheme.set(t, e);
-      }
+      const e = add(top, goal || themes[0], w, i.id);
+      if (goal) for (const t of themes) if (t !== goal) add(e.subMap, t, w, i.id);
     }
-    return [...byTheme.values()].sort((a, b) => b.weight - a.weight || b.videos - a.videos);
+    const sort = (list) => list.sort((a, b) => b.weight - a.weight || b.videos - a.videos);
+    return sort(
+      [...top.values()].map(({ subMap, ...e }) => ({
+        ...e,
+        sub: sort([...subMap.values()].map(({ subMap: _, ...x }) => x)),
+      }))
+    );
   }
 
   const api = {

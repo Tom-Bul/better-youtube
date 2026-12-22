@@ -49,7 +49,7 @@ function start({ local = {}, sync = {}, slow, kind = "light", tags = null } = {}
       if (body.model === "gemma4:12b") reviewOrder.push(body.messages[1].content.match(/v0: "([^"]*)"/)[1].toLowerCase());
       await step(deep ? "model" : `card:${body.model}`);
       const keys = Object.keys(body.format.properties);
-      const answer = (k) => (k === "themes" ? ["Roman History", "roman history", "Guitar!"] : kind);
+      const answer = (k) => (k === "themes" ? ["Roman History", "roman history", "Guitar!"] : k.startsWith("g") ? "history" : kind);
       const content = JSON.stringify(Object.fromEntries(keys.map((k) => [k, answer(k)])));
       return { ok: true, json: async () => ({ message: { content } }) };
     }
@@ -187,9 +187,11 @@ test("full checks save themes, and good videos rank them into goals", async () =
   await app.listener({ type: "feedback", video: video("b"), vote: "good" }, {});
   assert.strictEqual(app.local["s6:b"].themes.length, 2); // a 👍 keeps the themes
   const { themes } = await app.listener({ type: "themes" }, {});
-  assert.strictEqual(themes[0].theme, "roman history");
+  assert.strictEqual(themes.length, 1);
+  assert.strictEqual(themes[0].theme, "history");
   assert.strictEqual(themes[0].videos, 2);
   assert.strictEqual(themes[0].weight, 4 + 3); // watched (1+1+2) + liked (1+2)
+  assert.strictEqual(themes[0].sub.map((t) => t.theme).join(), "roman history,guitar");
   assert.strictEqual(app.local["lib:a"].category !== undefined, true);
 });
 
@@ -261,4 +263,17 @@ test("the review model re-checks the best scores first once the fast one is idle
   const st = await app.listener({ type: "reviewStatus" }, {});
   assert.strictEqual(st.done, 3);
   assert.strictEqual(st.installed, true);
+});
+
+test("videos scored before goals existed get one when the fast model is idle", async () => {
+  const local = {
+    "s6:old": { score: 7, kind: "learn", model: "gemma4:e2b-it-qat", t: 1 },
+    "lib:old": { id: "old", title: "How Rome fell" },
+    "s6:nolib": { score: 7, kind: "learn", model: "gemma4:e2b-it-qat", t: 1 },
+  };
+  const app = start({ local, kind: "junk:low" });
+  await until(() => app.local["s6:old"].goals);
+  assert.strictEqual(app.local["s6:old"].goals.join(), "history");
+  assert.strictEqual(app.local["s6:old"].kind, "learn"); // only the goal is taken
+  assert.strictEqual(app.local["s6:nolib"].goals, undefined);
 });

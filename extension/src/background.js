@@ -676,12 +676,15 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
     result.refined = model;
     result.fast = verdict.kind || verdict.score;
     if (!result.themes && verdict.themes) result.themes = verdict.themes;
+    if (!result.goals && verdict.goals) result.goals = verdict.goals;
   }
   // A vote you gave while the check ran wins.
   const current = (await readCache([video.id]))[video.id];
   if (current && current.user) {
-    const kept = result.themes ? { ...current, themes: result.themes } : current;
-    if (result.themes) await writeCache({ [video.id]: kept });
+    const kept = { ...current };
+    if (result.themes) kept.themes = result.themes;
+    if (result.goals) kept.goals = result.goals;
+    if (result.themes || result.goals) await writeCache({ [video.id]: kept });
     if (page) rememberPage(video.id, page);
     notifyTab(tabId, { [video.id]: kept });
     return;
@@ -946,17 +949,28 @@ async function getReview() {
   return { on: !!reviewOn, model: reviewModel || F.DEFAULT_REVIEW_MODEL };
 }
 
-async function reviewModelInstalled(model) {
-  if (reviewInstalled.model === model && Date.now() - reviewInstalled.at < 10 * 60000) return reviewInstalled.ok;
+// "Installed" is remembered for 10 minutes; "not installed" only for 15
+// seconds, so a model pulled while the extension runs is found at once.
+// A tag name matches with or without ":latest", and "gemma4:12b" also
+// matches a pulled variant such as "gemma4:12b-it-qat".
+const sameModelName = (want, have) =>
+  have === want || have === `${want}:latest` || (want.includes(":") && have.startsWith(`${want}-`));
+async function reviewModelInstalled(model, fresh = false) {
+  const age = Date.now() - reviewInstalled.at;
+  if (!fresh && reviewInstalled.model === model && age < (reviewInstalled.ok ? 10 * 60000 : 15000)) return reviewInstalled.ok;
   let ok = false;
+  let problem = null;
   try {
     const res = await fetch(`${F.OLLAMA_URL}/api/tags`);
+    if (!res.ok) problem = res.status === 403 ? "origin" : "ollama";
     const { models = [] } = res.ok ? await res.json() : {};
-    ok = models.some((m) => m.name === model || m.name === `${model}:latest`);
+    const found = models.find((m) => sameModelName(model, m.name));
+    ok = !!found;
+    reviewInstalled.name = found ? found.name : null;
   } catch (e) {
-    ok = false;
+    problem = "offline";
   }
-  reviewInstalled = { model, ok, at: Date.now() };
+  reviewInstalled = { ...reviewInstalled, model, ok, problem, at: Date.now() };
   return ok;
 }
 
@@ -994,12 +1008,16 @@ async function runNextReview() {
   if (running || reviewStarting || waiting.length || deepQueue.size) return;
   const idle = Date.now() - lastFastWork;
   if (idle < REVIEW_IDLE_MS) return scheduleReview(REVIEW_IDLE_MS - idle);
+  if (await backfillGoals()) return; // ran one; pump comes back here
   reviewStarting = true;
   let item = null;
   let review = null;
   try {
     review = await getReview();
-    if (review.on && review.model !== (await getModel()) && (await reviewModelInstalled(review.model))) item = await nextReview();
+    if (review.on && review.model !== (await getModel()) && (await reviewModelInstalled(review.model))) {
+      review = { ...review, model: reviewInstalled.name || review.model };
+      item = await nextReview();
+    }
   } finally {
     reviewStarting = false;
   }
@@ -1028,6 +1046,61 @@ async function runNextReview() {
   }
 }
 
+// Videos scored before goals existed: the fast model names their broad
+// goal, 12 at a time, when it has nothing else to do. Only the goal is
+// taken from its answer; the saved kind and score stay.
+const goalsSkip = new Set();
+let goalsRunning = false;
+async function backfillGoals() {
+  if (running || goalsRunning || waiting.length) return false;
+  await memoryLoaded;
+  const ids = [...memory.entries()]
+    .filter(([id, v]) => v && !v.goals && !v.music && !goalsSkip.has(id))
+    .sort(([, a], [, b]) => (b.score || 0) - (a.score || 0))
+    .slice(0, 60)
+    .map(([id]) => id);
+  if (!ids.length) return false;
+  goalsRunning = true;
+  try {
+    const libs = await browser.storage.local.get(ids.map(L.libKey));
+    const batch = [];
+    for (const id of ids) {
+      const rec = libs[L.libKey(id)];
+      if (rec && rec.title) batch.push({ id, title: rec.title, channel: rec.channel, duration: rec.durationText });
+      else goalsSkip.add(id);
+      if (batch.length === BATCH) break;
+    }
+    if (!batch.length) return backfillGoals.again();
+    running = true;
+    const model = await getModel();
+    let answer = {};
+    try {
+      answer = await askOllama(batch, model, { kind: "goals" });
+    } catch (e) {
+      log({ type: "error", kind: "goals", error: String(e.message || e) });
+    }
+    const updated = {};
+    for (const v of batch) {
+      const goals = answer[v.id] && answer[v.id].goals;
+      const cur = memory.get(v.id);
+      if (goals && cur && !cur.goals) updated[v.id] = { ...cur, goals };
+      else goalsSkip.add(v.id);
+    }
+    if (Object.keys(updated).length) await writeCache(updated);
+    return true;
+  } finally {
+    goalsRunning = false;
+    if (running) {
+      running = false;
+      scheduleReview(REVIEW_REST_MS);
+    }
+  }
+}
+backfillGoals.again = () => {
+  goalsRunning = false;
+  return backfillGoals();
+};
+
 // Start reviewing a while after the browser starts, even with no YouTube tab.
 setTimeout(() => pump(), REVIEW_IDLE_MS);
 
@@ -1040,8 +1113,8 @@ async function reviewStatus() {
     if (v && v.refined) done++;
     else if (wantsReview(v)) left++;
   }
-  const installed = review.on ? await reviewModelInstalled(review.model) : false;
-  return { ...review, installed, done, left, running: !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null) };
+  const installed = review.on ? await reviewModelInstalled(review.model, true) : false;
+  return { ...review, installed, problem: reviewInstalled.problem, found: reviewInstalled.name, done, left, running: !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null) };
 }
 
 // ---------- Your adjustments ----------
@@ -1094,6 +1167,7 @@ async function adjust(msg, tabId) {
     const score = clampScore(((cur && cur.score) ?? 5) + delta);
     verdict = { ...base, ...(cur && cur.kind ? { kind: cur.kind } : {}), score, user: delta > 0 ? "up" : "down", userScore: score };
     if (cur && cur.themes) verdict.themes = cur.themes;
+    if (cur && cur.goals) verdict.goals = cur.goals;
     delete verdict.music;
     const clear = Q.labelForScore(score);
     await saveAdjusted(video, verdict, clear || (delta > 0 ? "good" : "junk"), clear ? 2 : 1);
@@ -1111,6 +1185,7 @@ async function adjust(msg, tabId) {
       delete verdict.music;
     }
     if (cur && cur.themes) verdict.themes = cur.themes;
+    if (cur && cur.goals) verdict.goals = cur.goals;
     await saveAdjusted(video, verdict, verdict.music ? null : Q.labelForScore(verdict.score), 3);
   } else if (action === "reset") {
     await browser.storage.local.remove(`fb:${video.id}`);
@@ -1118,6 +1193,7 @@ async function adjust(msg, tabId) {
     if (ai && (ai.kind || ai.music || ai.score != null)) {
       verdict = { ...ai };
       if (cur && cur.themes && !verdict.themes) verdict.themes = cur.themes;
+      if (cur && cur.goals && !verdict.goals) verdict.goals = cur.goals;
       await writeCache({ [video.id]: verdict });
     } else {
       // No AI score was kept (an old vote): score it again.
@@ -1209,6 +1285,7 @@ async function feedback(video, vote, aiScore) {
   // Keep what the AI learned about the video: its kind and themes.
   if (before.kind) verdict.kind = before.kind;
   if (before.themes) verdict.themes = before.themes;
+  if (before.goals) verdict.goals = before.goals;
   await writeCache({ [video.id]: verdict });
   await browser.storage.local.set({
     [`fb:${video.id}`]: { ...video, vote, aiScore, at: new Date().toISOString() },
