@@ -1,0 +1,60 @@
+// What the server accepts. Anything it doesn't know is dropped, so an old
+// or broken Sprout can't store more than the fields listed here.
+
+// Only good videos are shared: 6 and up, which only these two kinds reach.
+export const KINDS = {
+  learn: [6, 8],
+  deep: [7, 10],
+};
+export const GOALS = [
+  "history", "science", "space", "nature", "technology", "programming", "engineering", "maths",
+  "health & fitness", "psychology", "philosophy", "self-improvement", "business", "money",
+  "politics & society", "art & design", "filmmaking", "music making", "writing & books", "languages",
+  "cooking", "crafts & DIY", "games", "sports", "travel", "entertainment", "other",
+];
+export const MAX_BATCH = 100;
+
+const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+const TOKEN = /^[a-f0-9]{64}$/;
+export const isToken = (t) => typeof t === "string" && TOKEN.test(t);
+
+// One line of plain text: no control or text-direction characters.
+export function text(value, max) {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
+
+const whole = (n, min, max) => (Number.isInteger(n) && n >= min && n <= max ? n : null);
+
+// A video as a Sprout sends it -> a clean row, or null when it's unusable.
+export function cleanVideo(v, now = Date.now()) {
+  if (!v || typeof v !== "object" || typeof v.id !== "string" || !VIDEO_ID.test(v.id)) return null;
+  // It scored below 6 when it was checked again: take this Sprout's score back.
+  if (v.gone === true) return { id: v.id, gone: true };
+  const title = text(v.title, 200);
+  const range = Object.hasOwn(KINDS, v.kind) ? KINDS[v.kind] : null;
+  if (!title || !range) return null;
+  const score = whole(v.score, range[0], range[1]);
+  if (score === null) return null;
+  const themes = (Array.isArray(v.themes) ? v.themes : []).map((t) => text(t, 40)).filter(Boolean).slice(0, 3);
+  return {
+    id: v.id,
+    title,
+    channel: text(v.channel, 100),
+    seconds: whole(v.seconds, 1, 1e6),
+    uploaded: whole(v.uploaded, 1.1e12, now + 864e5),
+    score,
+    kind: v.kind,
+    quality: ["low", "mid", "high"].includes(v.quality) ? v.quality : null,
+    goal: GOALS.includes(v.goal) ? v.goal : null,
+    themes: JSON.stringify(themes),
+    model: text(v.model, 60),
+    // 1: Scout, the small model. 2: Sage, the bigger one.
+    level: whole(v.level, 1, 2) ?? 1,
+    rules: whole(v.rules, 1, 1000) ?? 1,
+  };
+}

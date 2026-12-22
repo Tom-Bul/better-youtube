@@ -1,0 +1,17 @@
+{
+  // Deployed by Cloudflare itself on every push to main that touches server/.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sprout",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // No request logs: they would hold people's addresses.
+  "observability": { "enabled": false },
+  // The database lives inside one Durable Object, so there is no separate
+  // database to create or connect.
+  "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }],
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "7301", "simple": { "limit": 60, "period": 60 } }]
+  // Secret, set in the Cloudflare dashboard and never in this file:
+  //   JOIN_CODE  what a Sprout must know to share videos (12+ characters)
+}
