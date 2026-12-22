@@ -126,7 +126,7 @@ async function readScores(ids, model) {
 // Notes on each score which model gave it, so a later switch to another
 // model can tell old scores from new ones.
 const stamp = (verdicts, model) =>
-  Object.fromEntries(Object.entries(verdicts).map(([id, v]) => [id, { ...v, model }]));
+  Object.fromEntries(Object.entries(verdicts).map(([id, v]) => [id, F.capScore({ ...v, model, pv: F.PROMPT_VERSION })]));
 
 async function writeCache(verdicts) {
   await memoryLoaded;
@@ -213,7 +213,7 @@ async function library(opts = {}) {
   const items = [];
   for (const [k, rec] of Object.entries(all)) {
     if (!k.startsWith(L.LIB)) continue;
-    const verdict = all[cacheKey(rec.id)] || null;
+    const verdict = F.capScore(all[cacheKey(rec.id)] || null);
     const watch = all[L.watchKey(rec.id)] || null;
     items.push({ ...rec, verdict, watch, watchedFraction: L.watchedFraction(watch) });
   }
@@ -747,6 +747,7 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
         };
   }
   result.model = model;
+  result.pv = F.PROMPT_VERSION;
   if (review) {
     result.refined = model;
     result.fast = verdict.music ? "music" : verdict.kind || verdict.score;
@@ -755,6 +756,7 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
     if (!result.themes && verdict.themes) result.themes = verdict.themes;
     if (!result.goals && verdict.goals) result.goals = verdict.goals;
   }
+  if (!review) result = F.capScore(result); // 10 needs Sage
   // A vote you gave while the check ran wins.
   const current = (await readCache([video.id]))[video.id];
   if (current && current.refined && !review) {
@@ -1095,8 +1097,11 @@ async function reviewModelInstalled(model, fresh = false) {
 
 // Sage skips what's already below 5 (Tom: not worth its time) and music.
 const SAGE_MIN_SCORE = 5;
+// Sage's own older verdicts are looked at again only when the rules
+// changed for them: deep dives and 9-10s from before prompt version 2.
+const staleRefined = (v) => !!v.refined && (v.pv || 1) < F.PROMPT_VERSION && (v.kind === "deep" || v.score >= 9);
 const wantsReview = (v) =>
-  !!v && !v.refined && !v.user && !v.music && v.kind !== "music" && !v.rule && !v.quick && !v.checking &&
+  !!v && (!v.refined || staleRefined(v)) && !v.user && !v.music && v.kind !== "music" && !v.rule && !v.quick && !v.checking &&
   Number.isFinite(v.score) && v.score >= SAGE_MIN_SCORE;
 
 // The best-scored unreviewed videos we know a title for.
@@ -1236,8 +1241,8 @@ async function reviewStatus() {
   let left = 0;
   let done = 0;
   for (const v of memory.values()) {
-    if (v && v.refined) done++;
-    else if (wantsReview(v)) left++;
+    if (wantsReview(v)) left++;
+    else if (v && v.refined) done++;
   }
   const installed = review.on ? await reviewModelInstalled(review.model, true) : false;
   const reviewing = !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null);

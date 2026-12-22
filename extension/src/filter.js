@@ -10,6 +10,10 @@
   // Saved scores live in storage.local under "s<version>:<videoId>".
   const SCORE_VERSION = 6;
   const scoreKey = (id) => `s${SCORE_VERSION}:${id}`;
+  // Bumped when the prompt's rules change in a way that should reach saved
+  // scores: Sage checks older ones again (only those the change affects).
+  // 2: films/games analysis is light, "high" is rare, 10 needs Sage.
+  const PROMPT_VERSION = 2;
   // Scores saved before 0.8.1 don't say which model gave them; it was this one.
   const LEGACY_MODEL = "gemma3:4b";
   const OLD_MODEL = "old model";
@@ -68,15 +72,15 @@
   // Kept short: on a laptop every prompt token costs time on each request.
   const SYSTEM_PROMPT = `You sort YouTube videos for someone who wants to grow, not to be hooked. For each video pick ONE kind:
 junk: rage-bait, outrage/"DESTROYED"/"DISMANTLES" debates, drama, gossip, clickbait, pranks, memes, compilations, reaction videos, shouting titles; conspiracy and fear hooks ("They hid...", "nobody is telling you"); streamer and YouTuber drama; pseudo-science (manifestation, frequency healing, astrology); meme and slang origins; vague AI hype ("EVERYTHING changes now").
-light: entertainment, comedy, vlogs, film/TV/product reviews and recaps, trailers, challenges, sports highlights.
+light: entertainment, comedy, vlogs, film/TV/product reviews and recaps, trailers, challenges, sports highlights; analysis, theories, lore and video essays about films, TV, games, books or fandoms (even long, smart ones).
 gaming: let's plays, game reviews, speedruns, "I played 100% of...", game lore.
 news: news, tech/AI news, opinion and commentary, interviews about current events.
 learn: teaches a skill or explains science, history, maths, engineering, ideas; serious how-to; making-of and craft.
-deep: lectures, documentaries, long thoughtful conversations, in-depth video essays.
+deep: lectures, documentaries, long thoughtful conversations, in-depth essays on real-world subjects (science, history, philosophy, society). Not about films, games or fiction: that is light.
 music: songs, albums, DJ mixes, jazz/lo-fi/ambient/study playlists, concerts. (A documentary or lesson ABOUT music is learn or deep.)
 Judge the substance, not the volume: a loud word ("INSANE", "MASSIVE") on a real topic is still learn or news; junk is when the hook IS the content. Use the length: a clip under 2 minutes is rarely learn or deep. A description, when given, says more than the title.
 Examples: "Pro-Choice Student DESTROYED by Logic!" junk:low. "I Played 100% of Some Game" gaming:mid. "Movie Reaction! First Time Watching" junk:mid. "Dune Part Three review" light:mid. "How Index Funds Work" learn:mid. "The Making of Outer Wilds - Documentary" deep:high.
-Then say how good it is for its kind: low (lazy, padded, clickbait-y), mid (ordinary), high (carefully made, from a real expert or craftsman, rich in substance). Music gets no rating.
+Then say how good it is for its kind: low (lazy, padded, clickbait-y), mid (ordinary, and most videos are mid), high (only the rare best: exceptional work from a real expert, rich in substance; when unsure, it is mid). Music gets no rating.
 Also give each video's broad goal area (g0 for v0, and so on), the one that fits best from: ${GOALS.join(", ")}.
 Reply with JSON only, like {"v0": "gaming:mid", "g0": "games", "v1": "learn:high", "g1": "history", "v2": "music", "g2": "entertainment"}.`;
 
@@ -309,8 +313,17 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
   const userLiked = (v) => !!v && (v.user === "good" || v.user === "up");
   const userDisliked = (v) => !!v && (v.user === "junk" || v.user === "down" || v.user === "hide");
 
+  // A 10 is only for a deep dive that the bigger model (Sage) also judged
+  // top quality; the fast model's best is 9. Applied to saved scores too.
+  function capScore(v) {
+    if (!v || v.user || v.music || !(v.score > 9)) return v;
+    if (v.refined && (v.pv || 1) >= PROMPT_VERSION) return v;
+    return { ...v, score: 9 };
+  }
+
   function forModel(verdict, model) {
     if (!verdict || verdict.user || verdict.rule) return verdict;
+    verdict = capScore(verdict);
     if (verdict.quick && verdict.quick !== OLD_MODEL) return verdict;
     const { quick, ...rest } = verdict;
     // Checked again by the bigger review model: better than any fast score.
@@ -402,6 +415,8 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
     SCORE_VERSION,
     KINDS,
     scoreKey,
+    PROMPT_VERSION,
+    capScore,
     GOALS,
     DEFAULT_REVIEW_MODEL,
     userLiked,

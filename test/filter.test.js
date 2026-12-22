@@ -207,3 +207,12 @@ test("goals match without case", () => {
   const out = F.parseResponse([{ id: "x" }], { message: { content: '{"v0":"learn:mid","g0":"crafts & diy"}' } });
   assert.deepStrictEqual(out.x.goals, ["crafts & DIY"]);
 });
+
+test("10 needs Sage: the fast model's best is 9, saved 10s too", () => {
+  const F = require("../extension/src/filter.js");
+  assert.strictEqual(F.capScore({ score: 10, kind: "deep" }).score, 9);
+  assert.strictEqual(F.capScore({ score: 10, kind: "deep", refined: "m", pv: F.PROMPT_VERSION }).score, 10);
+  assert.strictEqual(F.capScore({ score: 10, kind: "deep", refined: "old" }).score, 9); // older Sage rules
+  assert.strictEqual(F.capScore({ score: 10, user: "up" }).score, 10); // yours stays
+  assert.strictEqual(F.forModel({ score: 10, kind: "deep", model: F.DEFAULT_MODEL }, F.DEFAULT_MODEL).score, 9);
+});

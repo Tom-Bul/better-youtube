@@ -366,3 +366,21 @@ test("a backup brings back scores, marks, library and watch history", async () =
   assert.strictEqual(fresh.local["lib:k"].views, 1000000);
   assert.strictEqual((await fresh.listener({ type: "importBackup", file: { nope: 1 } }, {})).ok, false);
 });
+
+test("Sage looks again at its older deep dives once, not at its newer ones", async () => {
+  const local = {
+    "s6:old": { score: 10, kind: "deep", quality: "high", refined: "gemma4:12b", model: "gemma4:12b", t: 1 },
+    "s6:new": { score: 10, kind: "deep", quality: "high", refined: "gemma4:e4b-it-qat", pv: 2, model: "gemma4:e4b-it-qat", t: 1 },
+    "s6:mine": { score: 10, kind: "deep", user: "kind", refined: undefined, t: 1 },
+    "lib:old": { id: "old", title: "Old" },
+    "lib:new": { id: "new", title: "New" },
+    "lib:mine": { id: "mine", title: "Mine" },
+  };
+  const app = start({ local, kind: "light:high", tags: [{ name: "gemma4:e4b-it-qat" }] });
+  await until(() => app.local["s6:old"].pv === 2);
+  assert.strictEqual(app.local["s6:old"].kind, "light");
+  await sleep(100);
+  assert.strictEqual(app.reviewOrder.join(), "old");
+  assert.strictEqual(app.local["s6:new"].score, 10);
+  assert.strictEqual(app.local["s6:mine"].kind, "deep");
+});
