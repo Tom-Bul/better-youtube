@@ -178,7 +178,7 @@
   // Plain-language reason, used in the badge tooltip and on blurred cards.
   function why(v) {
     if (v.user && USER_WHY[v.user]) return USER_WHY[v.user];
-    if (v.music) return "Music. Only filtered on Growth only.";
+    if (v.music) return "Music. Shown or hidden with the music switch in the top bar.";
     const reason = v.quick === "rule" || v.rule ? v.reason || v.rule : "";
     if (reason) return cap(reason) + ".";
     if (v.quick === "old model") return "Scored by your previous AI model. The current one will check it.";
@@ -561,6 +561,12 @@
     }
   }
 
+  // Writes only what changed: replacing text, even with the same words,
+  // counts as a page change, and the scanner answers every page change.
+  function put(el, text) {
+    if (el.textContent !== text) el.textContent = text;
+  }
+
   function renderStatus({ enabled, stats, waitingSince, busy, filterMode }) {
     if (enabled && !reviewTimer && typeof browser !== "undefined") {
       reviewTimer = setTimeout(pollReview, 0);
@@ -607,16 +613,16 @@
       // removed; only a reload connects it to the current one.
       chip.dataset.state = "error";
       chip.dataset.stale = "1";
-      main.textContent = "Sprout was updated";
-      more.textContent = "Click to reload this page.";
+      put(main, "Sprout was updated");
+      put(more, "Click to reload this page.");
       return;
     }
     chip.dataset.stale = "";
     if (stats.error) {
       chip.dataset.state = "error";
       chip.dataset.clickable = "";
-      main.textContent = "AI is off, quick rules only";
-      more.textContent = "Open the Sprout panel to fix it";
+      put(main, "AI is off, quick rules only");
+      put(more, "Open the Sprout panel to fix it");
       chip.title = `Sprout: ${stats.error}`;
       return;
     }
@@ -632,24 +638,25 @@
     const videos = (k) => `${k} video${k === 1 ? "" : "s"}`;
     chip.dataset.state = busy || sorting ? "busy" : "ok";
     chip.dataset.clickable = filterMode === "hide" && n ? "1" : "";
+    let mainText = "Nothing hidden here";
+    let moreText = "No junk on this page so far";
     if (peeking && n) {
-      main.textContent = `Showing ${videos(n)} that were hidden`;
-      more.textContent = "Click to hide them again";
+      mainText = `Showing ${videos(n)} that were hidden`;
+      moreText = "Click to hide them again";
     } else if (n) {
-      main.textContent = filterMode === "hide" ? `${videos(n)} hidden` : `${videos(n)} blurred`;
-      more.textContent = filterMode === "hide" ? "Click to see them" : "Click a blurred video to watch it anyway";
-    } else {
-      main.textContent = "Nothing hidden here";
-      more.textContent = "No junk on this page so far";
+      mainText = filterMode === "hide" ? `${videos(n)} hidden` : `${videos(n)} blurred`;
+      moreText = filterMode === "hide" ? "Click to see them" : "Click a blurred video to watch it anyway";
     }
     if (sorting || busy) {
       const what = sorting ? `${SCOUT} is sorting ${videos(sorting)}…` : `${SCOUT} is sorting new videos…`;
-      if (n) more.textContent = wait > 10 ? `${what} Your AI is busy.` : what;
+      if (n) moreText = wait > 10 ? `${what} Your AI is busy.` : what;
       else {
-        main.textContent = what;
-        more.textContent = wait > 10 ? "Your AI is busy, this can take a moment" : "Junk will be hidden as it's found";
+        mainText = what;
+        moreText = wait > 10 ? "Your AI is busy, this can take a moment" : "Junk will be hidden as it's found";
       }
     }
+    put(main, mainText);
+    put(more, moreText);
     chip.title = "Sprout";
     // A quiet second line while the bigger model works in the background.
     const review = chip.querySelector(".byt-status-review") || document.createElement("span");
@@ -666,7 +673,7 @@
       clearTimeout(reviewTimer);
       reviewTimer = setTimeout(pollReview, scoutBusy ? 0 : 1500);
     }
-    review.textContent = sageLine;
+    put(review, sageLine);
     review.hidden = !sageLine || scoutBusy;
     chip.dataset.peek = peeking ? "1" : "";
   }
