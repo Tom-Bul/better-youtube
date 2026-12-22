@@ -293,16 +293,46 @@
     flushing = false;
     waitingSince = 0;
     for (const [id, v] of Object.entries((answer && answer.verdicts) || {})) setVerdict(id, v);
-    // If the model is unreachable, leave the page alone for a minute
-    // instead of asking again on every scroll.
+    // If the model is unreachable, leave the page alone instead of asking
+    // again on every scroll, and check now and then whether it's back.
     stats.error = answer && answer.error ? answer.error : null;
     if (stats.error) {
       pausedUntil = Date.now() + 60000;
       for (const v of batch) pending.set(v.id, v);
-    }
+      checkAiSoon();
+    } else retryMs = 0;
     refresh();
     if (pending.size && !stats.error) timer = setTimeout(flush, 0);
     else if (!stats.error) scan(); // more of the page left for Scout?
+  }
+
+  // While the AI is off: ask every 15 s at first, then less often (up to
+  // every 2 minutes), and carry on as soon as Ollama answers.
+  let retryTimer = null;
+  let retryMs = 0;
+  function checkAiSoon() {
+    if (retryTimer) return;
+    retryMs = Math.min(retryMs ? retryMs * 2 : 15000, 120000);
+    retryTimer = setTimeout(async () => {
+      retryTimer = null;
+      let up = false;
+      try {
+        up = !!(await browser.runtime.sendMessage({ type: "aiUp" })).up;
+      } catch (e) {
+        up = false;
+      }
+      if (up) aiBack();
+      else checkAiSoon();
+    }, retryMs);
+  }
+  function aiBack() {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    retryMs = 0;
+    pausedUntil = 0;
+    stats.error = null;
+    renderStatus();
+    scan();
   }
 
   // A small chip in the corner that says what the filter is doing, so
@@ -367,6 +397,10 @@
   // Full checks finish in the background, one video at a time, and their
   // scores arrive here.
   browser.runtime.onMessage.addListener((msg) => {
+    if (msg && msg.type === "ai-back") {
+      if (stats.error) aiBack();
+      return undefined;
+    }
     if (!msg || msg.type !== "verdicts") return undefined;
     for (const [id, v] of Object.entries(msg.verdicts || {})) setVerdict(id, v);
     refresh();

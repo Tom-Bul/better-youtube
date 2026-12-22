@@ -20,10 +20,25 @@ const LOG_LIMIT = 300;
 // that the "Log" page shows and can save as a file, so problems can be
 // diagnosed without the browser's developer tools.
 let logEntries = [];
+// Entries written while the saved log was still loading (right as the
+// background wakes) are kept after it, not lost.
 let logLoaded = browser.storage.local.get({ log: [] }).then(({ log }) => {
-  logEntries = Array.isArray(log) ? log : [];
+  logEntries = [...(Array.isArray(log) ? log : []), ...logEntries].slice(-LOG_LIMIT);
 });
 let logSaveTimer = null;
+
+// Sprout's own errors, here and on its pages (src/errors.js), go into the
+// log too, so a problem can be traced from a saved log file.
+if (typeof self !== "undefined" && self.addEventListener) {
+  self.addEventListener("error", (e) => log({ type: "bug", where: "background", message: String(e.message).slice(0, 300), stack: String((e.error && e.error.stack) || "").slice(0, 600) }));
+  self.addEventListener("unhandledrejection", (e) => {
+    const r = e.reason;
+    log({ type: "bug", where: "background", message: String((r && r.message) || r).slice(0, 300), stack: String((r && r.stack) || "").slice(0, 600) });
+  });
+}
+if (browser.runtime.onStartup) {
+  browser.runtime.onStartup.addListener(() => log({ type: "browser-started", version: browser.runtime.getManifest().version }));
+}
 
 function log(entry) {
   logEntries.push({ at: new Date().toISOString(), ...entry });
@@ -385,17 +400,45 @@ let activity = { state: "idle", since: Date.now() };
 function setActivity(next) {
   activity = { ...next, since: Date.now() };
 }
-const TASK_NAMES = { scored: "score", "full-check": "full check", review: "second look", goals: "goals", "second-opinion": "score" };
+const TASK_NAMES = { "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", goals: "goals", "second-opinion": "score" };
 
 async function askOllama(videos, model, opts = {}) {
   try {
-    return await askOllamaOnce(videos, model, opts);
+    const answer = await askOllamaOnce(videos, model, opts);
+    aiBack();
+    return answer;
+  } catch (e) {
+    if (UNREACHABLE.test(String(e.message || e))) aiOff();
+    throw e;
   } finally {
     setActivity({ state: "idle" });
   }
 }
 
+// Models answer in short plain lines (fast); one that can't keep to them
+// is asked again in JSON for what it missed, and after two misses it gets
+// JSON from then on (until the browser restarts).
+const lineMisses = new Map();
+const LINE_MISSES_ALLOWED = 2;
+
 async function askOllamaOnce(videos, model, opts = {}) {
+  const json = !!opts.json || (lineMisses.get(model) || 0) >= LINE_MISSES_ALLOWED;
+  const verdicts = await askOllamaRaw(videos, model, { ...opts, json, partialOk: !json });
+  const missed = videos.filter((v) => !verdicts[v.id]);
+  if (json || !missed.length) return verdicts;
+  // A line or two missing is normal for a long batch; most of them
+  // missing means the model didn't follow the format.
+  if (missed.length > videos.length / 4) lineMisses.set(model, (lineMisses.get(model) || 0) + 1);
+  log({ type: "format-fallback", model, videos: videos.length, missed: missed.length });
+  try {
+    return { ...verdicts, ...(await askOllamaRaw(missed, model, { ...opts, json: true })) };
+  } catch (e) {
+    if (Object.keys(verdicts).length) return verdicts;
+    throw e;
+  }
+}
+
+async function askOllamaRaw(videos, model, opts = {}) {
   const { queuedAt = Date.now(), kind = "scored" } = opts;
   const cold = loadedModel !== model;
   await useModel(model);
@@ -414,7 +457,7 @@ async function askOllamaOnce(videos, model, opts = {}) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
-        F.buildRequest(videos, model, await recentCorrections(), { deep: opts.deep, images: opts.images, keepAlive: opts.keepAlive })
+        F.buildRequest(videos, model, await recentCorrections(), { deep: opts.deep, images: opts.images, keepAlive: opts.keepAlive, json: opts.json })
       ),
       signal: eitherSignal(abort.signal, opts.signal),
     });
@@ -428,6 +471,7 @@ async function askOllamaOnce(videos, model, opts = {}) {
     log({
       type: Object.keys(verdicts).length ? kind : "unreadable",
       model,
+      format: opts.json ? "json" : "lines",
       videos: videos.length,
       queueMs: started - queuedAt,
       totalMs: Date.now() - started,
@@ -462,7 +506,7 @@ async function askOllamaOnce(videos, model, opts = {}) {
         fast: opts.fast,
       })),
     });
-    if (!Object.keys(verdicts).length) {
+    if (!Object.keys(verdicts).length && !opts.partialOk) {
       throw new Error(`the model's answer couldn't be read: "${raw.slice(0, 60)}"`);
     }
     return verdicts;
@@ -475,7 +519,7 @@ async function askOllamaOnce(videos, model, opts = {}) {
     if (e.name === "AbortError") {
       throw new Error(`no answer from ${model} after ${TIMEOUT_MS / 1000} s`);
     }
-    if (e instanceof TypeError) {
+    if (e instanceof TypeError || (e && e.name === "TypeError")) {
       throw new Error("can't reach Ollama on this computer (is it running?)");
     }
     throw e;
@@ -929,14 +973,151 @@ async function classify(videos, tabId) {
       await recordChannelScores(batch, fresh, model);
       learn(batch, fresh);
       queueDeep(batch, fresh, tabId);
+      forgetMissed(batch);
       lastError = null;
     } catch (e) {
       lastError = String(e.message || e);
+      if (lastError !== "cancelled") rememberMissed(todo.slice(i));
       break;
     }
   }
   trimCache();
   return { verdicts: known, error: lastError };
+}
+
+// ---------- When the AI is off ----------
+// With Ollama closed, Sprout falls back to the quick rules. It checks for
+// Ollama every few seconds (the pages ask too, so this works even after
+// the background went to sleep) and, once it's back, tells the YouTube
+// tabs to carry on and scores the videos it missed meanwhile.
+const UNREACHABLE = /can't reach Ollama/;
+const AI_POLL_MS = globalThis.BYT_REVIEW_TIMING ? 0 : 15000;
+let aiDownSince = 0;
+let aiPollTimer = null;
+
+function aiOff() {
+  if (aiDownSince) return;
+  aiDownSince = Date.now();
+  loadedModel = null; // whatever was loaded is gone with Ollama
+  log({ type: "ai-off" });
+  pollAi();
+}
+
+function pollAi() {
+  clearTimeout(aiPollTimer);
+  if (!aiDownSince || !AI_POLL_MS) return;
+  aiPollTimer = setTimeout(async () => {
+    aiPollTimer = null;
+    if (!(await aiUp())) pollAi();
+  }, AI_POLL_MS);
+}
+
+// Is Ollama answering? A tiny request that doesn't load any model.
+async function aiUp() {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 3000);
+  try {
+    await fetch(`${F.OLLAMA_URL}/api/version`, { signal: abort.signal });
+  } catch (e) {
+    if (!aiDownSince) aiOff();
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+  aiBack();
+  return true;
+}
+
+function aiBack() {
+  if (!aiDownSince) return;
+  log({ type: "ai-back", offMs: Date.now() - aiDownSince });
+  aiDownSince = 0;
+  lastError = null;
+  clearTimeout(aiPollTimer);
+  reviewSkip.clear(); // reviews that failed while it was off
+  goalsSkip.clear();
+  reviewInstalled = { model: null, ok: false, at: 0 };
+  if (browser.tabs && browser.tabs.query) {
+    browser.tabs
+      .query({ url: "https://www.youtube.com/*" })
+      .then((tabs) => tabs.forEach((t) => browser.tabs.sendMessage(t.id, { type: "ai-back" }).catch(() => {})))
+      .catch(() => {});
+  }
+  scheduleReview(REVIEW_IDLE_MS); // then catch up on what was missed
+}
+
+// Videos a page wanted scored while the AI was off (kept in storage, so
+// closing the tab or a browser restart doesn't lose them).
+const MISSED_LIMIT = 400;
+let missedQueue = Promise.resolve();
+function changeMissed(change) {
+  missedQueue = missedQueue
+    .then(async () => {
+      const { missed = [] } = await browser.storage.local.get({ missed: [] });
+      const next = change(Array.isArray(missed) ? missed : []);
+      if (next) await browser.storage.local.set({ missed: next.slice(-MISSED_LIMIT) });
+    })
+    .catch(() => {});
+  return missedQueue;
+}
+function rememberMissed(videos) {
+  const fresh = videos.filter((v) => v && v.id && v.title);
+  if (!fresh.length) return missedQueue;
+  return changeMissed((missed) => {
+    const ids = new Set(fresh.map((v) => v.id));
+    const keep = (v) => ({ id: v.id, title: v.title, channel: v.channel, duration: v.duration, meta: v.meta, description: v.description });
+    return [...missed.filter((v) => !ids.has(v.id)), ...fresh.map(keep)];
+  });
+}
+function forgetMissed(videos) {
+  const ids = new Set(videos.map((v) => v.id));
+  return changeMissed((missed) => (missed.some((v) => ids.has(v.id)) ? missed.filter((v) => !ids.has(v.id)) : null));
+}
+
+// Scout scores the missed videos, newest first, 12 at a time, when nothing
+// on screen needs it (before Sage's second looks).
+let catchingUp = false;
+async function catchUpMissed() {
+  if (running || catchingUp || waiting.length || aiDownSince) return false;
+  catchingUp = true;
+  try {
+    await missedQueue;
+    const { missed = [] } = await browser.storage.local.get({ missed: [] });
+    if (!Array.isArray(missed) || !missed.length) return false;
+    await memoryLoaded;
+    const scored = (v) => {
+      const known = memory.get(v.id);
+      return known && !known.quick && !known.rule;
+    };
+    const done = missed.filter(scored);
+    const batch = missed.filter((v) => !scored(v)).slice(-BATCH).reverse();
+    if (!batch.length) {
+      await forgetMissed(done);
+      return false;
+    }
+    running = true;
+    const model = await getModel();
+    try {
+      const fresh = await writeModelResults(stamp(await askOllama(batch, model, { kind: "catch-up" }), model));
+      await recordChannelScores(batch, fresh, model);
+      learn(batch, fresh);
+      notifyTab(null, fresh);
+      log({ type: "caught-up", videos: Object.keys(fresh).length, left: missed.length - done.length - batch.length });
+      await forgetMissed([...done, ...batch]);
+    } catch (e) {
+      log({ type: "error", kind: "catch-up", error: String(e.message || e) });
+      if (!UNREACHABLE.test(String(e.message || e))) await forgetMissed([...done, ...batch]); // don't retry forever
+      return false;
+    }
+    return true;
+  } finally {
+    catchingUp = false;
+    if (running) {
+      running = false;
+      if (waiting.length) pump();
+      else scheduleReview(REVIEW_REST_MS);
+    }
+  }
 }
 
 // ---------- Benchmark ----------
@@ -1139,6 +1320,7 @@ async function runNextReview() {
     setActivity({ state: "waiting", task: "second look", until: Date.now() + REVIEW_IDLE_MS - idle });
     return scheduleReview(REVIEW_IDLE_MS - idle);
   }
+  if (await catchUpMissed()) return; // ran a batch; pump comes back here
   if (await backfillGoals()) return; // ran one; pump comes back here
   reviewStarting = true;
   let item = null;
@@ -1494,6 +1676,7 @@ let installInfo = { temporary: false, reason: null };
 if (browser.runtime.onInstalled) {
   browser.runtime.onInstalled.addListener((d) => {
     installInfo = { temporary: !!d.temporary, reason: d.reason, previousVersion: d.previousVersion || null };
+    log({ type: "installed", version: browser.runtime.getManifest().version, ...installInfo });
     browser.storage.local.set({ install: { ...installInfo, at: Date.now() } });
   });
 }
@@ -1559,7 +1742,20 @@ if (!globalThis.BYT_REVIEW_TIMING) {
 // check and yours doesn't; library and watch records are merged.
 async function importBackup(file) {
   const data = file && file.app === "better-youtube" && file.data;
-  if (!data || typeof data !== "object") return { ok: false, error: "not a Sprout backup" };
+  if (!data || typeof data !== "object") {
+    log({ type: "backup-restore-refused", app: file && file.app });
+    return { ok: false, error: "not a Sprout backup" };
+  }
+  log({ type: "backup-restore-start", records: Object.keys(data).length, savedAt: file.savedAt || file.at || null });
+  try {
+    return await importBackupData(data);
+  } catch (e) {
+    log({ type: "bug", where: "restore", message: String(e.message || e).slice(0, 300), stack: String(e.stack || "").slice(0, 600) });
+    return { ok: false, error: String(e.message || e) };
+  }
+}
+
+async function importBackupData(data) {
   await memoryLoaded;
   const all = await browser.storage.local.get(null);
   const out = {};
@@ -1666,6 +1862,11 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   if (msg && msg.type === "library") return library(msg);
   if (msg && msg.type === "themes") return themes();
   if (msg && msg.type === "classify") return classify(msg.videos || [], tabId);
+  if (msg && msg.type === "pageError") {
+    log({ type: "bug", where: msg.where, kind: msg.kind, message: msg.message, stack: msg.stack });
+    return Promise.resolve({ ok: true });
+  }
+  if (msg && msg.type === "aiUp") return aiUp().then((up) => ({ up }));
   if (msg && msg.type === "status") return status();
   if (msg && msg.type === "clearCache") return rescoreAll();
   if (msg && msg.type === "restoreMarks") return restoreMarks();

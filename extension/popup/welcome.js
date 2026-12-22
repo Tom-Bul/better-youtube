@@ -94,6 +94,7 @@ if (backupFile && typeof browser !== "undefined") {
       restoreResult.textContent = r && r.ok ? restoredText(r) : `That didn't work: ${(r && r.error) || "unknown error"}.`;
       restoreResult.className = r && r.ok ? "note ok" : "note bad";
     } catch (e) {
+      if (globalThis.BYT_REPORT) globalThis.BYT_REPORT(`restore: ${e.message || e}`, e.stack);
       restoreResult.textContent = "That file isn't a Sprout backup.";
       restoreResult.className = "note bad";
     }

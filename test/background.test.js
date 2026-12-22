@@ -33,8 +33,9 @@ function area(store) {
 }
 
 // slow: which step of the full check takes long ("page", "transcript", "model").
-function start({ local = {}, sync = {}, slow, kind = "light", tags = null } = {}) {
+function start({ local = {}, sync = {}, slow, kind = "light", tags = null, noLines = false, down = null } = {}) {
   const calls = [];
+  const formats = [];
   const reviewOrder = [];
   let listener;
   const fetch = async (url, init = {}) => {
@@ -43,11 +44,22 @@ function start({ local = {}, sync = {}, slow, kind = "light", tags = null } = {}
       calls.push(name);
       await sleep(slow === name ? 1500 : ms, init.signal);
     };
+    if (down && down.now && url.includes("localhost:11434")) throw new TypeError("NetworkError when attempting to fetch resource.");
+    if (url.includes("/api/version")) return { ok: true, json: async () => ({ version: "test" }) };
     if (url.includes("/api/chat")) {
       const body = JSON.parse(init.body);
       const deep = /full check of one video/.test(body.messages[0].content);
       if (body.model === "gemma4:e4b-it-qat") reviewOrder.push(body.messages[1].content.match(/v0: "([^"]*)"/)[1].toLowerCase());
       await step(deep ? "model" : `card:${body.model}`);
+      formats.push(body.format ? "json" : "lines");
+      if (!body.format) {
+        // Plain lines, as the prompt asks; a model that can't follow them babbles.
+        const n = body.messages[1].content.match(/^v\d+:/gm).length;
+        const lines = [...Array(n).keys()].map((i) => `v${i} ${kind} history`);
+        if (deep) lines.push("themes: Roman History, roman history, Guitar!");
+        const content = noLines ? "Sure! Here is what I think about these videos." : lines.join("\n");
+        return { ok: true, json: async () => ({ message: { content } }) };
+      }
       const keys = Object.keys(body.format.properties);
       const answer = (k) => (k === "themes" ? ["Roman History", "roman history", "Guitar!"] : k.startsWith("g") ? "history" : kind);
       const content = JSON.stringify(Object.fromEntries(keys.map((k) => [k, answer(k)])));
@@ -83,7 +95,7 @@ function start({ local = {}, sync = {}, slow, kind = "light", tags = null } = {}
     vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
   }
   const send = (type, ...videos) => listener({ type, videos }, { tab: { id: 1 } });
-  return { send, calls, local, sync, reviewOrder, listener: (...a) => listener(...a) };
+  return { send, calls, formats, local, sync, reviewOrder, listener: (...a) => listener(...a) };
 }
 
 const video = (id) => ({ id, title: `Thing ${id}`, channel: `Channel ${id}` });
@@ -383,4 +395,43 @@ test("Sage looks again at its older deep dives once, not at its newer ones", asy
   assert.strictEqual(app.reviewOrder.join(), "old");
   assert.strictEqual(app.local["s6:new"].score, 10);
   assert.strictEqual(app.local["s6:mine"].kind, "deep");
+});
+
+test("models answer in short lines; one that can't is asked in JSON, and keeps JSON after two misses", async () => {
+  const fast = start({ kind: "learn:mid" });
+  const { verdicts } = await fast.send("classify", video("a"), video("b"));
+  assert.strictEqual(verdicts.a.score, 7);
+  assert.strictEqual(JSON.stringify(verdicts.b.goals), '["history"]');
+  assert.strictEqual(fast.formats.join(), "lines");
+
+  const app = start({ kind: "learn:mid", noLines: true });
+  assert.strictEqual((await app.send("classify", video("c"))).verdicts.c.score, 7);
+  assert.strictEqual(app.formats.join(), "lines,json");
+  await app.send("classify", video("d"));
+  await app.send("classify", video("e"));
+  assert.strictEqual(app.formats.slice(0, 5).join(), "lines,json,lines,json,json");
+});
+
+test("with Ollama closed, videos are remembered and scored once it's back", async () => {
+  const down = { now: true };
+  const app = start({ down, kind: "learn:mid" });
+  const first = await app.send("classify", video("a"), video("b"));
+  assert.match(first.error, /can't reach Ollama/);
+  await until(() => (app.local.missed || []).length === 2);
+  assert.strictEqual((await app.listener({ type: "aiUp" }, {})).up, false);
+  down.now = false;
+  assert.strictEqual((await app.listener({ type: "aiUp" }, {})).up, true);
+  await until(() => app.local["s6:a"] && app.local["s6:b"]);
+  assert.strictEqual(app.local["s6:a"].score, 7);
+  await until(() => (app.local.missed || []).length === 0);
+});
+
+test("errors from Sprout's pages and a failed restore land in the log", async () => {
+  const app = start();
+  await app.listener({ type: "pageError", where: "welcome.html", kind: "error", message: "boom" }, {});
+  await app.listener({ type: "importBackup", file: { app: "something else" } }, {});
+  await sleep(1200); // the log is saved a second after the last entry
+  await until(() => (app.local.log || []).length >= 2);
+  const types = app.local.log.map((e) => e.type);
+  assert.ok(types.includes("bug") && types.includes("backup-restore-refused"), types.join());
 });

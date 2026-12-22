@@ -34,7 +34,7 @@ test("parseResponse survives junk and missing keys", () => {
 });
 
 test("the answer schema asks for one kind and one goal per video id", () => {
-  assert.deepStrictEqual(F.buildRequest(videos).format.required, ["v0", "g0", "v1", "g1"]);
+  assert.deepStrictEqual(F.buildRequest(videos, undefined, [], { json: true }).format.required, ["v0", "g0", "v1", "g1"]);
 });
 
 test("goals are read per video, and unknown ones are dropped", () => {
@@ -188,15 +188,15 @@ test("quality picks the score inside a kind's band, and the bands keep strictnes
   assert.deepStrictEqual(hidden("lenient"), ["junk:high"]);
   assert.deepStrictEqual(hidden("balanced"), ["gaming:low", "junk:high"]);
   assert.deepStrictEqual(hidden("strict"), ["gaming:low", "gaming:high", "news:high", "junk:high", "music"]);
-  assert.strictEqual(F.buildRequest([{ id: "a", title: "t" }]).format.properties.v0.enum.includes("learn:high"), true);
+  assert.strictEqual(F.buildRequest([{ id: "a", title: "t" }], undefined, [], { json: true }).format.properties.v0.enum.includes("learn:high"), true);
 });
 
 test("full checks ask for themes and read them back", () => {
   const F = require("../extension/src/filter.js");
   const v = [{ id: "x", title: "How Rome fell", channel: "History" }];
-  const req = F.buildRequest(v, "m", [], { deep: true });
+  const req = F.buildRequest(v, "m", [], { deep: true, json: true });
   assert.ok(req.format.properties.themes);
-  assert.ok(!F.buildRequest(v, "m", []).format.properties.themes);
+  assert.ok(!F.buildRequest(v, "m", [], { json: true }).format.properties.themes);
   const out = F.parseResponse(v, { message: { content: '{"v0":"learn:high","themes":["Roman History"," the fall of rome ","x"]}' } });
   assert.strictEqual(out.x.kind, "learn");
   assert.strictEqual(out.x.themes.join("|"), "roman history|the fall of rome");
@@ -215,4 +215,36 @@ test("10 needs Sage: the fast model's best is 9, saved 10s too", () => {
   assert.strictEqual(F.capScore({ score: 10, kind: "deep", refined: "old" }).score, 9); // older Sage rules
   assert.strictEqual(F.capScore({ score: 10, user: "up" }).score, 10); // yours stays
   assert.strictEqual(F.forModel({ score: 10, kind: "deep", model: F.DEFAULT_MODEL }, F.DEFAULT_MODEL).score, 9);
+});
+
+test("plain-line answers are read, with markdown, colons, brackets and odd case", () => {
+  const vids = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }, { id: "e" }];
+  const content = "Here you go:\n**v0** learn:high history\nv1: gaming:mid (games)\n- v2 music entertainment\nv3 Deep : mid Crafts & DIY.\nv4 learning nonsense-goal\nthemes: x";
+  const r = F.parseResponse(vids, { message: { content } });
+  assert.strictEqual(r.a.score, 8);
+  assert.strictEqual(r.a.goals[0], "history");
+  assert.strictEqual(r.b.goals[0], "games");
+  assert.ok(r.c.music);
+  assert.strictEqual(r.d.kind, "deep");
+  assert.strictEqual(r.d.goals[0], "crafts & DIY");
+  assert.strictEqual(r.e.kind, "learn");
+  assert.strictEqual(r.e.goals, undefined);
+});
+
+test("a full check's themes come from a plain line too", () => {
+  const r = F.parseResponse([{ id: "x" }], { message: { content: "v0 deep:mid science\nthemes: Black Holes, general relativity" } });
+  assert.strictEqual(r.x.themes.join("|"), "black holes|general relativity");
+});
+
+test("requests ask for lines without a schema, or JSON with one", () => {
+  const lines = F.buildRequest([{ id: "a", title: "t" }], "m", [], {});
+  assert.strictEqual(lines.format, undefined);
+  assert.match(lines.messages[0].content, /one line per video/);
+  const json = F.buildRequest([{ id: "a", title: "t" }], "m", [], { json: true, deep: true });
+  assert.ok(json.format.properties.themes);
+  assert.match(json.messages[0].content, /Reply with JSON only/);
+});
+
+test("words that aren't kinds are not taken for one", () => {
+  assert.strictEqual(F.parseResponse([{ id: "a" }], { message: { content: "v0 toString history\nv0 is great" } }).a, undefined);
 });

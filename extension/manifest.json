@@ -24,6 +24,7 @@
         "https://www.youtube.com/*"
       ],
       "js": [
+        "src/errors.js",
         "src/settings.js",
         "src/filter.js",
         "src/library.js",

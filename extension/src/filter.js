@@ -79,9 +79,20 @@ learn: teaches a skill or explains science, history, maths, engineering, ideas; 
 deep: lectures, documentaries, long thoughtful conversations, in-depth essays on real-world subjects (science, history, philosophy, society). Not about films, games or fiction: that is light.
 music: songs, albums, DJ mixes, jazz/lo-fi/ambient/study playlists, concerts. (A documentary or lesson ABOUT music is learn or deep.)
 Judge the substance, not the volume: a loud word ("INSANE", "MASSIVE") on a real topic is still learn or news; junk is when the hook IS the content. Use the length: a clip under 2 minutes is rarely learn or deep. A description, when given, says more than the title.
-Examples: "Pro-Choice Student DESTROYED by Logic!" junk:low. "I Played 100% of Some Game" gaming:mid. "Movie Reaction! First Time Watching" junk:mid. "Dune Part Three review" light:mid. "How Index Funds Work" learn:mid. "The Making of Outer Wilds - Documentary" deep:high.
+Examples: "Pro-Choice Student DESTROYED by Logic!" junk:low. "I Played 100% of Some Game" gaming:mid. "Movie Reaction! First Time Watching" junk:mid. "Dune Part Three review" light:mid. "How Index Funds Work" learn:mid. "The Making of Outer Wilds - Documentary" learn:high. "The Fall of Rome, Explained (3-hour documentary)" deep:mid.
 Then say how good it is for its kind: low (lazy, padded, clickbait-y), mid (ordinary, and most videos are mid), high (only the rare best: exceptional work from a real expert, rich in substance; when unsure, it is mid). Music gets no rating.
-Also give each video's broad goal area (g0 for v0, and so on), the one that fits best from: ${GOALS.join(", ")}.
+Also give each video's broad goal area, the one that fits best from: ${GOALS.join(", ")}.`;
+
+  // How to answer. Plain lines are the fast way: every token the model
+  // writes costs time on a laptop, and one short line per video is about a
+  // third of the tokens of the JSON answer (keys, quotes, indentation). JSON
+  // stays as the fallback for a model that can't keep to the lines.
+  const ANSWER_LINES = `
+Answer with one line per video and nothing else: its key, kind:rating, goal. Like this:
+v0 gaming:mid games
+v1 learn:high history
+v2 music entertainment`;
+  const ANSWER_JSON = `
 Reply with JSON only, like {"v0": "gaming:mid", "g0": "games", "v1": "learn:high", "g1": "history", "v2": "music", "g2": "entertainment"}.`;
 
   // Scores are keyed by video id ("v0", "v1", ...) so a skipped or extra
@@ -127,7 +138,10 @@ Reply with JSON only, like {"v0": "gaming:mid", "g0": "games", "v1": "learn:high
   // A full check: one video with its page, transcript and thumbnail.
   const DEEP_NOTE = `
 This is a full check of one video. Besides the card you get what its page says (description, tags, YouTube category), the start of its transcript when there is one, and its thumbnail image. The transcript shows what the video really is, so trust it over the title. A thumbnail with a shocked face, red arrows or huge text is a clickbait sign, but a calm topic in a loud thumbnail is still judged by the topic.
-Also give "themes": 1 to 3 short lowercase topics the video teaches or is about, general enough to be shared by other videos, such as "roman history", "guitar", "strength training", "personal finance". Not the channel, not the format.`;
+Also give its themes: 1 to 3 short lowercase topics the video teaches or is about, general enough to be shared by other videos, such as "roman history", "guitar", "strength training", "personal finance". Not the channel, not the format.`;
+  const THEMES_LINES = `
+Then one more line: themes: topic, topic`;
+  const THEMES_JSON = ` Put them in "themes", a list.`;
 
   function buildRequest(videos, model, corrections, opts = {}) {
     const lines = videos.map((v, i) => {
@@ -147,18 +161,24 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
         (v.transcript ? `\n  Transcript start: ${clean(v.transcript, 1200)}` : "")
       );
     });
+    const json = !!opts.json;
+    const answer = json ? ANSWER_JSON + (opts.deep ? THEMES_JSON : "") : ANSWER_LINES + (opts.deep ? THEMES_LINES : "");
     return {
       model: model || DEFAULT_MODEL,
       stream: false,
       think: false,
-      format: responseSchema(videos.length, { themes: !!opts.deep }),
+      ...(json ? { format: responseSchema(videos.length, { themes: !!opts.deep }) } : {}),
       keep_alive: opts.keepAlive || "30m",
       // Cap the answer length: some models never stop when forced into JSON.
       // A short context keeps the model's memory small: the default
       // context of bigger models filled a 16 GB Mac and froze it.
-      options: { temperature: 0, num_ctx: 4096, num_predict: Math.max(200, 24 * videos.length + 60) },
+      options: {
+        temperature: 0,
+        num_ctx: 4096,
+        num_predict: json ? Math.max(200, 24 * videos.length + 60) : Math.max(100, 14 * videos.length + 40),
+      },
       messages: [
-        { role: "system", content: SYSTEM_PROMPT + (opts.deep ? DEEP_NOTE : "") + correctionsText(corrections) },
+        { role: "system", content: SYSTEM_PROMPT + (opts.deep ? DEEP_NOTE : "") + answer + correctionsText(corrections) },
         {
           role: "user",
           content: lines.join("\n"),
@@ -175,21 +195,44 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
     const content = body && body.message && body.message.content;
     if (typeof content !== "string") return {};
     const out = {};
-    const pairs = content.matchAll(/"?v(\d+)"?\s*[:=]\s*"?([a-z]+(?::[a-z]+)?|-?\d+(?:\.\d+)?)/g);
-    for (const [, index, value] of pairs) {
-      const video = videos[Number(index)];
-      if (!video || out[video.id]) continue;
-      const verdict = verdictFor(value);
-      if (verdict) out[video.id] = verdict;
+    const goals = {};
+    // JSON: "v3": "learn:mid" and "g3": "history" pairs, wherever they are.
+    const pairs = content.matchAll(/"v(\d+)"\s*:\s*"?([a-z]+(?::[a-z]+)?|-?\d+(?:\.\d+)?)/gi);
+    for (const [, index, value] of pairs) take(Number(index), value);
+    for (const [, index, goal] of content.matchAll(/"g(\d+)"\s*:\s*"([^"]+)"/g)) goals[index] = goal;
+    // Lines: "v3 learn:mid history", also with stray markdown, a colon
+    // after the key or the goal in brackets.
+    for (const line of content.split(/\r?\n/)) {
+      const m = line.match(/^[\s*_>#-]*v(\d+)[*_"']*\s*[:=)-]?\s*["'*_]*([a-z]+(?:\s*:\s*[a-z]+)?|-?\d+(?:\.\d+)?)\b(.*)$/i);
+      if (!m) continue;
+      if (take(Number(m[1]), m[2].replace(/\s+/g, "")) && !(m[1] in goals)) goals[m[1]] = m[3];
     }
-    for (const [, index, goal] of content.matchAll(/"g(\d+)"\s*:\s*"([^"]+)"/g)) {
+    for (const [index, goal] of Object.entries(goals)) {
       const video = videos[Number(index)];
-      const g = GOAL_BY_LOWER[String(goal).toLowerCase().trim()];
+      const g = goalFrom(goal);
       if (video && out[video.id] && g) out[video.id].goals = [g];
     }
     const themes = parseThemes(content);
     if (themes.length && videos.length === 1 && out[videos[0].id] && !out[videos[0].id].music) out[videos[0].id].themes = themes;
     return out;
+
+    function take(index, value) {
+      const video = videos[index];
+      if (!video || out[video.id]) return false;
+      const verdict = verdictFor(value);
+      if (verdict) out[video.id] = verdict;
+      return !!verdict;
+    }
+  }
+
+  // "history", "(History)", "goal: crafts & DIY." -> a known goal, or null.
+  function goalFrom(text) {
+    const t = String(text || "")
+      .toLowerCase()
+      .replace(/^[\s,;:|"'*_(\[-]*(goal( area)?\s*[:=-]\s*)?/, "")
+      .replace(/[\s,;.|"'*_)\]]*$/, "")
+      .trim();
+    return GOAL_BY_LOWER[t] || null;
   }
 
   // Themes: lowercase, trimmed, at most 3, each under 40 characters.
@@ -202,19 +245,27 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
       .slice(0, 40);
   }
   function parseThemes(content) {
-    const m = String(content || "").match(/"themes"\s*:\s*\[([^\]]*)\]/);
-    if (!m) return [];
-    const found = [...m[1].matchAll(/"([^"]*)"/g)].map(([, t]) => normalTheme(t)).filter((t) => t.length >= 3);
+    const text = String(content || "");
+    const m = text.match(/"themes"\s*:\s*\[([^\]]*)\]/);
+    // Or a plain line: "themes: roman history, guitar".
+    const line = !m && text.match(/^[\s*_>#-]*themes?[*_]*\s*:\s*(.+)$/im);
+    if (!m && !line) return [];
+    const raw = m ? [...m[1].matchAll(/"([^"]*)"/g)].map(([, t]) => t) : line[1].split(/[,;]/);
+    const found = raw.map((t) => normalTheme(t)).filter((t) => t.length >= 3);
     return [...new Set(found)].slice(0, 3);
   }
 
   // Music isn't rated (it's fine as background, never "growth"): it gets a
   // 🎵 badge and is never filtered.
   const MUSIC = { score: 5, music: true, kind: "music" };
+  // Names a model may write instead of the kind (plain lines aren't held
+  // to the list the way JSON is).
+  const KIND_ALIASES = { learning: "learn", entertainment: "light", game: "gaming", games: "gaming", songs: "music", song: "music" };
   // A kind ("learn") or, from older answers, a number.
   function verdictFor(value) {
-    const [kind, quality = "mid"] = String(value).split(":");
-    if (kind in KINDS) {
+    const [said, quality = "mid"] = String(value).toLowerCase().split(":");
+    const kind = KIND_ALIASES[said] || said;
+    if (Object.prototype.hasOwnProperty.call(KINDS, kind)) {
       if (kind === "music") return { ...MUSIC };
       const found = QUALITIES.indexOf(quality);
       const q = found === -1 ? 1 : found;
