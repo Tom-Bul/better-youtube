@@ -435,3 +435,24 @@ test("errors from Sprout's pages and a failed restore land in the log", async ()
   const types = app.local.log.map((e) => e.type);
   assert.ok(types.includes("bug") && types.includes("backup-restore-refused"), types.join());
 });
+
+test("undo puts the mark's record back too, and a running check is never saved", async () => {
+  const app = start({ kind: "learn:mid" });
+  const a = video("u1");
+  await app.send("classify", a);
+  const adjust = (m) => app.listener({ type: "adjust", video: a, ...m }, { tab: { id: 1 } });
+  const up = (await adjust({ action: "nudge", delta: 1 })).verdict;
+  await adjust({ action: "hide" });
+  assert.strictEqual(app.local["fb:u1"].action, "hide");
+  await adjust({ action: "restore", previous: { ...up, checking: true } });
+  assert.strictEqual(app.local["fb:u1"].action, "up");
+  assert.strictEqual(app.local["s6:u1"].user, "up");
+  assert.strictEqual(app.local["s6:u1"].checking, undefined);
+});
+
+test("videos are remembered with the page the content script says it's on", async () => {
+  const app = start();
+  await app.listener({ type: "lookup", videos: [video("w1")], where: "subs" }, { url: "https://www.youtube.com/", tab: { id: 1 } });
+  await until(() => app.local["lib:w1"]);
+  assert.ok(JSON.stringify(app.local["lib:w1"]).includes("subs"));
+});
