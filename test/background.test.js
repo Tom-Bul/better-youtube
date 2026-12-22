@@ -243,7 +243,11 @@ test("adjust: nudge, kind, hide, hide a channel, reset and undo", async () => {
 
 test("the review model re-checks the best scores first once the fast one is idle", async () => {
   const local = {
-    "s6:low": { score: 3, kind: "light", model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:low": { score: 5, kind: "light", model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:junk": { score: 4, kind: "light", model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:song": { score: 5, kind: "music", music: true, model: "gemma4:e2b-it-qat", t: 1 },
+    "lib:junk": { id: "junk", title: "Junk" },
+    "lib:song": { id: "song", title: "Song" },
     "s6:top": { score: 9, kind: "deep", model: "gemma4:e2b-it-qat", t: 1 },
     "s6:mid": { score: 7, kind: "learn", model: "gemma4:e2b-it-qat", deep: true, t: 1 },
     "lib:low": { id: "low", title: "Low" },
@@ -262,6 +266,8 @@ test("the review model re-checks the best scores first once the fast one is idle
   assert.strictEqual(verdicts.top.refined, "gemma4:12b");
   const st = await app.listener({ type: "reviewStatus" }, {});
   assert.strictEqual(st.done, 3);
+  assert.strictEqual(st.left, 0); // below 5 and music are skipped
+  assert.ok(!app.local["s6:junk"].refined && !app.local["s6:song"].refined);
   assert.strictEqual(st.installed, true);
 });
 

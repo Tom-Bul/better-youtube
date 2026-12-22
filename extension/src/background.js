@@ -1084,7 +1084,11 @@ async function reviewModelInstalled(model, fresh = false) {
   return ok;
 }
 
-const wantsReview = (v) => !!v && !v.refined && !v.user && !v.music && !v.rule && !v.quick && !v.checking && Number.isFinite(v.score);
+// Sage skips what's already below 5 (Tom: not worth its time) and music.
+const SAGE_MIN_SCORE = 5;
+const wantsReview = (v) =>
+  !!v && !v.refined && !v.user && !v.music && v.kind !== "music" && !v.rule && !v.quick && !v.checking &&
+  Number.isFinite(v.score) && v.score >= SAGE_MIN_SCORE;
 
 // The best-scored unreviewed videos we know a title for.
 async function nextReview() {
