@@ -184,9 +184,3 @@ tr.unreadable td {
 .misses .said { color: var(--bad); }
 .misses .want { color: var(--accent); }
 details.older { margin-top: 6px; }
-
-/* ---------- Small vs big ---------- */
-.compare-line { font-size: 14px; }
-.compare-table tr.diff td:nth-child(2) { color: var(--bad); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--bad) 50%, transparent); }
-.compare-table tr.diff td:nth-child(3) { color: var(--accent); font-weight: 600; }
-.compare-table a { color: inherit; }

@@ -144,62 +144,6 @@ function renderBench() {
   );
 }
 
-// ---------- Small vs big model ----------
-function fastText(v) {
-  if (v.fast == null || v.fast === "") return "–";
-  return typeof v.fast === "number" ? String(v.fast) : kindName(v.fast);
-}
-function bigText(v) {
-  return `${kindName(v.music ? "music" : v.kind)}${typeof v.score === "number" ? ` · ${v.score}` : ""}`;
-}
-function disagrees(v) {
-  if (v.fast == null || v.fast === "") return false;
-  if (typeof v.fast === "number") return typeof v.score === "number" && Math.abs(v.fast - v.score) >= 2;
-  return v.fast !== (v.music ? "music" : v.kind);
-}
-const USER_TEXT = { up: "raised", down: "lowered", kind: "set category", hide: "hid", good: "liked", junk: "hid" };
-
-async function renderCompare() {
-  let answer = null;
-  try {
-    answer = await browser.runtime.sendMessage({ type: "library", limit: 5000 });
-  } catch (e) {
-    answer = null;
-  }
-  const items = ((answer && answer.items) || []).filter((it) => it.verdict && it.verdict.refined);
-  const rows = $("compareRows");
-  if (!items.length) {
-    $("compareSummary").replaceChildren(el("p", { className: "muted" }, "The bigger model hasn't checked any videos yet."));
-    rows.replaceChildren();
-    return;
-  }
-  const diff = items.filter((it) => disagrees(it.verdict));
-  $("compareSummary").replaceChildren(
-    el(
-      "p",
-      { className: "compare-line" },
-      el("strong", null, `${items.length - diff.length} of ${items.length}`),
-      " agree. ",
-      el("strong", null, String(diff.length)),
-      ` changed by the bigger model${items.length ? ` (${Math.round((diff.length / items.length) * 100)}%)` : ""}.`
-    )
-  );
-  const sorted = [...diff, ...items.filter((it) => !disagrees(it.verdict))].slice(0, 200);
-  rows.replaceChildren(
-    ...sorted.map((it) => {
-      const v = it.verdict;
-      return el(
-        "tr",
-        { className: disagrees(v) ? "diff" : "" },
-        el("td", null, el("a", { href: `https://www.youtube.com/watch?v=${encodeURIComponent(it.id)}`, target: "_blank" }, it.title || it.id), el("div", { className: "muted small" }, it.channel || "")),
-        el("td", null, fastText(v)),
-        el("td", null, bigText(v)),
-        el("td", null, v.user ? USER_TEXT[v.user] || v.user : "")
-      );
-    })
-  );
-}
-
 function details(e) {
   if (e.type === "error") return e.error;
   if (e.type === "cache") return `${e.fromCache} of ${e.videos} already scored`;
@@ -270,12 +214,7 @@ function render() {
 async function load() {
   current = await browser.runtime.sendMessage({ type: "getLog" });
   render();
-  if (Date.now() - compareAt > 30000) {
-    compareAt = Date.now();
-    renderCompare();
-  }
 }
-let compareAt = 0;
 
 $("refresh").addEventListener("click", load);
 

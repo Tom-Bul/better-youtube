@@ -112,13 +112,21 @@
     return `hsl(${hue} 50% 34%)`;
   }
 
+  // Which AI scored it: ✓ the quick AI, ✓✓ the bigger AI as well.
+  // Guesses (~), rules and channel guesses get no mark.
+  function mark(v) {
+    if (v.refined) return " ✓✓";
+    if (v.quick || v.rule || v.fromChannel) return "";
+    return " ✓";
+  }
+
   // Short text on the badge, next to its icon chip: "learning · 7".
   function label(v) {
     if (isHidden(v)) return "hidden";
     const k = kindOf(v);
     const guess = v.quick ? "?" : "";
-    const tick = v.deep || v.refined ? " ✓" : "";
-    if (k === "music") return "music";
+    const tick = mark(v);
+    if (k === "music") return `music${tick}`;
     // Tom wants the number too, for now: "📚 learning · 7".
     if (k) {
       // A guess shows as "~7".
@@ -168,21 +176,21 @@
   function earlier(v) {
     const f = v.fast;
     if (f == null || f === "") return "";
+    const was = typeof v.fastScore === "number" && v.fastScore !== v.score ? ` · ${v.fastScore}` : "";
     if (typeof f === "number") return f !== v.score ? ` The quick AI first gave it ${f}.` : "";
-    if (KIND_LOOK[f] && f !== kindOf(v)) return ` The quick AI first called it ${KIND_LOOK[f].name}.`;
+    if (KIND_LOOK[f] && (f !== kindOf(v) || was)) return ` The quick AI first said ${KIND_LOOK[f].name}${was}.`;
     return "";
   }
 
   function tooltip(v) {
     const k = kindOf(v);
     const head = k ? cap(KIND_LOOK[k].name) + (v.quick ? " (guess)" : "") : `${v.quick ? "About " : ""}${v.score}/10`;
-    const depth = v.refined
-      ? `\nChecked again by the bigger AI (${v.refined}).${earlier(v)}`
-      : v.deep
-      ? "\nChecked in full: video page, start of the transcript and thumbnail."
-      : v.checking
-      ? "\nFull check running…"
+    const by = v.refined
+      ? `\n✓✓ Checked again by the bigger AI (${v.refined}).${earlier(v)}`
+      : mark(v)
+      ? `\n✓ Scored by the quick AI${v.model ? ` (${v.model})` : ""}${v.deep ? ", with the video page, transcript and thumbnail" : ""}.`
       : "";
+    const depth = v.checking && !v.refined ? `${by}\nThe bigger AI is checking it…` : by;
     return `${head}: ${why(v)}${depth}\nPoint at it for − / + and more.`;
   }
 
