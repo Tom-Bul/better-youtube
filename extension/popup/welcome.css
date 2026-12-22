@@ -107,8 +107,16 @@ a { color: var(--accent); }
   height: 17px;
   border-radius: 50%;
   background: #fff;
-  color: var(--tone, #5b6470);
+  color: var(--kind, var(--tone, #5b6470));
 }
+/* Category colours, as on the real badges (hide.css). */
+.badge[data-kind="learn"] { --kind: #2e7d5b; }
+.badge[data-kind="make"] { --kind: #a03c8c; }
+.badge[data-kind="think"] { --kind: #1f7f8f; }
+.badge[data-kind="news"] { --kind: #3a6db3; }
+.badge[data-kind="light"] { --kind: #b8741a; }
+.badge[data-kind="music"] { --kind: #6a4fb3; }
+.badge[data-kind="junk"] { --kind: #b0413e; }
 .badge .chip svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .badge .mark { width: 13px; height: 13px; margin-left: -2px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .badge .mark.sage { width: 15px; height: 15px; stroke: var(--tone); stroke-width: 3; }
@@ -225,3 +233,22 @@ a.button {
 .note.ok { color: var(--accent); }
 .note.bad, .warn { color: #d9534f; }
 .warn { font-size: 14px; }
+
+.join {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.join input {
+  padding: 8px 10px;
+  border: 1px solid var(--line, #ccc);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  min-width: 200px;
+}
+.join .note {
+  flex-basis: 100%;
+}

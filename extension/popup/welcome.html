@@ -68,7 +68,7 @@
 
     <section>
       <h2>Set up the local AI <span id="overall" class="pill">checking…</span></h2>
-      <p class="note">The traps are removed without this. The AI is what judges each video. It takes about five minutes, once.</p>
+      <p class="note">Sprout already works without it: the attention traps are gone and fast rules catch obvious junk. The AI is what judges every other video. It takes about five minutes, once, and this page ticks each step off by itself.</p>
       <ol class="steps">
         <li data-step="install">
           <div>
@@ -92,6 +92,16 @@
         </li>
       </ol>
       <p><button type="button" id="check" class="primary">Check again</button> <span id="checkResult" class="note"></span></p>
+    </section>
+
+    <section id="shareWelcome" hidden>
+      <h2>Join everyone's list <span class="pill">optional</span></h2>
+      <p class="note">Got a join code from a friend? Sprout then shares the good videos your AI finds, scored by the same rules for everyone, and you see theirs under Everyone on your Sprout page. Never what you watched, your goals or your own marks. You can stop or delete it any time in Sprout's panel.</p>
+      <form id="welcomeJoin" class="join">
+        <input type="text" id="welcomeCode" placeholder="Join code" autocomplete="off" spellcheck="false" aria-label="Join code">
+        <button type="submit" class="primary">Join</button>
+        <span id="welcomeJoinResult" class="note" aria-live="polite"></span>
+      </form>
     </section>
 
     <section>

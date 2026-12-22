@@ -403,9 +403,11 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-loading="1"] {
 [data-icon="junk"] { --byt-icon-bg: var(--byt-k-junk); }
 [data-icon="hidden"] { --byt-icon-bg: var(--byt-k-hidden); }
 [data-icon="worth"] { --byt-icon-bg: var(--byt-k-learn); }
+/* The icon takes its category's colour, so learn, make and think (all
+   green pills when they score well) tell apart at a glance. */
 .byt-badge > .byt-badge-icon {
   background: #fff;
-  color: var(--byt-tone, var(--byt-neutral));
+  color: var(--byt-icon-bg, var(--byt-tone, var(--byt-neutral)));
 }
 /* A plain score with no category: a small white dot. */
 .byt-badge[data-icon=""] .byt-badge-icon {
@@ -688,6 +690,15 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-
 #byt-status:hover,
 #byt-status:focus-visible {
   opacity: 1;
+}
+/* On the Sprout page the pill shrinks to its dot, so it never covers a
+   "Show all" link or a card; pointing at it opens it again. */
+html.byt-myhome #byt-status:not(:hover):not(:focus-visible):not([data-state="error"]):not([data-peek="1"]) {
+  gap: 0;
+  padding: 9px;
+}
+html.byt-myhome #byt-status:not(:hover):not(:focus-visible):not([data-state="error"]):not([data-peek="1"]) .byt-status-text {
+  display: none;
 }
 #byt-status:hover .byt-status-more,
 #byt-status:focus-visible .byt-status-more,
