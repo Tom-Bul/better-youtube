@@ -77,7 +77,7 @@ test("the closest check wins, then the lower of two scores", async () => {
   assert.deepStrictEqual([v.score, v.sprouts], [6, 2]);
   await post("scores", { token: token("a"), videos: [video(3, { score: 9, kind: "deep", level: 2 })] });
   v = await find(3);
-  assert.deepStrictEqual([v.score, v.kind, v.level, v.sprouts], [9, "deep", 2, 2]);
+  assert.deepStrictEqual([v.score, v.kind, v.level, v.sprouts], [9, "learn", 2, 2]);
 });
 
 test("one Sprout alone can't take down or lift what several agree on", async () => {
@@ -100,7 +100,7 @@ test("a Sprout can take back one video", async () => {
 
 test("a closer check that finds a video isn't good takes it off the list", async () => {
   await post("scores", { token: token("a"), videos: [video(10, { level: 1 })] });
-  await post("scores", { token: token("b"), videos: [{ id: id(10), low: true, level: 2, rules: 2 }] });
+  await post("scores", { token: token("b"), videos: [{ id: id(10), low: true, level: 2, rules: 3 }] });
   assert.strictEqual(await find(10), undefined);
   // Claiming rules that don't exist yet doesn't bring it back.
   await post("scores", { token: token("a"), videos: [video(10, { level: 1, rules: 1000 })] });
@@ -108,20 +108,33 @@ test("a closer check that finds a video isn't good takes it off the list", async
   // An equally close check doesn't either: between equals the lower wins.
   await post("scores", { token: token("a"), videos: [video(10, { level: 2, rules: 1000 })] });
   assert.strictEqual(await find(10), undefined);
-  await post("scores", { token: token("b"), videos: [video(10, { level: 2 })] });
+  await post("scores", { token: token("b"), videos: [video(10, { level: 2, rules: 3 })] });
   assert.strictEqual((await find(10)).sprouts, 2);
 });
 
 test("bad videos are dropped, the good ones in the batch are kept", async () => {
   const r = await post("scores", {
     token: token("a"),
-    videos: [video(4), null, "x", { ...video(5), id: "../../etc" }, video(6, { score: 9 }), video(7, { kind: "constructor" }), video(8, { title: "" })],
+    videos: [video(4), null, "x", { ...video(5), id: "../../etc" }, video(6, { score: 11 }), video(7, { kind: "constructor" }), video(8, { title: "" })],
   });
   assert.strictEqual(r.saved, 1);
   assert.strictEqual((await post("scores", { token: token("a"), videos: Array(101).fill(video(1)) })).status, 400);
   assert.strictEqual((await post("scores", "not json")).status, 400);
   assert.strictEqual((await post("scores", { token: "short", videos: [] })).status, 400);
   assert.strictEqual((await list("junk")).status, 400);
+});
+
+test("learn, make and think go from 6 to 10; an old deep dive becomes think or learn", () => {
+  for (const kind of ["learn", "make", "think"]) {
+    for (const score of [6, 10]) assert.deepStrictEqual([cleanVideo(video(1, { kind, score })).kind, cleanVideo(video(1, { kind, score })).score], [kind, score]);
+    for (const score of [5, 11]) assert.strictEqual(cleanVideo(video(1, { kind, score })), null);
+  }
+  const deep = (goal) => cleanVideo(video(1, { kind: "deep", score: 9, goal }));
+  for (const goal of ["philosophy", "psychology", "self-improvement", "politics & society"]) assert.strictEqual(deep(goal).kind, "think");
+  for (const goal of ["history", "maths", undefined, "nonsense"]) assert.strictEqual(deep(goal).kind, "learn");
+  assert.strictEqual(deep("history").score, 9);
+  for (const kind of ["news", "light", "junk", "gaming", "music", "low", "constructor"]) assert.strictEqual(cleanVideo(video(1, { kind })), null);
+  assert.deepStrictEqual([cleanVideo(video(1, { quality: "top" })).quality, cleanVideo(video(1, { rules: 9 })).rules], ["top", 3]);
 });
 
 test("only known fields are stored", () => {
