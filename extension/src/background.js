@@ -1335,12 +1335,8 @@ async function runNextReview() {
   if (await backfillGoals()) return; // ran one; pump comes back here
   // Sage's second looks open the video's page: with none left for today,
   // they wait for tomorrow instead of looking with less.
-  if (!(await pagesLeft())) {
-    if (await scoutVote(true)) return;
-    setActivity({ state: "idle" });
-    if (!REVIEW_TIMING.idle && REVIEW_TIMING.idle !== 0) scheduleReview(30 * 60000);
-    return;
-  }
+  // Sage no longer needs a video page for each look (see deepCheck), so it
+  // keeps working after the day's pages are used up.
   reviewStarting = true;
   let item = null;
   let review = null;
@@ -1891,10 +1887,11 @@ async function backup(reason = "scheduled") {
   // backup: then it goes to a separate file. A dated copy is also kept
   // for each day.
   // After a fresh start (storage was empty: the add-on was removed), the
-  // main file is left alone until you restore it on the welcome page, or
-  // the new library has grown past 300 videos.
+  // main file is left alone until you restore it on the welcome page or
+  // press "Back up now" yourself. (Letting a new library take over once it
+  // grew big could still bury a good backup that was never restored.)
   const { lastBackupVideos = 0, backupMainOk = false } = await browser.storage.local.get({ lastBackupVideos: 0, backupMainOk: false });
-  const fresh = !backupMainOk && videos < 300;
+  const fresh = !backupMainOk && reason !== "you asked";
   const shrunk = fresh || videos < lastBackupVideos * 0.5;
   const day = new Date().toISOString().slice(0, 10);
   const files = shrunk ? [`better-youtube/backup-new-start-${day}.json`] : [BACKUP_FILE, `better-youtube/backups/backup-${day}.json`];
@@ -1904,7 +1901,7 @@ async function backup(reason = "scheduled") {
     for (const filename of files) {
       await browser.downloads.download({ url, filename, conflictAction: "overwrite", saveAs: false });
     }
-    await browser.storage.local.set({ lastBackup: Date.now(), ...(shrunk ? {} : { lastBackupVideos: videos }) });
+    await browser.storage.local.set({ lastBackup: Date.now(), ...(shrunk ? {} : { lastBackupVideos: videos, backupMainOk: true }) });
     log({ type: "backup", reason, videos, marks, bytes: body.length, files });
     return { ok: true, videos, marks, files };
   } catch (e) {
@@ -1917,8 +1914,12 @@ async function backup(reason = "scheduled") {
 
 // Data that survived from before (the library wasn't empty when the
 // add-on started) may update the main backup file.
+// Decided once per storage: the background restarts many times a day, and
+// by the second start a wiped library already has a few new videos in it
+// (found by the 0.28.0 check: that overwrote a good backup.json).
 browser.storage.local.get(null).then((all) => {
-  if (Object.keys(all).some((k) => k.startsWith(L.LIB))) browser.storage.local.set({ backupMainOk: true });
+  if ("backupMainOk" in all) return;
+  browser.storage.local.set({ backupMainOk: Object.keys(all).some((k) => k.startsWith(L.LIB)) });
 });
 
 async function backupIfDue() {
