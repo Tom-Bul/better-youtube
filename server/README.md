@@ -17,6 +17,18 @@ people's own computers.
 
 `npm test` runs the real server and database on your computer.
 
+## Taking things off the list
+
+Open `/admin` on the server's address and type the admin code. There you can
+remove a video, which then stays off, or a whole Sprout, which takes off what
+only it shared and keeps it from sharing again. Both can be undone.
+
+A removed person who knows the join code could start over with a new Sprout, so
+change `JOIN_CODE` too. Sprouts that already joined don't need the new one.
+
+The page needs a second **secret**, `ADMIN_CODE`: 16 or more characters, and
+not the same as `JOIN_CODE`. Until it is set, nobody can get in.
+
 ## Putting it online
 
 In Cloudflare: Workers & Pages, Create application, GitHub, choose this

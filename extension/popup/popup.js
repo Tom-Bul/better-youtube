@@ -276,6 +276,7 @@ const SHARE_ERRORS = {
   offline: "Couldn't reach the shared list. It'll try again when you're online.",
   "no permission": "Sharing needs your OK in Firefox's prompt. Turn the switch on again to see it.",
   "not joined": "Type the join code to start sharing.",
+  removed: "This Sprout was taken off the shared list, so it can't share. You can still look at everyone's videos.",
   "slow down": "Too many tries at once. Wait a few minutes and try again.",
   "permission taken back": "Sharing stopped because the permission was taken back in Firefox. Turn it on again to share.",
 };
