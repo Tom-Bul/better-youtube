@@ -62,6 +62,8 @@
     "cooking", "crafts & DIY", "games", "sports", "travel", "entertainment", "other",
   ];
   const goalKey = (i) => `g${i}`;
+  // Matched without case: the model may write "crafts & diy".
+  const GOAL_BY_LOWER = Object.fromEntries(GOALS.map((g) => [g.toLowerCase(), g]));
 
   // Kept short: on a laptop every prompt token costs time on each request.
   const SYSTEM_PROMPT = `You sort YouTube videos for someone who wants to grow, not to be hooked. For each video pick ONE kind:
@@ -178,8 +180,8 @@ Also give "themes": 1 to 3 short lowercase topics the video teaches or is about,
     }
     for (const [, index, goal] of content.matchAll(/"g(\d+)"\s*:\s*"([^"]+)"/g)) {
       const video = videos[Number(index)];
-      const g = String(goal).toLowerCase().trim();
-      if (video && out[video.id] && GOALS.includes(g) && g !== "other") out[video.id].goals = [g];
+      const g = GOAL_BY_LOWER[String(goal).toLowerCase().trim()];
+      if (video && out[video.id] && g) out[video.id].goals = [g];
     }
     const themes = parseThemes(content);
     if (themes.length && videos.length === 1 && out[videos[0].id] && !out[videos[0].id].music) out[videos[0].id].themes = themes;

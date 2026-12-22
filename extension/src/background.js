@@ -1220,6 +1220,7 @@ async function adjust(msg, tabId) {
   const ai = aiPart(cur);
   const base = { ...(ai || {}), ai, aiScore: ai ? ai.score : undefined };
   delete base.quick;
+  delete base.refined; // your mark, not a model's: the AI's stays under "ai"
   let verdict;
 
   if (action === "nudge") {

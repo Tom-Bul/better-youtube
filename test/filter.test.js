@@ -201,3 +201,9 @@ test("full checks ask for themes and read them back", () => {
   assert.strictEqual(out.x.kind, "learn");
   assert.strictEqual(out.x.themes.join("|"), "roman history|the fall of rome");
 });
+
+test("goals match without case", () => {
+  const F = require("../extension/src/filter.js");
+  const out = F.parseResponse([{ id: "x" }], { message: { content: '{"v0":"learn:mid","g0":"crafts & diy"}' } });
+  assert.deepStrictEqual(out.x.goals, ["crafts & DIY"]);
+});
