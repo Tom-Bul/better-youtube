@@ -326,3 +326,69 @@ html.byt-myhome #byt-calm-home {
   background: color-mix(in srgb, var(--byt-accent) 15%, transparent);
   color: var(--byt-accent);
 }
+
+/* ---------- Your goals ---------- */
+.byt-home-goals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 20px;
+  font-size: 1.4rem;
+}
+.byt-home-goals-label {
+  margin-right: 4px;
+  font-size: 1.4rem;
+  font-weight: 500;
+  color: var(--byt-muted);
+  cursor: help;
+}
+.byt-home-goals.empty .byt-home-goals-label {
+  cursor: default;
+}
+.byt-home-goal {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 6px 0 14px;
+  border: 1px solid var(--byt-line);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--byt-text);
+  font: 500 1.4rem/1 "Roboto", "Arial", sans-serif;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.byt-home-goal:hover {
+  background: var(--byt-chip);
+}
+.byt-home-goal-n {
+  min-width: 20px;
+  padding: 3px 6px;
+  border-radius: 10px;
+  background: var(--byt-chip);
+  font-size: 1.2rem;
+  color: var(--byt-muted);
+  text-align: center;
+}
+.byt-home-goal.on {
+  border-color: var(--byt-accent);
+  background: color-mix(in srgb, var(--byt-accent) 18%, transparent);
+}
+.byt-home-goal.on .byt-home-goal-n {
+  background: var(--byt-accent);
+  color: #fff;
+}
+/* Category chips in the library carry the same icons as the badges. */
+.byt-home-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.byt-home-chip .byt-badge-icon {
+  margin: 0 0 0 -4px;
+}
+.byt-home-goals .byt-home-link {
+  margin-left: 0;
+}

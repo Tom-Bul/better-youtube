@@ -516,7 +516,7 @@
     chip.dataset.peek = peeking ? "1" : "";
   }
 
-  const api = { toast, act, renderPending, KIND_LOOK, ICONS, iconOf, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
+  const api = { toast, act, renderPending, KIND_LOOK, ICONS, iconOf, iconChip, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_UI = api;
 })(globalThis);

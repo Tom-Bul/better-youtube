@@ -274,7 +274,7 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-loading="1"] {
   height: 16px;
   margin-left: 3px;
   border-radius: 50%;
-  background: var(--byt-chip, var(--byt-neutral));
+  background: var(--byt-icon-bg, var(--byt-neutral));
   color: #fff;
   transition: background-color 0.35s ease, box-shadow 0.35s ease;
 }
@@ -287,30 +287,30 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-loading="1"] {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-[data-icon="deep"] { --byt-chip: var(--byt-k-deep); }
-[data-icon="learn"] { --byt-chip: var(--byt-k-learn); }
-[data-icon="news"] { --byt-chip: var(--byt-k-news); }
-[data-icon="light"] { --byt-chip: var(--byt-k-light); }
-[data-icon="gaming"] { --byt-chip: var(--byt-k-gaming); }
-[data-icon="music"] { --byt-chip: var(--byt-k-music); }
-[data-icon="junk"] { --byt-chip: var(--byt-k-junk); }
-[data-icon="hidden"] { --byt-chip: var(--byt-k-hidden); }
-[data-icon="worth"] { --byt-chip: var(--byt-k-learn); }
+[data-icon="deep"] { --byt-icon-bg: var(--byt-k-deep); }
+[data-icon="learn"] { --byt-icon-bg: var(--byt-k-learn); }
+[data-icon="news"] { --byt-icon-bg: var(--byt-k-news); }
+[data-icon="light"] { --byt-icon-bg: var(--byt-k-light); }
+[data-icon="gaming"] { --byt-icon-bg: var(--byt-k-gaming); }
+[data-icon="music"] { --byt-icon-bg: var(--byt-k-music); }
+[data-icon="junk"] { --byt-icon-bg: var(--byt-k-junk); }
+[data-icon="hidden"] { --byt-icon-bg: var(--byt-k-hidden); }
+[data-icon="worth"] { --byt-icon-bg: var(--byt-k-learn); }
 /* A plain score with no category: a small dot in the score's colour. */
 .byt-badge[data-icon=""] .byt-badge-icon {
   width: 8px;
   height: 8px;
   margin-left: 7px;
 }
-.byt-badge[data-icon=""][data-band="good"] { --byt-chip: var(--byt-good); }
-.byt-badge[data-icon=""][data-band="junk"] { --byt-chip: var(--byt-junk); }
+.byt-badge[data-icon=""][data-band="good"] { --byt-icon-bg: var(--byt-good); }
+.byt-badge[data-icon=""][data-band="junk"] { --byt-icon-bg: var(--byt-junk); }
 .byt-badge[data-loading="1"] .byt-badge-icon {
   display: none;
 }
 /* Quick guesses: the chip is hollow until the AI confirms. */
 html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"] .byt-badge-icon {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--byt-chip, var(--byt-neutral));
+  box-shadow: inset 0 0 0 1.5px var(--byt-icon-bg, var(--byt-neutral));
 }
 
 /* A full check (page, transcript, thumbnail) is running: soft pulse. */
@@ -425,7 +425,7 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-
   font-size: 1.2rem;
 }
 .byt-menu-kinds .byt-menu-item.on {
-  box-shadow: inset 0 0 0 1.5px var(--byt-chip);
+  box-shadow: inset 0 0 0 1.5px var(--byt-icon-bg);
 }
 .byt-menu-kinds .byt-badge-icon {
   margin: 0;

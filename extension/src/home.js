@@ -17,12 +17,12 @@
   ];
   const FILTERS = [
     { key: "all", label: "All" },
-    { key: "deep", label: "🎓 Deep dives" },
-    { key: "learn", label: "📚 Learning" },
-    { key: "news", label: "📰 News" },
-    { key: "light", label: "🍿 Fun" },
-    { key: "gaming", label: "🎮 Gaming" },
-    { key: "liked", label: "⬆ Rated up" },
+    { key: "deep", label: "Deep dives", icon: "deep" },
+    { key: "learn", label: "Learning", icon: "learn" },
+    { key: "news", label: "News", icon: "news" },
+    { key: "light", label: "Fun", icon: "light" },
+    { key: "gaming", label: "Gaming", icon: "gaming" },
+    { key: "liked", label: "Rated up" },
   ];
   const LENGTHS = [
     { key: "any", label: "Any length", test: () => true },
@@ -41,17 +41,22 @@
   let settings = BYT.withDefaults({});
   let items = [];
   let total = 0;
+  // Goals: themes of the good videos, most shared first ({type:"themes"}).
+  let goals = [];
+  let allGoals = false; // "More" opened on the goals strip
   let loadedAt = 0;
   let loading = null;
   // View state lives for the tab, so going to a video and back keeps it.
   const state = Object.assign(
-    { view: "home", filter: "all", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
+    { view: "home", filter: "all", goal: "", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
     JSON.parse(sessionStorage.getItem("byt-home") || "{}")
   );
   const saveState = () => sessionStorage.setItem("byt-home", JSON.stringify({ ...state, shown: PAGE, feedOnly: false }));
 
   const kind = (it) => (it.verdict && it.verdict.kind) || null;
   const score = (it) => (it.verdict && typeof it.verdict.score === "number" ? it.verdict.score : -1);
+  const themesOf = (it) => (it.verdict && Array.isArray(it.verdict.themes) ? it.verdict.themes : []);
+  const onGoal = (it) => !state.goal || themesOf(it).includes(state.goal);
   const seconds = (it) => it.durationSec || (it.watch && it.watch.durationSec) || 0;
 
   function watchedShare(it) {
@@ -84,11 +89,15 @@
   async function load(force) {
     if (loading) return loading;
     if (!force && Date.now() - loadedAt < 30000) return;
-    loading = browser.runtime
-      .sendMessage({ type: "library", limit: 5000 })
-      .then((answer) => {
+    loading = Promise.all([
+      browser.runtime.sendMessage({ type: "library", limit: 5000 }),
+      browser.runtime.sendMessage({ type: "themes" }).catch(() => null),
+    ])
+      .then(([answer, themes]) => {
         items = (answer && (answer.items || answer.videos)) || [];
         total = (answer && answer.total) || items.length;
+        goals = (themes && Array.isArray(themes.themes) ? themes.themes : []).filter((g) => g && g.theme);
+        if (state.goal && !goals.some((g) => g.theme === state.goal)) state.goal = "";
         loadedAt = Date.now();
       })
       .catch(() => {
@@ -151,8 +160,8 @@
 
   function shelf(def) {
     const list = items
-      .filter((it) => def.test(it) && (!isWatched(it) || isAbandoned(it)))
-      .sort(byBest);
+      .filter((it) => def.test(it) && onGoal(it) && (!isWatched(it) || isAbandoned(it)))
+      .sort(def.sort || byBest);
     if (!list.length) return null;
     return h(
       "section",
@@ -168,7 +177,8 @@
             type: "button",
             className: "byt-home-link",
             onclick: () => {
-              Object.assign(state, { view: "library", filter: def.key, shown: PAGE });
+              const filter = SHELVES.some((s) => s.key === def.key) ? def.key : "all";
+              Object.assign(state, { view: "library", filter, shown: PAGE });
               render();
             },
           },
@@ -179,8 +189,93 @@
     );
   }
 
+  // The first shelf: videos for your top goals, or everything on the goal
+  // you picked. Ranked by how strongly their themes are your goals.
+  function goalShelf() {
+    if (!goals.length) return null;
+    if (state.goal) {
+      return {
+        key: "goal",
+        title: cap(state.goal),
+        note: "Everything you've saved on this goal",
+        test: (it) => kind(it) !== "junk",
+      };
+    }
+    const top = new Map(goals.slice(0, 5).map((g) => [g.theme, g.weight]));
+    const pull = (it) => themesOf(it).reduce((sum, t) => sum + (top.get(t) || 0), 0);
+    return {
+      key: "goals",
+      title: "For your goals",
+      note: goals.slice(0, 3).map((g) => cap(g.theme)).join(", "),
+      test: (it) => kind(it) !== "junk" && pull(it) > 0,
+      sort: (a, b) => pull(b) - pull(a) || byBest(a, b),
+    };
+  }
+
+  // "roman history" → "Roman history"; short ones like "ai" → "AI".
+  const cap = (s) => (String(s).length <= 2 ? String(s).toUpperCase() : String(s).charAt(0).toUpperCase() + String(s).slice(1));
+
+  // "Your goals": a row of theme chips. Picking one narrows every shelf
+  // and the library to that goal; picking it again shows everything.
+  function goalStrip() {
+    if (!goals.length) {
+      return h(
+        "div",
+        { className: "byt-home-goals empty" },
+        h("span", { className: "byt-home-goals-label" }, "Your goals"),
+        h("span", { className: "byt-home-note" }, "They appear here once the AI has checked a few good videos in full.")
+      );
+    }
+    const pick = (theme) => {
+      Object.assign(state, { goal: state.goal === theme ? "" : theme, shown: PAGE });
+      saveState();
+      render();
+    };
+    const SHOW = 8;
+    const shown = allGoals ? goals : goals.slice(0, SHOW);
+    if (state.goal && !shown.some((g) => g.theme === state.goal)) shown.push(goals.find((g) => g.theme === state.goal));
+    return h(
+      "div",
+      { className: "byt-home-goals", role: "group", "aria-label": "Your goals" },
+      h("span", { className: "byt-home-goals-label", title: "Themes shared by the videos you rated well, opened and watched. The more they share, the higher they rank." }, "Your goals"),
+      shown.map((g) =>
+        h(
+          "button",
+          {
+            type: "button",
+            className: `byt-home-goal${state.goal === g.theme ? " on" : ""}`,
+            "aria-pressed": state.goal === g.theme ? "true" : "false",
+            title: `${g.videos} good video${g.videos === 1 ? "" : "s"} on ${g.theme}`,
+            onclick: () => pick(g.theme),
+          },
+          cap(g.theme),
+          h("span", { className: "byt-home-goal-n" }, String(g.videos))
+        )
+      ),
+      goals.length > SHOW
+        ? h(
+            "button",
+            {
+              type: "button",
+              className: "byt-home-link",
+              onclick: () => {
+                allGoals = !allGoals;
+                render();
+              },
+            },
+            allGoals ? "Fewer" : `${goals.length - SHOW} more`
+          )
+        : null,
+      state.goal ? h("button", { type: "button", className: "byt-home-link", onclick: () => pick(state.goal) }, "Clear") : null
+    );
+  }
+
   function homeView() {
-    const shelves = SHELVES.map(shelf).filter(Boolean);
+    const first = goalShelf();
+    const shelves = [first, ...SHELVES].filter(Boolean).map(shelf).filter(Boolean);
+    if (!shelves.length && state.goal) {
+      return h("div", { className: "byt-home-empty" }, h("p", null, "Nothing left to watch on this goal yet. Pick another, or browse YouTube's feed below."));
+    }
     if (!shelves.length) {
       return h(
         "div",
@@ -205,6 +300,7 @@
       (it) =>
         kind(it) !== "junk" &&
         (!def || def.test(it)) &&
+        onGoal(it) &&
         len.test(seconds(it)) &&
         (!state.hideWatched || !isWatched(it)) &&
         (!q || `${it.title || ""} ${it.channel || ""}`.toLowerCase().includes(q))
@@ -264,6 +360,7 @@
               className: `byt-home-chip${state.filter === f.key ? " on" : ""}`,
               onclick: () => update({ filter: f.key }),
             },
+            f.icon && BYT_UI.iconChip ? BYT_UI.iconChip(f.icon) : null,
             f.label
           )
         )
@@ -281,7 +378,7 @@
           " Hide watched"
         )
       ),
-      h("p", { className: "byt-home-count" }, `${list.length} of ${total} saved videos`),
+      h("p", { className: "byt-home-count" }, `${list.length} of ${total} saved videos${state.goal ? ` on ${state.goal}` : ""}`),
       list.length
         ? h("div", { className: "byt-home-grid" }, list.slice(0, state.shown).map(card))
         : h("div", { className: "byt-home-empty" }, h("p", null, "Nothing matches. Try another kind or length.")),
@@ -379,6 +476,7 @@
       "div",
       { id: ROOT_ID },
       topBar(),
+      goalStrip(),
       state.view === "library" ? libraryView() : homeView(),
       h(
         "div",
