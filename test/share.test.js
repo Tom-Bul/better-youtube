@@ -68,7 +68,7 @@ function start({ local = {}, neutral = () => "learn:mid", consent = ["websiteCon
     if (url.includes("/watch?v=")) return { ok: true, text: async () => "" };
     return { ok: true, arrayBuffer: async () => new ArrayBuffer(4), json: async () => ({ videos: [] }) };
   };
-  const data = { list: consent };
+  const data = { list: consent, alarms: {} };
   const context = vm.createContext({
     BYT_REVIEW_TIMING: { idle: 0, rest: 0 },
     BYT_SHARE_SERVER: server ? "https://share.test" : "",
@@ -78,6 +78,7 @@ function start({ local = {}, neutral = () => "learn:mid", consent = ["websiteCon
       permissions: { getAll: async () => ({ data_collection: data.list }), onAdded: { addListener: (f) => (data.added = f) } },
       runtime: { getURL: (p) => p, getManifest: () => ({ version: "test" }), onMessage: { addListener: (f) => listeners.push(f) } },
       tabs: { sendMessage: async () => {} },
+      alarms: { create: (name, info) => (data.alarms[name] = info), onAlarm: { addListener: (f) => (data.alarm = f) } },
     },
   });
   for (const f of ["filter.js", "library.js", "quick.js", "background.js", "share.js"]) vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
@@ -309,6 +310,40 @@ test("the wait between sends and the daily limit survive the background's sleep"
   const tomorrow = make({ at: 0, day: "2020-01-01", videos: 8000 });
   await tomorrow.context.BYT_SHARE_SEND();
   assert.strictEqual(tomorrow.list.size, 1);
+});
+
+test("the first videos go out as soon as they have a neutral score", async () => {
+  const app = start({ local: { "lib:a": lib("a"), "s6:a": { ...learn, refined: "x" }, shared: { at: Date.now(), people: 0, videos: [] } } });
+  await app.send("shareSet", { on: true, code: "right code" });
+  await until(() => app.list.size === 1);
+  // The empty list saved before is out of date now.
+  await until(() => app.local.shared.stale);
+  assert.deepStrictEqual((await app.send("sharedVideos")).items.map((i) => i.id), ["a"]);
+  assert.ok(!app.local.shared.stale);
+  // The next ones wait for their round, and an alarm is set for it.
+  Object.assign(app.local, { "lib:b": lib("b"), "s6:b": { ...learn, refined: "x" } });
+  await app.context.BYT_SHARE_IDLE();
+  await until(() => app.data.alarms.share);
+  const s = await app.send("shareStatus");
+  const due = app.local.shareRun.at + 10 * 60000;
+  assert.deepStrictEqual([s.sent, s.waiting, s.nextAt], [1, 1, due]);
+  assert.ok(app.data.alarms.share.when >= due && app.data.alarms.share.when < due + 5000);
+  assert.strictEqual(app.list.size, 1);
+});
+
+test("a round that's due goes out on the alarm, and is planned again when offline", async () => {
+  const day = new Date().toISOString().slice(0, 10);
+  const app = start({ local: { "lib:a": lib("a"), "nt:a": { ...learn, level: 2 }, share: { on: true, joined: true, token: "f".repeat(64), lastSent: 1 }, shareRun: { at: Date.now() - 11 * 60000, day, videos: 5 } } });
+  app.net.down = true;
+  app.data.alarm({ name: "share" });
+  await until(() => app.data.alarms.share);
+  assert.strictEqual(app.local.share.error, "offline");
+  app.net.down = false;
+  app.local.shareRun.at = 0;
+  const again = start({ local: app.local }); // the background was stopped in between
+  again.data.alarm({ name: "share" });
+  await until(() => again.list.size === 1);
+  assert.strictEqual(app.local.share.error, null);
 });
 
 test("your AI's no counts only for videos already on the list, and says nothing else", async () => {

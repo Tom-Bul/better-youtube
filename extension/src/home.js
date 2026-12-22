@@ -152,6 +152,7 @@
       state.source = "mine";
       return;
     }
+    everyone.status = status;
     if (state.source !== "everyone") return; // the server is only asked once you look
     const answer = await browser.runtime.sendMessage({ type: "sharedVideos", force: !!force }).catch(() => null);
     if (!answer) return;
@@ -613,8 +614,8 @@
       return h(
         "div",
         { className: "byt-home-empty" },
-        h("h2", null, everyone.error ? "Everyone's videos didn't load" : "Nothing shared yet"),
-        h("p", null, everyone.error ? sayError(everyone.error) : "Videos appear here once Sprouts start sharing. You can share yours in Sprout's panel.")
+        h("h2", null, everyone.error ? "Everyone's videos didn't load" : sharing() ? "Videos are on their way" : "Nothing shared yet"),
+        h("p", null, everyone.error ? sayError(everyone.error) : sharing() ? sayComing(everyone.status) : "Videos appear here once Sprouts start sharing. You can share yours in Sprout's panel.")
       );
     }
     if (!shelves.length && state.goal) {
@@ -648,6 +649,16 @@
           )
         : null;
     return h("div", null, early, top, shelves);
+  }
+  const sharing = () => !!(everyone.status && everyone.status.on && everyone.status.joined);
+  // Sharing is on, but nothing is on the list yet.
+  function sayComing({ waiting, nextAt, checking }) {
+    if (waiting && nextAt) {
+      const at = new Date(nextAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      return `${waiting === 1 ? "1 of your videos is" : `${waiting} of your videos are`} ready and will be shared around ${at}. After that, you'll see ${waiting === 1 ? "it" : "them"} here.`;
+    }
+    if (checking) return "Your AI is giving your good videos a fair score first. The ones that pass will appear here.";
+    return "Sharing is on. Good videos appear here after YouTube has shown them to you and your AI has checked them.";
   }
   // The shared list's short error codes, in words.
   function sayError(code) {
@@ -1117,7 +1128,14 @@
     if (!document.hidden && onHome()) show(false);
   });
 
-  browser.storage.onChanged.addListener((changes, area) => {
+  browser.storage.onChanged.addListener(async (changes, area) => {
+    // Your first videos just went out while you look at the empty list.
+    const list = area === "local" && changes.shared && changes.shared.newValue;
+    if (list && list.stale && everyoneOn() && !everyone.items.length && document.getElementById(ROOT_ID)) {
+      await loadShared(false);
+      useSource();
+      render();
+    }
     if (area !== "sync") return;
     const next = { ...settings };
     for (const [key, change] of Object.entries(changes)) next[key] = change.newValue;
