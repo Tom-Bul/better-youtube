@@ -9,24 +9,23 @@
   // engine (BYT_FILTER.KINDS); the band picks the colour in hide.css.
   const KIND_LOOK = {
     junk: { name: "junk", band: "junk", about: "Rage-bait, drama, clickbait or empty filler." },
-    light: { name: "fun", band: "neutral", about: "Entertainment: fine in moderation." },
-    gaming: { name: "gaming", band: "neutral", about: "Games: fine in moderation." },
-    news: { name: "news", band: "neutral", about: "News and commentary." },
-    learn: { name: "learning", band: "good", about: "Teaches a skill or explains something." },
-    deep: { name: "deep dive", band: "good", about: "A lecture, documentary or long, thoughtful conversation." },
+    light: { name: "fun", band: "neutral", about: "Films, games and comedy, for a break." },
+    news: { name: "news", band: "neutral", about: "What just happened." },
+    learn: { name: "learn", band: "good", about: "Explains how something works." },
+    make: { name: "make", band: "good", about: "Shows how it's done, so you can try it." },
+    think: { name: "think", band: "good", about: "Ideas to chew on: philosophy, psychology, how to live." },
     music: { name: "music", band: "music", about: "Music." },
   };
 
   // Line icons drawn in the badge's coloured chip (24x24 grid, stroked).
   const ICONS = {
-    deep: ["M2 9.5l10-5 10 5-10 5z", "M6 11.5v4.5c3.5 2.5 8.5 2.5 12 0v-4.5", "M22 9.5v5"],
     learn: ["M2 5h6.5A3.5 3.5 0 0112 8.5V20a2.5 2.5 0 00-2.5-2.5H2z", "M22 5h-6.5A3.5 3.5 0 0012 8.5V20a2.5 2.5 0 012.5-2.5H22z"],
     news: ["M4 5h12v14H6a2 2 0 01-2-2z", "M16 9h4v8a2 2 0 01-2 2", "M7.5 9h5", "M7.5 12.5h5", "M7.5 16h3"],
     light: ["M12 3a9 9 0 100 18 9 9 0 000-18z", "M8 14a4.5 4.5 0 008 0", "M9 9.5h.01", "M15 9.5h.01"],
-    gaming: [
-      "M6.5 7h11A4.5 4.5 0 0122 11.5v1a3.5 3.5 0 01-6.3 2.1L14.5 13h-5l-1.2 1.6A3.5 3.5 0 012 12.5v-1A4.5 4.5 0 016.5 7z",
-      "M7 9.5v3", "M5.5 11h3", "M15.5 10.5h.01", "M17.5 12h.01",
-    ],
+    // A wrench: something being built or fixed.
+    make: ["M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.8-3.8a6 6 0 01-7.9 7.9l-6.9 6.9a2.1 2.1 0 01-3-3l6.9-6.9a6 6 0 017.9-7.9z"],
+    // A light bulb: an idea.
+    think: ["M9 18h6", "M10 21.5h4", "M9 18v-1.5c0-.9-.4-1.6-1.1-2.2a6.2 6.2 0 118.2 0c-.7.6-1.1 1.3-1.1 2.2V18"],
     music: ["M9 18V5l11-2v13", "M6 21a3 3 0 100-6 3 3 0 000 6z", "M17 19a3 3 0 100-6 3 3 0 000 6z"],
     junk: ["M12 3a9 9 0 100 18 9 9 0 000-18z", "M5.6 5.6l12.8 12.8"],
     hidden: [
@@ -75,6 +74,9 @@
   function kindOf(v) {
     if (v.music) return "music";
     if (v.kind && KIND_LOOK[v.kind]) return v.kind;
+    // Older kinds, in case one slips past the engine's renaming.
+    if (v.kind === "gaming") return "light";
+    if (v.kind === "deep") return "learn";
     if (v.quick !== "old model" && typeof v.score === "number" && v.score <= 2) return "junk";
     return null;
   }
@@ -152,13 +154,13 @@
     span.append(svg);
   }
 
-  // Short text on the badge, next to its icon chip: "learning · 7".
+  // Short text on the badge, next to its icon chip: "learn · 7".
   function label(v) {
     if (isHidden(v)) return "hidden";
     const k = kindOf(v);
     const guess = v.quick ? "?" : "";
     if (k === "music") return "music";
-    // Tom wants the number too, for now: "learning · 7".
+    // Tom wants the number too, for now: "learn · 7".
     if (k) {
       // A guess shows as "~7".
       const n = typeof v.score === "number" ? ` · ${v.quick ? "~" : ""}${v.score}` : guess;
@@ -267,7 +269,7 @@
   }
 
   // Changes the badge's words with a smooth width change and a fade, so
-  // a guess turning into "learning · 7" (or ~7 into 8) doesn't pop.
+  // a guess turning into "learn · 7" (or ~7 into 8) doesn't pop.
   const textOf = (badge) => badge.querySelector(":scope > .byt-badge-score");
   function setLabel(badge, text) {
     const span = textOf(badge);
@@ -441,7 +443,7 @@
     menu.append(head);
     const kinds = document.createElement("div");
     kinds.className = "byt-menu-kinds";
-    for (const k of ["deep", "learn", "news", "light", "gaming", "music", "junk"]) {
+    for (const k of ["learn", "make", "think", "news", "light", "music", "junk"]) {
       const b = item(kindWord(k), "kind", { kind: k }, kindOf(v) === k ? "on" : "");
       b.dataset.icon = k;
       b.prepend(iconChip(k));
