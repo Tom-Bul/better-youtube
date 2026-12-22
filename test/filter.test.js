@@ -254,3 +254,14 @@ test("requests ask for lines without a schema, or JSON with one", () => {
 test("words that aren't kinds are not taken for one", () => {
   assert.strictEqual(F.parseResponse([{ id: "a" }], { message: { content: "v0 toString history\nv0 is great" } }).a, undefined);
 });
+
+test("a deep dive about fiction counts as entertainment; science and making-of don't", () => {
+  const F = require("../extension/src/filter.js");
+  const deep = (themes, goals) => F.capScore({ kind: "deep", quality: "mid", score: 8, themes, goals });
+  assert.strictEqual(deep(["science fiction", "physics"]).kind, "light");
+  assert.strictEqual(deep(["science fiction", "physics"]).score, 4);
+  assert.strictEqual(deep([], ["games"]).kind, "light");
+  assert.strictEqual(deep(["string theory", "extra dimensions"], ["science"]).kind, "deep");
+  assert.strictEqual(deep(["filmmaking", "visual effects"]).kind, "deep");
+  assert.strictEqual(F.capScore({ kind: "deep", quality: "high", score: 10, themes: ["movies"], user: "up" }).score, 10);
+});

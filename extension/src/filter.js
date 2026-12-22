@@ -373,7 +373,23 @@ Then one more line: themes: topic, topic`;
     if (v.fastQuality) return v.fast === "deep" && v.fastQuality === "high";
     return v.fast === "deep" && v.fastScore >= 10; // before fastQuality: 10 was deep:high
   }
+  // Fiction isn't a deep dive, however smart the analysis (Tom: game and
+  // movie analysis kept landing at 9-10, and the models don't hold to the
+  // rule). A deep dive whose own themes or goal say films, games or fiction
+  // counts as entertainment. Real science, history and making-of don't
+  // match: "filmmaking" or "physics" aren't fiction words.
+  const FICTION = /\b(science fiction|sci-?fi|fantasy|fiction|cosmic horror|horror|films?|movies?|cinema|tv( series| shows?)?|television|anime|manga|comics?|video ?games?|gaming|lore|fandoms?|novels?)\b/i;
+  function fictionDeep(v) {
+    if (v.kind !== "deep") return false;
+    const goal = Array.isArray(v.goals) ? v.goals[0] : null;
+    if (goal === "games" || goal === "entertainment") return true;
+    return (Array.isArray(v.themes) ? v.themes : []).some((t) => FICTION.test(String(t)));
+  }
   function capScore(v) {
+    if (v && !v.user && !v.music && fictionDeep(v)) {
+      const q = QUALITIES.includes(v.quality) ? v.quality : "mid";
+      return { ...v, kind: "light", quality: q, score: KINDS.light.scores[QUALITIES.indexOf(q)], fiction: true };
+    }
     if (!v || v.user || v.music || v.kind !== "deep" || !QUALITIES.includes(v.quality)) {
       return v && !v.user && !v.music && v.score > 9 ? { ...v, score: 9 } : v;
     }
