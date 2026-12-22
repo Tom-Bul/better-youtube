@@ -160,8 +160,7 @@
   // history", weight, videos, ids }] }], biggest first. The top level is
   // the video's broad goal (verdict.goals); sub holds the specific themes
   // of full checks. Each video counts 1, plus 1 if you opened it, 2 if you
-  // watched it and 2 if you liked it. Videos with themes but no broad
-  // goal yet are listed under their first theme on their own.
+  // watched it and 2 if you liked it.
   function rankThemes(items) {
     const top = new Map();
     const add = (map, name, w, id) => {
@@ -179,10 +178,13 @@
       if (v.user === "junk" || v.user === "down" || v.user === "hide" || (!liked && !(v.score >= 6))) continue;
       const themes = Array.isArray(v.themes) ? v.themes : [];
       const goal = Array.isArray(v.goals) && v.goals[0];
-      if (!goal && !themes.length) continue;
+      // Only broad goals make the top row; a video waits there until it
+      // has one (the background gives older videos theirs). "other" isn't
+      // a goal.
+      if (!goal || goal === "other") continue;
       const w = 1 + (i.watch && i.watch.opens ? 1 : 0) + (isWatched(i.watch) ? 2 : 0) + (liked ? 2 : 0);
-      const e = add(top, goal || themes[0], w, i.id);
-      if (goal) for (const t of themes) if (t !== goal) add(e.subMap, t, w, i.id);
+      const e = add(top, goal, w, i.id);
+      for (const t of themes) if (t !== goal) add(e.subMap, t, w, i.id);
     }
     const sort = (list) => list.sort((a, b) => b.weight - a.weight || b.videos - a.videos);
     return sort(
