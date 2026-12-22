@@ -35,6 +35,10 @@
   li strong { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   li small { color: var(--soft); }
   a { color: inherit; }
+  @media (max-width: 640px) {
+    li { flex-wrap: wrap; gap: 10px; }
+    li > div { flex: 1 1 calc(100% - 100px); }
+  }
 </style>
 </head>
 <body>
@@ -63,7 +67,7 @@
     <ul id="invites"></ul>
   </section>
   <h2>Sprouts</h2>
-  <p>Every browser that joined. Removing one takes off everything only it shared, and it can't see the list or share again. To stop a friend for good, switch off their code: with it, they could start over with a new Sprout.</p>
+  <p>Every browser that joined. Someone whose average is far above the others, or who says no to most videos, spoils the list for everyone. Removing a Sprout takes off everything only it shared, and it can't see the list or share again. To stop a friend for good, switch off their code: with it, they could start over with a new Sprout.</p>
   <ul id="sprouts"></ul>
   <h2 id="videosTitle">Videos</h2>
   <p>A removed video or channel stays off, even when a Sprout shares it again.</p>
@@ -196,7 +200,7 @@
         };
         return row(
           nameOf(s.id),
-          [s.joined && `joined ${day(s.joined)}`, plural(s.videos, "video"), s.removed && `removed ${day(s.removed)}`].filter(Boolean).join(" · "),
+          [s.joined && `joined ${day(s.joined)}`, plural(s.videos, "video") + (s.videos ? `, ${s.average} on average` : ""), s.noes && `said no to ${s.noes} that others like`, s.removed && `removed ${day(s.removed)}`].filter(Boolean).join(" · "),
           s.removed && inviteOf(s.id) && inviteOf(s.id).off
             ? [] // back when the code is switched on
             : s.removed

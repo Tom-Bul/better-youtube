@@ -301,7 +301,9 @@ export class Store extends DurableObject {
   overview() {
     const sprouts = this.sql.exec(
       `SELECT ids.id AS id, s.joined AS joined, r.at AS removed, COALESCE(s.invite, r.invite) AS invite,
-         (SELECT COUNT(*) FROM scores WHERE sprout = ids.id AND score > 0) AS videos
+         (SELECT COUNT(*) FROM scores WHERE sprout = ids.id AND score > 0) AS videos,
+         (SELECT ROUND(AVG(score), 1) FROM scores WHERE sprout = ids.id AND score > 0) AS average,
+         (SELECT COUNT(*) FROM scores WHERE sprout = ids.id AND score = 0) AS noes
        FROM (SELECT id FROM sprouts UNION SELECT id FROM removed_sprouts) ids
        LEFT JOIN sprouts s ON s.id = ids.id LEFT JOIN removed_sprouts r ON r.id = ids.id
        ORDER BY s.joined`

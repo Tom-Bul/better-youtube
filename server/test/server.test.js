@@ -306,7 +306,9 @@ test("each friend has a code of their own, which can be switched off and on", as
   await post("scores", { token: token("f"), videos: [video(900), video(901, { score: 6 })] });
   await post("scores", { token: token("0"), videos: [video(901, { score: 8 })] });
   const ann = (await onList(900)).by[0];
-  assert.strictEqual((await everything()).sprouts.find((s) => s.id === ann).invite, made.id);
+  await post("scores", { token: token("f"), videos: [{ id: id(902), low: true }, { id: id(12), low: true }] });
+  const { invite, videos, average, noes } = (await everything()).sprouts.find((s) => s.id === ann);
+  assert.deepStrictEqual([invite, videos, average, noes], [made.id, 2, 6.5, 0]); // a no to what nobody shared isn't kept
 
   // Off: Ann is out and what only Ann shared is gone. Ben and the rest aren't touched.
   const { people } = await list();
