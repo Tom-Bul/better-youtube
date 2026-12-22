@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { THINK_GOALS } from "./check.js";
 
 // The database. `scores` has one row per video and Sprout; `videos` has the
 // one answer everybody sees for each video, worked out from those rows.
@@ -19,6 +20,7 @@ CREATE TABLE IF NOT EXISTS videos (
   level INTEGER NOT NULL, sprouts INTEGER NOT NULL
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS videos_best ON videos (score DESC, id);
+CREATE TABLE IF NOT EXISTS upgrades (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS removed_videos (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS removed_channels (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS removed_sprouts (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
@@ -37,6 +39,21 @@ export class Store extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(SCHEMA);
+    this.upgrade("deep is think or learn", () => {
+      const goals = THINK_GOALS.map(() => "?").join(", ");
+      for (const table of ["scores", "videos"]) {
+        this.sql.exec(`UPDATE ${table} SET kind = CASE WHEN goal IN (${goals}) THEN 'think' ELSE 'learn' END WHERE kind = 'deep'`, ...THINK_GOALS);
+      }
+    });
+  }
+
+  // A change to what's already stored, made once.
+  upgrade(id, change) {
+    if (this.has("upgrades", id)) return;
+    this.ctx.storage.transactionSync(() => {
+      change();
+      this.sql.exec("INSERT INTO upgrades (id, at) VALUES (?, ?)", id, Date.now());
+    });
   }
 
   // False when this Sprout was removed.

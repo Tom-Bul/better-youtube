@@ -276,11 +276,13 @@ test("offline, the last list is still shown", async () => {
 
 // server/ is on main; a branch from before it has nothing to compare with.
 const noServer = !fs.existsSync(path.join(__dirname, "../server/src/check.js"));
-test("the server knows the same goals", { skip: noServer }, async () => {
-  const { GOALS, RULES } = await import("../server/src/check.js");
+test("the server knows the same goals and kinds", { skip: noServer }, async () => {
+  const { GOALS, KINDS, RULES } = await import("../server/src/check.js");
   assert.deepStrictEqual(GOALS, F.GOALS);
   assert.strictEqual(S.GOOD, 6);
-  assert.strictEqual(RULES, F.PROMPT_VERSION);
+  // The server goes first: it may know newer rules, never only older ones.
+  assert.ok(RULES >= F.PROMPT_VERSION);
+  for (const kind of F.GROWTH || ["learn", "deep"]) assert.ok(kind in KINDS, kind);
 });
 
 test("on-screen videos cancel a neutral batch, which is done again later", async () => {
