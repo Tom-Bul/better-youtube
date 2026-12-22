@@ -161,7 +161,7 @@ tr.unreadable td {
   font-size: 14px;
 }
 .bench-card.failed p { color: var(--bad); margin: 0; }
-.stats { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 12px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px 16px; }
 .stat { display: flex; flex-direction: column; gap: 3px; }
 .stat-value { font-size: 24px; font-weight: 700; line-height: 1.1; }
 .stat-label { color: var(--muted); font-size: 12px; }
