@@ -1051,6 +1051,15 @@ let reviewInstalled = { model: null, ok: false, at: 0 };
 let reviewsDone = 0;
 const reviewSkip = new Set(); // no title known: can't be reviewed
 
+// Once: Sage on gemma4:12b froze a 16 GB Air, so it moves to the lighter
+// default (Tom's benchmark: 91% vs 92%, ~2 s vs ~25 s per closer look).
+browser.storage.sync.get({ reviewModel: null, reviewModelMoved: false }).then(({ reviewModel, reviewModelMoved }) => {
+  if (reviewModelMoved) return;
+  const update = { reviewModelMoved: true };
+  if (reviewModel === "gemma4:12b") update.reviewModel = F.DEFAULT_REVIEW_MODEL;
+  browser.storage.sync.set(update);
+});
+
 async function getReview() {
   const { reviewOn, reviewModel } = await browser.storage.sync.get({
     reviewOn: true,
