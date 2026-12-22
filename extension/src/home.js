@@ -10,7 +10,6 @@
   const SHELVES = [
     { key: "deep", title: "Deep dives", note: "Lectures, documentaries, long talks", test: (it) => kind(it) === "deep" },
     { key: "learn", title: "Learning", note: "Teaches a skill or explains something", test: (it) => kind(it) === "learn" },
-    { key: "liked", title: "You rated up", note: "Videos you liked or raised, not watched yet", test: (it) => it.verdict && (it.verdict.user === "good" || it.verdict.user === "up") },
     { key: "news", title: "News", note: "News and commentary", test: (it) => kind(it) === "news" },
     { key: "light", title: "Fun", note: "Entertainment, for when you want a break", test: (it) => kind(it) === "light" },
     { key: "gaming", title: "Gaming", note: "Games and game culture", test: (it) => kind(it) === "gaming" },
@@ -405,8 +404,11 @@
   }
 
   // ---------- Library view ----------
+  // Library filter only (Tom rates to steer the scores, not to save
+  // videos, so there's no shelf for it).
+  const RATED_UP = { key: "liked", test: (it) => it.verdict && (it.verdict.user === "good" || it.verdict.user === "up") };
   function filtered() {
-    const def = SHELVES.find((s) => s.key === state.filter);
+    const def = [...SHELVES, RATED_UP].find((s) => s.key === state.filter);
     const len = LENGTHS.find((l) => l.key === state.length) || LENGTHS[0];
     const q = state.search.trim().toLowerCase();
     const list = items.filter(
