@@ -8,7 +8,9 @@ people's own computers.
   time, and the AI's score, kind, goal and themes, with the model that gave it.
 - **Stored per Sprout:** the hash of a random token that Sprout made. No
   names, accounts, addresses, watch history or personal marks.
-- **Published:** the videos, and how many Sprouts scored each. Never who.
+- **Shown to Sprouts that joined:** the videos, and how many Sprouts scored
+  each. Never who.
+- **Privacy note:** `/privacy`. Change it when what is stored changes.
 - **Same rules for everyone:** these scores are made without anybody's own
   marks. Personal scores stay on each person's computer.
 
@@ -20,8 +22,8 @@ people's own computers.
 ## Taking things off the list
 
 Open `/admin` on the server's address and type the admin code. There you can
-remove a video, which then stays off, or a whole Sprout, which takes off what
-only it shared and keeps it from sharing again. Both can be undone.
+remove a video or a whole channel, which then stays off, or a Sprout, which
+takes off what only it shared and keeps it out. All of it can be undone.
 
 A removed person who knows the join code could start over with a new Sprout, so
 change `JOIN_CODE` too. Sprouts that already joined don't need the new one.
@@ -34,5 +36,5 @@ not the same as `JOIN_CODE`. Until it is set, nobody can get in.
 In Cloudflare: Workers & Pages, Create application, GitHub, choose this
 repository, set the root directory to `server` and deploy. Then, in the
 Worker's Settings, add a **secret** called `JOIN_CODE` with 12 or more
-characters. Until it is set, nobody can share anything. Every push to `main`
+characters. Until it is set, nobody can join. Every push to `main`
 deploys again.

@@ -1,20 +1,22 @@
 // Sprout's shared list. Four requests, all JSON:
-//   GET  /v1/videos?after=<cursor>   everyone's good videos, best first
-//   POST /v1/join    { token, code }     a Sprout may share from now on
+//   POST /v1/join    { token, code }     a Sprout may read and share from now on
+//   POST /v1/videos  { token, after }    everyone's good videos, best first
 //   POST /v1/scores  { token, videos }   up to 100 good videos (6+)
 //   POST /v1/forget  { token }           delete all this Sprout sent
 //
-// And a page at /admin for whoever runs the list, to take off videos and
+// /privacy says what is kept. And there's a page at /admin for whoever runs the list, to take off videos and
 // Sprouts. It needs the secret ADMIN_CODE:
 //   POST /v1/admin/list    { code, after }        the videos and who shared them
 //   POST /v1/admin/video   { code, id, removed }  take a video off, or put it back
+//   POST /v1/admin/channel { code, id, removed }  the same for a channel, by name
 //   POST /v1/admin/sprout  { code, id, removed }  the same for a Sprout
 //
 // A Sprout is known only by the hash of a random token it made itself. No
 // names, accounts or addresses are stored, and the list never says who
 // scored what.
-import { cleanVideo, isToken, isVideoId, MAX_BATCH } from "./check.js";
+import { cleanVideo, isChannel, isToken, isVideoId, MAX_BATCH } from "./check.js";
 import adminPage from "./admin.html";
+import privacyPage from "./privacy.html";
 export { Store } from "./store.js";
 
 const PAGE = 500;
@@ -60,11 +62,12 @@ function cursor(value) {
   return m ? { score: Number(m[1]), id: m[2] } : null;
 }
 
-// The page is the same for everybody and holds nothing: the list only comes
-// after the code. Titles come from strangers, so no script but its own runs.
-function showAdminPage() {
+// Both pages are the same for everybody. The admin page holds nothing: the
+// list only comes after the code. Titles come from strangers, so no script
+// but its own runs.
+function showPage(html) {
   const nonce = crypto.randomUUID();
-  return new Response(adminPage.replaceAll("{{nonce}}", nonce), {
+  return new Response(html.replaceAll("{{nonce}}", nonce), {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src https://i.ytimg.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
@@ -76,6 +79,12 @@ function showAdminPage() {
   });
 }
 
+async function page(store, after) {
+  const { videos, more, people } = await store.best({ limit: PAGE, after });
+  const last = videos.at(-1);
+  return { videos, people, next: more ? `${last.score}.${last.id}` : null };
+}
+
 async function admin(action, body, env, store) {
   if (!body) return adminReply({ error: "bad request" }, 400);
   // People who only have the join code must not get in here.
@@ -84,17 +93,17 @@ async function admin(action, body, env, store) {
   if (action === "list") {
     const after = cursor(body.after);
     if (body.after && !after) return adminReply({ error: "bad cursor" }, 400);
-    const { videos, more } = await store.best({ limit: PAGE, after });
+    const { videos, next } = await page(store, after);
     const by = await store.sharedBy(videos.map((v) => v.id));
-    const last = videos.at(-1);
     return adminReply({
       videos: videos.map((v, i) => ({ ...v, by: by[i] })),
-      next: more ? `${last.score}.${last.id}` : null,
+      next,
       ...(after ? {} : await store.overview()),
     });
   }
   if (typeof body.removed !== "boolean") return adminReply({ error: "bad request" }, 400);
   if (action === "video" && isVideoId(body.id)) await store.removeVideo(body.id, body.removed);
+  else if (action === "channel" && isChannel(body.id)) await store.removeChannel(body.id, body.removed);
   else if (action === "sprout" && isToken(body.id)) await store.removeSprout(body.id, body.removed);
   else return adminReply({ error: "bad request" }, 400);
   return adminReply({ ok: true });
@@ -110,15 +119,16 @@ export default {
       const { success } = await env.LIMIT.limit({ key: request.headers.get("CF-Connecting-IP") || "unknown" });
       if (!success) return reply({ error: "slow down" }, 429, { "Retry-After": "60" });
     }
-    if (request.method === "GET" && url.pathname === "/admin") return showAdminPage();
+    if (request.method === "GET" && url.pathname === "/admin") return showPage(adminPage);
+    if (request.method === "GET" && url.pathname === "/privacy") return showPage(privacyPage);
     const store = env.STORE.get(env.STORE.idFromName("main"));
 
+    // How Sprout 0.26 reads the list, before reading needed joining. Goes
+    // away once nobody uses 0.26 any more, and before anyone new joins.
     if (request.method === "GET" && url.pathname === "/v1/videos") {
       const after = cursor(url.searchParams.get("after"));
       if (url.searchParams.has("after") && !after) return reply({ error: "bad cursor" }, 400);
-      const { videos, more, people } = await store.best({ limit: PAGE, after });
-      const last = videos.at(-1);
-      return reply({ videos, people, next: more ? `${last.score}.${last.id}` : null });
+      return reply(await page(store, after));
     }
     if (request.method !== "POST") return reply({ error: "not found" }, 404);
 
@@ -130,6 +140,12 @@ export default {
     if (url.pathname === "/v1/join") {
       if (!(await rightCode(body.code, env.JOIN_CODE))) return reply({ error: "wrong code" }, 403);
       return (await store.join(sprout)) ? reply({ ok: true }) : reply({ error: "removed" }, 403);
+    }
+    if (url.pathname === "/v1/videos") {
+      if (!(await store.known(sprout))) return reply({ error: "not joined" }, 403);
+      const after = cursor(body.after);
+      if (body.after && !after) return reply({ error: "bad cursor" }, 400);
+      return reply(await page(store, after));
     }
     if (url.pathname === "/v1/scores") {
       if (!Array.isArray(body.videos) || body.videos.length > MAX_BATCH) return reply({ error: "bad request" }, 400);

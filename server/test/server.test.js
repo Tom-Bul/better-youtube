@@ -17,7 +17,11 @@ async function start(secrets) {
 
 let server;
 const ADMIN = "a longer code for the admin";
-before(async () => (server = await start({ JOIN_CODE: CODE, ADMIN_CODE: ADMIN })));
+const READER = "9".repeat(64); // joined, shares nothing
+before(async () => {
+  server = await start({ JOIN_CODE: CODE, ADMIN_CODE: ADMIN });
+  await post("join", { token: READER, code: CODE });
+});
 after(() => server.close());
 
 // Each request from its own address, or the tests run into the rate limit.
@@ -31,7 +35,7 @@ async function post(where, body) {
   return { status: res.status, ...(await res.json()) };
 }
 async function list(after) {
-  const res = await server.fetch(`/v1/videos${after ? `?after=${after}` : ""}`, { headers: from() });
+  const res = await server.fetch("/v1/videos", { method: "POST", headers: from(), body: JSON.stringify({ token: READER, after }) });
   return { status: res.status, headers: res.headers, ...(await res.json()) };
 }
 const find = async (n) => (await list()).videos.find((v) => v.id === id(n));
@@ -198,6 +202,38 @@ test("the admin page needs its own, longer code", async () => {
   for (const body of [{ id: "short", removed: true }, { id: id(1) }, { id: id(1), removed: "yes" }]) assert.strictEqual((await admin("video", body)).status, 400);
   assert.strictEqual((await admin("sprout", { id: id(1), removed: true })).status, 400);
   assert.strictEqual((await admin("nothing", { id: id(1), removed: true })).status, 400);
+});
+
+test("only Sprouts that joined can read the list", async () => {
+  assert.deepStrictEqual(await post("videos", { token: token("7") }), { status: 403, error: "not joined" });
+  assert.strictEqual((await post("videos", {})).status, 400);
+  assert.strictEqual((await post("videos", { token: READER, after: "nonsense" })).status, 400);
+  const mine = await post("videos", { token: READER });
+  assert.ok(mine.status === 200 && mine.videos.length);
+  // Sprout 0.26 reads it like this, until everyone has the next version.
+  const old = await (await server.fetch("/v1/videos", { headers: from() })).json();
+  assert.deepStrictEqual(old.videos, mine.videos);
+});
+
+test("a removed channel stays off, new videos too, until it's put back", async () => {
+  await post("join", { token: token("e"), code: CODE });
+  const theirs = (n) => video(n, { channel: "Loud \"Channel\"", score: 9, kind: "deep" });
+  await post("scores", { token: token("e"), videos: [theirs(800), video(801, { score: 9, kind: "deep" })] });
+  assert.strictEqual((await admin("channel", { id: 'Loud "Channel"', removed: true })).status, 200);
+  await post("scores", { token: token("e"), videos: [theirs(802)] });
+  assert.deepStrictEqual([await onList(800), await onList(802), !!(await onList(801))], [undefined, undefined, true]);
+  assert.deepStrictEqual((await everything()).removedChannels.map((c) => c.id), ['Loud "Channel"']);
+  await admin("channel", { id: 'Loud "Channel"', removed: false });
+  assert.deepStrictEqual([!!(await onList(800)), !!(await onList(802)), (await everything()).removedChannels.length], [true, true, 0]);
+  for (const id of ["", 5, "x".repeat(201)]) assert.strictEqual((await admin("channel", { id, removed: true })).status, 400);
+  await post("forget", { token: token("e") });
+});
+
+test("the privacy note is there for everyone", async () => {
+  const res = await server.fetch("/privacy", { headers: from() });
+  assert.strictEqual(res.status, 200);
+  assert.match(res.headers.get("Content-Type"), /text\/html/);
+  assert.match(await res.text(), /privacy note/);
 });
 
 test("a removed video stays off until it's put back", async () => {
