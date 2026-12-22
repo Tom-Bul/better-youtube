@@ -639,7 +639,10 @@
             }
           },
         },
-        sprout()
+        sprout(),
+        // On your page the button grows into the Sprout name where
+        // YouTube's logo was (home.css).
+        h("span", { className: "byt-mypage-word", "aria-hidden": "true" }, "Sprout")
       );
       b.setAttribute("aria-label", "Sprout: your page");
       start.append(b);
@@ -647,6 +650,7 @@
     const on = !!document.getElementById(ROOT_ID);
     b.classList.toggle("on", on);
     b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.setAttribute("aria-label", on ? "Back to YouTube" : "Sprout: your page");
     b.title = on
       ? "Back to YouTube's home"
       : "Your page: the best videos you've been shown";

@@ -321,21 +321,23 @@ html.byt-myhome #byt-calm-home {
    filled green while you're on your page. */
 #byt-mypage {
   flex: none;
-  display: grid;
-  place-items: center;
-  width: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 36px;
   height: 36px;
   margin-left: 12px;
-  padding: 0;
+  padding: 0 7px;
   border: 0;
-  border-radius: 50%;
+  border-radius: 18px;
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--byt-line);
   color: var(--byt-accent);
   cursor: pointer;
-  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, margin 0.5s var(--byt-spring), padding 0.5s var(--byt-spring), transform 0.4s var(--byt-spring);
 }
 #byt-mypage svg {
+  flex: none;
   width: 22px;
   height: 22px;
   stroke-width: 2.2;
@@ -533,4 +535,79 @@ html[dark] #byt-music {
 }
 @media (max-width: 760px) {
   #byt-music { display: none; }
+}
+
+/* ---------- Your page takes over the frame ----------
+   On your page YouTube's side strip, menu button, logo, microphone and
+   Create button step aside, and the Sprout button grows into the Sprout
+   name where the logo was. Going back plays it in reverse. */
+ytd-masthead #start #guide-button,
+ytd-masthead #start ytd-topbar-logo-renderer,
+ytd-masthead #voice-search-button,
+ytd-masthead #end :is(ytd-button-renderer, ytd-topbar-menu-button-renderer):has(button[aria-label="Create"], a[aria-label="Create"]) {
+  max-width: 220px;
+  transition: max-width 0.5s var(--byt-spring), opacity 0.25s ease, transform 0.5s var(--byt-spring), margin 0.5s var(--byt-spring);
+}
+html.byt-myhome ytd-masthead #start #guide-button,
+html.byt-myhome ytd-masthead #start ytd-topbar-logo-renderer,
+html.byt-myhome ytd-masthead #voice-search-button,
+html.byt-myhome ytd-masthead #end :is(ytd-button-renderer, ytd-topbar-menu-button-renderer):has(button[aria-label="Create"], a[aria-label="Create"]) {
+  max-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  opacity: 0;
+  overflow: hidden;
+  transform: scale(0.6);
+  pointer-events: none;
+}
+html.byt-myhome ytd-masthead #start ytd-topbar-logo-renderer {
+  transform: translateX(-24px) scale(0.8);
+}
+/* The side strip slides away and the page takes its room. */
+ytd-mini-guide-renderer,
+ytd-page-manager {
+  transition: transform 0.5s var(--byt-spring), opacity 0.25s ease, margin-left 0.5s var(--byt-spring);
+}
+html.byt-myhome ytd-mini-guide-renderer {
+  transform: translateX(-100%);
+  opacity: 0;
+  pointer-events: none;
+}
+html.byt-myhome tp-yt-app-drawer#guide {
+  display: none !important;
+}
+html.byt-myhome ytd-app ytd-page-manager {
+  margin-left: 0 !important;
+}
+/* The button becomes the Sprout name. */
+.byt-mypage-word {
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  white-space: nowrap;
+  font: 700 1.8rem/1 "Roboto", "Arial", sans-serif;
+  letter-spacing: -0.3px;
+  transform: translateX(-6px);
+  transition: max-width 0.55s var(--byt-spring), opacity 0.3s ease 0.08s, transform 0.55s var(--byt-spring), margin 0.55s var(--byt-spring);
+}
+html.byt-myhome #byt-mypage {
+  margin-left: 4px;
+  padding: 0 14px 0 8px;
+}
+html.byt-myhome #byt-mypage .byt-mypage-word {
+  max-width: 90px;
+  margin-left: 6px;
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  ytd-masthead #start #guide-button,
+  ytd-masthead #start ytd-topbar-logo-renderer,
+  ytd-masthead #voice-search-button,
+  ytd-mini-guide-renderer,
+  ytd-page-manager,
+  #byt-mypage,
+  .byt-mypage-word {
+    transition: none !important;
+  }
 }
