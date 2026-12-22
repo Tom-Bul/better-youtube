@@ -16,7 +16,7 @@ function td(text, cls) {
   return el;
 }
 
-const KIND_NAME = { deep: "deep dive", learn: "learning", news: "news", light: "fun", gaming: "gaming", music: "music", junk: "junk" };
+const KIND_NAME = { learn: "learn", make: "make", think: "think", news: "news", light: "fun", music: "music", junk: "junk", deep: "learn", gaming: "fun" };
 const kindName = (k) => KIND_NAME[k] || k || "no answer";
 
 // Small element helper: el("div", { className: "x" }, child, "text").
