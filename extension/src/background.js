@@ -2075,6 +2075,99 @@ async function status() {
   }
 }
 
+// ---------- Downloading a model from inside Sprout ----------
+// So friends don't need Terminal for the model. It starts only when the
+// person presses Download on the welcome page or panel ("pullModel"), and
+// those pages show the size first ("pullStatus" answers with it before a
+// download starts). Ollama's /api/pull streams one JSON line per step. The
+// pages ask for "pullStatus" about once a second while it runs, which also
+// keeps this background awake for the whole download. If it stops halfway,
+// pressing Download again carries on: Ollama keeps the parts it has.
+const MODEL_SIZES = { "gemma4:e2b-it-qat": 4.3e9, "gemma4:e4b-it-qat": 6.1e9 };
+let pull = null; // { model, state: running|done|failed|cancelled, status, completed, total, problem, message }
+
+function pullInfo(model) {
+  const size = MODEL_SIZES[model || (pull && pull.model)] || null;
+  if (!pull || (model && pull.model !== model)) return { state: "none", model: model || null, size };
+  const { abort, ...info } = pull;
+  return { ...info, size, percent: info.total ? Math.min(100, Math.floor((info.completed / info.total) * 100)) : null };
+}
+
+function pullProblem(e, model) {
+  const text = String((e && e.message) || e);
+  const gb = MODEL_SIZES[model] ? `about ${Math.ceil(MODEL_SIZES[model] / 1e9)} GB` : "several GB";
+  if (/^origin$/.test(text)) return ["origin", "Ollama doesn't let Sprout in yet. Do the step above that lets Sprout talk to Ollama, then press Download again."];
+  if (/^offline$/.test(text)) return ["offline", "Ollama isn't running. Open the Ollama app, then press Download again."];
+  if (/no space|disk full|not enough space|ENOSPC/i.test(text)) return ["disk", `Your computer ran out of disk space. The model needs ${gb} free. Make room, then press Download again: it carries on where it stopped.`];
+  if (/file does not exist|manifest unknown|not found|pull model manifest: 4/i.test(text)) return ["model", `Ollama doesn't know a model called ${model}.`];
+  return ["connection", "The download was interrupted. Check your internet connection, then press Download again: it carries on where it stopped."];
+}
+
+async function pullModel(model) {
+  model = String(model || (await getModel()));
+  if (pull && pull.state === "running") return pullInfo();
+  const abort = new AbortController();
+  pull = { model, state: "running", status: "starting", completed: 0, total: MODEL_SIZES[model] || 0, problem: null, message: null, abort };
+  log({ type: "model-download", model, state: "start" });
+  runPull(pull);
+  return pullInfo();
+}
+
+async function runPull(p) {
+  try {
+    let res;
+    try {
+      res = await fetch(`${F.OLLAMA_URL}/api/pull`, { method: "POST", body: JSON.stringify({ model: p.model, stream: true }), signal: p.abort.signal });
+    } catch (e) {
+      if (p.abort.signal.aborted) throw e;
+      throw new Error("offline");
+    }
+    if (res.status === 403) throw new Error("origin");
+    if (!res.ok) throw new Error((await res.text().catch(() => "")) || `Ollama answered ${res.status}`);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    const layers = {};
+    let rest = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      rest += decoder.decode(value, { stream: true });
+      const lines = rest.split("\n");
+      rest = lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let m;
+        try {
+          m = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (m.error) throw new Error(m.error);
+        if (m.status) p.status = m.status;
+        if (m.digest && m.total) {
+          layers[m.digest] = { total: m.total, completed: m.completed || 0 };
+          const all = Object.values(layers);
+          p.completed = all.reduce((n, l) => n + l.completed, 0);
+          p.total = Math.max(all.reduce((n, l) => n + l.total, 0), MODEL_SIZES[p.model] || 0);
+        }
+        if (m.status === "success") p.state = "done";
+      }
+    }
+    if (p.state !== "done") throw new Error("the download stopped before it finished");
+    p.completed = p.total;
+    log({ type: "model-download", model: p.model, state: "done" });
+    aiUp().catch(() => {});
+  } catch (e) {
+    if (p.abort.signal.aborted) {
+      p.state = "cancelled";
+    } else {
+      p.state = "failed";
+      [p.problem, p.message] = pullProblem(e, p.model);
+      log({ type: "model-download", model: p.model, state: "failed", problem: p.problem, error: String(e.message || e).slice(0, 200) });
+    }
+  }
+}
+
 browser.runtime.onMessage.addListener((msg, sender) => {
   const tabId = sender && sender.tab ? sender.tab.id : null;
   if (msg && msg.type === "lookup") {
@@ -2091,6 +2184,14 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   }
   if (msg && msg.type === "aiUp") return aiUp().then((up) => ({ up }));
   if (msg && msg.type === "status") return status();
+  // Only Sprout's own pages (welcome, panel) may start a download.
+  const ownPage = !tabId || String((sender && sender.url) || "").startsWith(browser.runtime.getURL(""));
+  if (msg && msg.type === "pullStatus") return Promise.resolve(pullInfo(msg.model));
+  if (msg && msg.type === "pullModel" && ownPage) return pullModel(msg.model);
+  if (msg && msg.type === "pullCancel" && ownPage) {
+    if (pull && pull.state === "running") pull.abort.abort();
+    return Promise.resolve(pullInfo());
+  }
   if (msg && msg.type === "clearCache") return rescoreAll();
   if (msg && msg.type === "restoreMarks") return restoreMarks();
   if (msg && msg.type === "backup") return backup("you asked");

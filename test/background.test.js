@@ -33,7 +33,7 @@ function area(store) {
 }
 
 // slow: which step of the full check takes long ("page", "transcript", "model").
-function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null } = {}) {
+function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, pullLines = null } = {}) {
   const calls = [];
   const formats = [];
   const reviewOrder = [];
@@ -46,6 +46,19 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
     };
     if (down && down.now && url.includes("localhost:11434")) throw new TypeError("NetworkError when attempting to fetch resource.");
     if (url.includes("/api/version")) return { ok: true, json: async () => ({ version: "test" }) };
+    if (url.includes("/api/pull")) {
+      calls.push("pull");
+      if (pullLines === "offline") throw new TypeError("NetworkError when attempting to fetch resource.");
+      const chunks = pullLines.map((l) => new TextEncoder().encode(JSON.stringify(l) + "\n"));
+      const body = new ReadableStream({
+        async pull(c) {
+          await sleep(5, init.signal);
+          if (chunks.length) c.enqueue(chunks.shift());
+          else c.close();
+        },
+      });
+      return { ok: true, status: 200, body };
+    }
     if (url.includes("/api/chat")) {
       const body = JSON.parse(init.body);
       const deep = /full check of one video/.test(body.messages[0].content);
@@ -81,7 +94,7 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
   };
   const context = vm.createContext({
     BYT_REVIEW_TIMING: { idle: 0, rest: 0 },
-    console, setTimeout, clearTimeout, AbortController, AbortSignal, btoa, fetch, URL, Blob,
+    console, setTimeout, clearTimeout, AbortController, AbortSignal, btoa, fetch, URL, Blob, TextDecoder,
     browser: {
       ...(saved ? { downloads: { download: async (o) => saved.push(o.filename) } } : {}),
       storage: { local: area(local), sync: area(sync) },
@@ -536,4 +549,44 @@ test("after a fresh start the good backup file is left alone, even after the bac
   assert.ok(res.ok, JSON.stringify(res));
   assert.ok(saved.includes("better-youtube/backup.json"), saved.join());
   assert.strictEqual(local.backupMainOk, true);
+});
+
+test("the model downloads only when asked, with its size first, progress, and a plain message when it fails", async () => {
+  const lines = [
+    { status: "pulling manifest" },
+    { status: "pulling abc", digest: "sha256:abc", total: 4000, completed: 1000 },
+    { status: "pulling abc", digest: "sha256:abc", total: 4000, completed: 4000 },
+    { status: "verifying sha256 digest" },
+    { status: "success" },
+  ];
+  const app = start({ pullLines: lines });
+  const before = await app.listener({ type: "pullStatus", model: "gemma4:e2b-it-qat" }, {});
+  assert.strictEqual(before.state, "none");
+  assert.ok(before.size > 4e9); // shown before anything starts
+  assert.ok(!app.calls.includes("pull"));
+  // A YouTube page can't start it.
+  await app.listener({ type: "pullModel", model: "gemma4:e2b-it-qat" }, { tab: { id: 3 }, url: "https://www.youtube.com/" });
+  assert.ok(!app.calls.includes("pull"));
+  await app.listener({ type: "pullModel", model: "gemma4:e2b-it-qat" }, {});
+  await until(async () => (await app.listener({ type: "pullStatus" }, {})).state === "done");
+  const done = await app.listener({ type: "pullStatus" }, {});
+  assert.strictEqual(done.percent, 100);
+
+  const full = start({ pullLines: [{ status: "pulling abc", digest: "sha256:abc", total: 4000, completed: 10 }, { error: "write /models/blobs: no space left on device" }] });
+  await full.listener({ type: "pullModel", model: "gemma4:e2b-it-qat" }, {});
+  await until(async () => (await full.listener({ type: "pullStatus" }, {})).state === "failed");
+  const failed = await full.listener({ type: "pullStatus" }, {});
+  assert.strictEqual(failed.problem, "disk");
+  assert.match(failed.message, /disk space/);
+
+  const off = start({ pullLines: "offline" });
+  await off.listener({ type: "pullModel" }, {});
+  await until(async () => (await off.listener({ type: "pullStatus" }, {})).state === "failed");
+  assert.strictEqual((await off.listener({ type: "pullStatus" }, {})).problem, "offline");
+
+  const long = start({ pullLines: Array(200).fill({ status: "pulling abc", digest: "sha256:abc", total: 4000, completed: 1 }) });
+  await long.listener({ type: "pullModel" }, {});
+  await sleep(20);
+  await long.listener({ type: "pullCancel" }, {});
+  await until(async () => (await long.listener({ type: "pullStatus" }, {})).state === "cancelled");
 });
