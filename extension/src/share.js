@@ -104,6 +104,17 @@
     return say(Math.floor(days / 365), "year");
   }
 
+  // What the shared list says about a video, in the shape of a verdict.
+  const verdictOf = (v) => ({
+    score: v.score,
+    kind: v.kind,
+    ...(v.quality ? { quality: v.quality } : {}),
+    goals: v.goal ? [v.goal] : [],
+    themes: v.themes || [],
+  });
+  // The same as a first guess on YouTube, until your own AI has looked.
+  const guess = (v) => ({ ...verdictOf(v), quick: "shared" });
+
   // A video from the shared list, in the shape the "library" message uses.
   function item(v, { lib, own, watch, watchedFraction }, now = Date.now()) {
     const mark = own && own.user ? own : null;
@@ -116,11 +127,7 @@
       durationText: clock(v.seconds),
       ...(v.uploaded ? { uploadedAt: v.uploaded, ageText: age(v.uploaded, now) } : {}),
       verdict: mark || {
-        score: v.score,
-        kind: v.kind,
-        ...(v.quality ? { quality: v.quality } : {}),
-        goals: v.goal ? [v.goal] : [],
-        themes: v.themes || [],
+        ...verdictOf(v),
         ...(v.level >= 2 ? { refined: "shared" } : {}), // Sage's mark on the badge
       },
       watch: watch || null,
@@ -130,7 +137,7 @@
     };
   }
 
-  const api = { GOOD, shownByYouTube, candidate, record, wantsScout, fingerprint, item, clock, age };
+  const api = { GOOD, shownByYouTube, candidate, record, wantsScout, fingerprint, guess, item, clock, age };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_SHARE = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
@@ -332,6 +339,10 @@
     } catch (e) {
       const error = String(e.message || e);
       stop = error === "not joined";
+      if (error === "enough for today") {
+        today.videos = PER_DAY; // the rest goes out tomorrow
+        await browser.storage.local.set({ shareRun: today });
+      }
       await setShare({ error, ...(stop ? { joined: false, on: false } : {}) });
       log({ type: "error", kind: "sharing", error });
     }
@@ -435,6 +446,7 @@
         const { removed } = await request("forget", { token: share.token });
         await changes;
         await browser.storage.local.remove(["share", "shareSent", "shareRun", "shared"]);
+        scores = null;
         log({ type: "shared-deleted", videos: removed });
         return { ok: true, removed };
       } catch (e) {
@@ -485,6 +497,31 @@
     for (const v of again) delete sent[v.id];
     await browser.storage.local.set({ shareSent: sent });
   }
+  // On YouTube, a video without a score of your own shows what the shared
+  // list says, as a first guess: your own AI and marks take its place. The
+  // server isn't told which videos you see: the whole list is saved here,
+  // and fetched again when it's six hours old.
+  const REFRESH_MS = 6 * 60 * 60000;
+  const RETRY_MS = 10 * 60000;
+  let scores = null; // Map of the saved list; null: read it again
+  let scoresAt = 0;
+  let askedAt = 0;
+  async function sharedScores(ids) {
+    if (!SERVER || !ids.length || !(await getShare()).joined) return {};
+    if (!scores) {
+      const { shared } = await browser.storage.local.get({ shared: null });
+      scores = new Map(((shared && shared.videos) || []).map((v) => [v.id, v]));
+      scoresAt = shared ? shared.at : 0;
+    }
+    const now = Date.now();
+    if (now - scoresAt > REFRESH_MS && now - askedAt > RETRY_MS) {
+      askedAt = now;
+      reading ||= readShared(true).finally(() => (reading = null)); // for the next page, not this one
+    }
+    return Object.fromEntries(ids.filter((id) => scores.has(id)).map((id) => [id, S.guess(scores.get(id))]));
+  }
+  globalThis.BYT_SHARED = sharedScores;
+
   let reading = null;
   async function readShared(force) {
     const share = await getShare();
@@ -504,6 +541,7 @@
       } while (next && videos.length < MAX_VIDEOS);
       const fresh = { at: Date.now(), people, videos: videos.slice(0, MAX_VIDEOS) };
       await browser.storage.local.set({ shared: fresh });
+      scores = null;
       if (shared) inTurn(() => sayAgain(shared.videos, fresh.videos));
       return { shared: fresh, error: null };
     } catch (e) {
@@ -512,6 +550,7 @@
         // The server doesn't know this Sprout (any more).
         await setShare({ joined: false, on: false, error });
         await browser.storage.local.remove("shared");
+        scores = null;
         return { shared: null, error };
       }
       return { shared, error };
