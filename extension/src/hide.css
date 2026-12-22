@@ -221,10 +221,12 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge {
   align-items: center;
   height: 22px;
   border-radius: 11px;
-  background: rgba(20, 20, 20, 0.82);
+  /* --byt-tone: the score's colour, red (1) through amber to green (10),
+     set by ui.js. Music is violet. */
+  background: var(--byt-tone, var(--byt-neutral));
   color: #fff;
   font: var(--byt-font);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 1px 3px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   cursor: help;
   user-select: none;
   overflow: hidden;
@@ -265,7 +267,9 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-loading="1"] {
   white-space: nowrap;
 }
 
-/* The coloured round chip with a line icon: one colour per category. */
+/* The round chip with the category's line icon. On a badge it's white
+   with the icon in the score's colour; in menus and filters it takes the
+   category's own colour. */
 .byt-badge-icon {
   flex: none;
   display: grid;
@@ -296,21 +300,29 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-loading="1"] {
 [data-icon="junk"] { --byt-icon-bg: var(--byt-k-junk); }
 [data-icon="hidden"] { --byt-icon-bg: var(--byt-k-hidden); }
 [data-icon="worth"] { --byt-icon-bg: var(--byt-k-learn); }
-/* A plain score with no category: a small dot in the score's colour. */
+.byt-badge > .byt-badge-icon {
+  background: #fff;
+  color: var(--byt-tone, var(--byt-neutral));
+}
+/* A plain score with no category: a small white dot. */
 .byt-badge[data-icon=""] .byt-badge-icon {
   width: 8px;
   height: 8px;
   margin-left: 7px;
 }
-.byt-badge[data-icon=""][data-band="good"] { --byt-icon-bg: var(--byt-good); }
-.byt-badge[data-icon=""][data-band="junk"] { --byt-icon-bg: var(--byt-junk); }
 .byt-badge[data-loading="1"] .byt-badge-icon {
   display: none;
 }
-/* Quick guesses: the chip is hollow until the AI confirms. */
-html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"] .byt-badge-icon {
+/* Quick guesses: a dark pill ringed in the score's colour, with a
+   hollow chip, until the AI confirms. */
+html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"] {
+  background: rgba(20, 20, 20, 0.82);
+  box-shadow: inset 0 0 0 2px var(--byt-tone, var(--byt-neutral)), 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"] > .byt-badge-icon {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--byt-icon-bg, var(--byt-neutral));
+  color: #fff;
+  box-shadow: inset 0 0 0 1.5px #fff;
 }
 
 /* A full check (page, transcript, thumbnail) is running: soft pulse. */

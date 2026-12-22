@@ -101,6 +101,17 @@
     return "junk";
   }
 
+  // The badge's colour follows the score on a smooth scale: red at 1,
+  // amber in the middle, green at 10, so a 7 and a 9 look different.
+  // Music is violet; hidden videos and unknown scores are slate.
+  function tone(v) {
+    if (kindOf(v) === "music") return "#6a4fb3";
+    if (isHidden(v) || typeof v.score !== "number") return "#5b6470";
+    const s = Math.max(1, Math.min(10, v.score));
+    const hue = Math.round(4 + ((s - 1) / 9) * 140);
+    return `hsl(${hue} 50% 34%)`;
+  }
+
   // Short text on the badge, next to its icon chip: "learning · 7".
   function label(v) {
     if (isHidden(v)) return "hidden";
@@ -267,6 +278,7 @@
     const icon = iconOf(v);
     setIcon(badge.firstChild, icon);
     badge.dataset.icon = icon;
+    badge.style.setProperty("--byt-tone", tone(v));
     if (badge.dataset.loading === "1") growFromPending(badge, label(v));
     else setLabel(badge, label(v));
     badge.title = tooltip(v);
@@ -516,7 +528,7 @@
     chip.dataset.peek = peeking ? "1" : "";
   }
 
-  const api = { toast, act, renderPending, KIND_LOOK, ICONS, iconOf, iconChip, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
+  const api = { toast, act, renderPending, KIND_LOOK, ICONS, iconOf, iconChip, tone, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_UI = api;
 })(globalThis);

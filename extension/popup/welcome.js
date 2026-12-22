@@ -58,5 +58,8 @@ if (globalThis.BYT_UI) {
     }
     chip.append(svg);
     badge.prepend(chip);
+    const score = Number(badge.dataset.score);
+    const v = badge.dataset.kind === "music" ? { music: true, score: 5 } : { score, kind: badge.dataset.kind };
+    badge.style.setProperty("--tone", BYT_UI.tone(v));
   }
 }

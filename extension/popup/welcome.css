@@ -98,8 +98,7 @@ a { color: var(--accent); }
   border-radius: 12px;
   color: #fff;
   font: 500 13px/16px system-ui, sans-serif;
-  background: rgba(20, 20, 20, 0.9);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  background: var(--tone, #5b6470);
 }
 .badge .chip {
   display: grid;
@@ -107,18 +106,13 @@ a { color: var(--accent); }
   width: 17px;
   height: 17px;
   border-radius: 50%;
-  background: var(--chip);
+  background: #fff;
+  color: var(--tone, #5b6470);
 }
-.badge .chip svg { width: 11px; height: 11px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
-.badge[data-kind="deep"] { --chip: #1f7f8f; }
-.badge[data-kind="learn"] { --chip: #2e7d5b; }
-.badge[data-kind="news"] { --chip: #3a6db3; }
-.badge[data-kind="light"] { --chip: #b8741a; }
-.badge[data-kind="gaming"] { --chip: #a03c8c; }
-.badge[data-kind="music"] { --chip: #6a4fb3; }
-.badge[data-kind="junk"] { --chip: #b0413e; }
+.badge .chip svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .badge.user { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9); }
-.badge.quick .chip { background: transparent; box-shadow: inset 0 0 0 1.5px var(--chip); }
+.badge.quick { background: #1b1b1b; box-shadow: inset 0 0 0 2px var(--tone); }
+.badge.quick .chip { background: transparent; color: #fff; box-shadow: inset 0 0 0 1.5px #fff; }
 
 .pill {
   font-size: 12px;

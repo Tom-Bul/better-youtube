@@ -54,3 +54,10 @@ test("badge icon follows the kind, hidden and guesses", () => {
   assert.strictEqual(UI.iconOf({ score: 5 }), "");
   for (const k of Object.keys(UI.KIND_LOOK)) assert.ok(UI.ICONS[k], k);
 });
+
+test("badge colour follows the score", () => {
+  assert.strictEqual(UI.tone({ score: 1 }), "hsl(4 50% 34%)");
+  assert.strictEqual(UI.tone({ score: 10, kind: "deep" }), "hsl(144 50% 34%)");
+  assert.notStrictEqual(UI.tone({ score: 7 }), UI.tone({ score: 9 }));
+  assert.strictEqual(UI.tone({ score: 5, music: true }), "#6a4fb3");
+});
