@@ -301,6 +301,11 @@ html[dark] #byt-mypage {
   border-top: 1px solid var(--byt-line);
 }
 /* The feed's chips and the calm-home box make no sense under our page. */
+/* YouTube keeps a tall frosted strip under the top bar for its chips row,
+   which is hidden on your page: shrink it to the top bar alone. */
+html.byt-myhome #frosted-glass {
+  height: 56px !important;
+}
 html.byt-myhome ytd-browse[page-subtype="home"] ytd-feed-filter-chip-bar-renderer,
 html.byt-myhome #byt-calm-home {
   display: none !important;

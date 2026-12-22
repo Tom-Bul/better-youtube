@@ -522,10 +522,10 @@
     );
   }
 
-  // YouTube's fixed top bar (and the frosted strip under it, where the
-  // feed's chips sit) would cover our title and tabs: start below them.
+  // YouTube's fixed top bar would cover our title and tabs: start below
+  // it. (The frosted strip for the feed's chips is shrunk in home.css.)
   function clearTopBar(el) {
-    const bars = [...document.querySelectorAll("ytd-masthead, #masthead-container, #frosted-glass")]
+    const bars = [...document.querySelectorAll("ytd-masthead, #masthead-container")]
       .map((b) => b.getBoundingClientRect())
       .filter((r) => r.height > 0 && r.top <= 1);
     if (!bars.length) return;
