@@ -183,14 +183,16 @@
     return score(b) - score(a) || (b.lastSeen || 0) - (a.lastSeen || 0);
   }
 
-  // used: ids already shown higher up, so a video sits in one shelf only.
+  // used: ids already shown higher up, so a video usually sits in one shelf.
   function shelf(def, used = new Set()) {
     const list = items
       .filter((it) => !hiddenByYou(it) && def.test(it) && onGoal(it) && (!isWatched(it) || isAbandoned(it)))
       .sort(def.sort || byBest);
     if (!list.length) return null;
-    const row = list.filter((it) => !used.has(it.id)).slice(0, 8);
-    if (!row.length) return null;
+    // Prefer videos not shown higher up, but a shelf never disappears or
+    // shrinks to a few cards because of that: then repeats are fine.
+    let row = list.filter((it) => !used.has(it.id)).slice(0, 8);
+    if (row.length < Math.min(4, list.length)) row = list.slice(0, 8);
     for (const it of row) used.add(it.id);
     return h(
       "section",
