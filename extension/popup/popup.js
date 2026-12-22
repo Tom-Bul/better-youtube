@@ -66,19 +66,47 @@ async function showStatus(settings) {
   }
 }
 
+// The chosen option's background slides over with a soft spring and
+// stretches the way it travels (the same feel as the music switch).
+function slideThumb(container, animate) {
+  let thumb = container.querySelector(":scope > .thumb");
+  if (!thumb) {
+    thumb = document.createElement("span");
+    thumb.className = "thumb";
+    thumb.setAttribute("aria-hidden", "true");
+    container.prepend(thumb);
+  }
+  const on = container.querySelector(":scope > .on");
+  if (!on) return;
+  const from = parseFloat(thumb.dataset.x);
+  thumb.classList.toggle("still", !animate);
+  if (animate && from !== on.offsetLeft) {
+    thumb.dataset.dir = on.offsetLeft > from ? "right" : "left";
+    thumb.classList.remove("moving");
+    void thumb.offsetWidth;
+    thumb.classList.add("moving");
+  }
+  thumb.dataset.x = String(on.offsetLeft);
+  thumb.style.transform = `translateX(${on.offsetLeft}px)`;
+  thumb.style.width = `${on.offsetWidth}px`;
+  thumb.style.top = `${on.offsetTop}px`;
+  thumb.style.height = `${on.offsetHeight}px`;
+}
+
 function segmented(container, value, onPick) {
   const buttons = [...container.querySelectorAll("button")];
-  const select = (v) => {
+  const select = (v, animate) => {
     for (const b of buttons) {
       const on = b.dataset.value === v;
       b.setAttribute("aria-checked", String(on));
       b.classList.toggle("on", on);
     }
+    slideThumb(container, animate);
   };
   select(value);
   for (const b of buttons) {
     b.addEventListener("click", () => {
-      select(b.dataset.value);
+      select(b.dataset.value, true);
       onPick(b.dataset.value);
     });
   }

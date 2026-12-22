@@ -496,6 +496,11 @@
         },
         label
       );
+    // The chosen tab's background slides over (springThumb, ui.js).
+    requestAnimationFrame(() => {
+      const nav = document.querySelector(`#${ROOT_ID} .byt-home-top nav`);
+      if (nav) BYT_UI.springThumb(nav, "home-tabs");
+    });
     return h(
       "div",
       { className: "byt-home-top" },

@@ -240,6 +240,74 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge {
   transition: background-color 0.35s ease, box-shadow 0.35s ease;
   animation: byt-pop 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+/* ---------- Motion ----------
+   One soft spring for everything you click (the music switch's feel):
+   a small overshoot, then it settles. */
+:root {
+  --byt-spring: cubic-bezier(0.34, 1.22, 0.64, 1);
+  --byt-spring-time: 0.5s;
+}
+@keyframes byt-stretch {
+  0% { transform: scale(1, 1); }
+  30% { transform: scale(1.32, 0.86); }
+  60% { transform: scale(0.95, 1.04); }
+  80% { transform: scale(1.02, 0.99); }
+  100% { transform: scale(1, 1); }
+}
+/* Sliding thumb for segmented controls (BYT_UI.springThumb). */
+.byt-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  transition: transform var(--byt-spring-time) var(--byt-spring), width 0.35s var(--byt-spring);
+}
+.byt-thumb.still {
+  transition: none;
+}
+.byt-thumb::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--byt-thumb-bg, #fff);
+  box-shadow: var(--byt-thumb-shadow, none);
+}
+.byt-thumb.moving[data-dir="right"]::before {
+  transform-origin: left center;
+  animation: byt-stretch 0.45s cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+.byt-thumb.moving[data-dir="left"]::before {
+  transform-origin: right center;
+  animation: byt-stretch 0.45s cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+/* Buttons give a little when pressed and spring back. */
+.byt-badge button,
+.byt-menu-item,
+#byt-mypage,
+.byt-home-tab,
+.byt-home-goal,
+.byt-home-chip,
+#byt-status[data-clickable] {
+  transition-property: transform, background-color, border-color, color, box-shadow, opacity;
+  transition-duration: 0.4s, 0.2s, 0.2s, 0.2s, 0.2s, 0.2s;
+  transition-timing-function: var(--byt-spring), ease, ease, ease, ease, ease;
+}
+.byt-badge button:active,
+#byt-mypage:active,
+.byt-home-tab:active,
+.byt-home-goal:active,
+.byt-home-chip:active,
+#byt-status[data-clickable]:active {
+  transform: scale(0.9);
+  transition-duration: 0.08s;
+}
+.byt-menu-item:active {
+  transform: scale(0.97);
+  transition-duration: 0.08s;
+}
+
 @keyframes byt-pop {
   from { opacity: 0; transform: scale(0.85); }
 }
@@ -428,11 +496,13 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-
   color: #fff;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   font: 400 1.3rem/1.4 "Roboto", "Arial", sans-serif;
-  animation: byt-menu-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transform-origin: top left;
+  animation: byt-menu-in 0.4s var(--byt-spring) both;
   cursor: default;
 }
 @keyframes byt-menu-in {
-  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  from { opacity: 0; transform: translateY(-6px) scale(0.9); }
+  40% { opacity: 1; }
 }
 .byt-menu-item {
   all: unset;
@@ -505,7 +575,7 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-
   transform: translate(-50%, 20px);
   opacity: 0;
   pointer-events: none;
-  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease;
+  transition: transform 0.5s var(--byt-spring), opacity 0.2s ease;
 }
 #byt-toast.on {
   transform: translate(-50%, 0);

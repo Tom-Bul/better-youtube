@@ -1,5 +1,7 @@
 :root {
   color-scheme: light dark;
+  /* One soft spring for everything you click (the music switch's feel). */
+  --spring: cubic-bezier(0.34, 1.22, 0.64, 1);
   --bg: #fbfbfa;
   --card: #ffffff;
   --text: #1d1f21;
@@ -24,8 +26,8 @@
     --bad: #e5605b;
     --bad-soft: rgba(229, 96, 91, 0.14);
   }
-  .segmented button.on {
-    background: #3a3d41;
+  :root {
+    --seg-on: #3a3d41;
   }
 }
 * {
@@ -136,12 +138,15 @@ section.off {
 
 /* Segmented control (strictness, hide/blur). */
 .segmented {
+  position: relative;
   display: flex;
   padding: 3px;
   border-radius: 9px;
   background: var(--line);
 }
 .segmented button {
+  position: relative;
+  z-index: 1;
   flex: 1;
   padding: 6px 4px;
   border: 0;
@@ -153,9 +158,46 @@ section.off {
   cursor: pointer;
 }
 .segmented button.on {
-  background: var(--card);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
   color: var(--accent);
+}
+.segmented button {
+  transition: color 0.2s ease, transform 0.4s var(--spring);
+}
+.segmented button:active {
+  transform: scale(0.94);
+  transition-duration: 0.08s;
+}
+.segmented .thumb {
+  position: absolute;
+  left: 0;
+  pointer-events: none;
+  transition: transform 0.5s var(--spring), width 0.35s var(--spring);
+}
+.segmented .thumb.still {
+  transition: none;
+}
+.segmented .thumb::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  background: var(--seg-on, var(--card));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+.segmented .thumb.moving::before {
+  animation: stretch 0.45s cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+.segmented .thumb.moving[data-dir="right"]::before {
+  transform-origin: left center;
+}
+.segmented .thumb.moving[data-dir="left"]::before {
+  transform-origin: right center;
+}
+@keyframes stretch {
+  0% { transform: scale(1, 1); }
+  30% { transform: scale(1.18, 0.9); }
+  60% { transform: scale(0.97, 1.03); }
+  100% { transform: scale(1, 1); }
 }
 
 /* Lists of switches. */
@@ -237,7 +279,14 @@ small {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-  transition: transform 0.15s;
+  transition: transform 0.45s var(--spring), width 0.2s var(--spring);
+}
+/* The knob stretches a little while you press, like a finger on it. */
+.switch input:active + span::after {
+  width: calc(var(--h) + 2px);
+}
+.switch input:checked:active + span::after {
+  transform: translateX(calc(var(--w) - var(--h) - 6px));
 }
 .switch input:checked + span {
   background: var(--accent);
@@ -303,4 +352,14 @@ button:disabled {
 .problem a {
   color: inherit;
   font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .segmented .thumb,
+  .switch span::after {
+    transition: none;
+  }
+  .segmented .thumb.moving::before {
+    animation: none;
+  }
 }

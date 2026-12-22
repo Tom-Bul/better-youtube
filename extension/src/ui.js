@@ -671,7 +671,55 @@
     chip.dataset.peek = peeking ? "1" : "";
   }
 
-  const api = { sageText, toast, act, renderPending, KIND_LOOK, ICONS, iconOf, iconChip, tone, markOf, SCOUT, SAGE, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, lastStatus: null };
+  // A light "thumb" that slides under the chosen button of a segmented
+  // control with a soft spring, stretching the way it travels (the feel
+  // of the music switch). Controls that are rebuilt keep their last spot
+  // under `key`, so the thumb still travels from where it was.
+  const thumbSpots = new Map();
+  function springThumb(container, key) {
+    const on = container.querySelector(":scope > .on");
+    let thumb = container.querySelector(":scope > .byt-thumb");
+    if (!thumb) {
+      thumb = document.createElement("span");
+      thumb.className = "byt-thumb";
+      thumb.setAttribute("aria-hidden", "true");
+      container.prepend(thumb);
+    }
+    if (!on) {
+      thumb.hidden = true;
+      return;
+    }
+    thumb.hidden = false;
+    const to = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight };
+    const from = thumbSpots.get(key) || (thumb.style.width ? { x: parseFloat(thumb.dataset.x) } : null);
+    thumbSpots.set(key, to);
+    const place = (p) => {
+      thumb.style.transform = `translate(${p.x}px, ${to.y}px)`;
+      thumb.style.width = `${p.w || to.w}px`;
+      thumb.style.height = `${to.h}px`;
+      thumb.dataset.x = String(p.x);
+    };
+    if (!from || from.x === to.x) {
+      thumb.classList.add("still");
+      place(to);
+      void thumb.offsetWidth;
+      thumb.classList.remove("still");
+      return;
+    }
+    if (!thumb.style.width) {
+      thumb.classList.add("still");
+      place(from);
+      void thumb.offsetWidth;
+      thumb.classList.remove("still");
+    }
+    thumb.dataset.dir = to.x > from.x ? "right" : "left";
+    thumb.classList.remove("moving");
+    void thumb.offsetWidth;
+    thumb.classList.add("moving");
+    place(to);
+  }
+
+  const api = { sageText, toast, act, renderPending, KIND_LOOK, ICONS, iconOf, iconChip, tone, markOf, SCOUT, SAGE, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, springThumb, lastStatus: null };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_UI = api;
 })(globalThis);
