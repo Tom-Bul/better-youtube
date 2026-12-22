@@ -611,3 +611,187 @@ html.byt-myhome #byt-mypage .byt-mypage-word {
     transition: none !important;
   }
 }
+
+/* =====================================================================
+   Aurora look (Tom picked mockup B1, 2026-12-22): your page on a deep
+   green night sky with soft mint and teal glows, goals as bright colour
+   cards, and the best videos in a grid where the top pick is biggest.
+   The look before this is kept on the branch claude/before-aurora.
+   ===================================================================== */
+html.byt-myhome {
+  --byt-aurora-bg: #08140f;
+  --yt-spec-base-background: var(--byt-aurora-bg);
+  --yt-spec-general-background-a: var(--byt-aurora-bg);
+}
+html.byt-myhome body,
+html.byt-myhome ytd-app,
+html.byt-myhome ytd-browse[page-subtype="home"] {
+  background: var(--byt-aurora-bg) !important;
+}
+/* The top bar turns into tinted glass over the glow. */
+html.byt-myhome ytd-masthead,
+html.byt-myhome ytd-masthead #background,
+html.byt-myhome #masthead-container,
+html.byt-myhome #frosted-glass {
+  background: rgba(8, 20, 15, 0.72) !important;
+  backdrop-filter: blur(14px);
+}
+html.byt-myhome #byt-home {
+  --byt-text: #e8f5ee;
+  --byt-head: #ffffff;
+  --byt-muted: #9cc2b0;
+  --byt-line: rgba(255, 255, 255, 0.12);
+  --byt-chip: rgba(255, 255, 255, 0.07);
+  --byt-raised: #1d3d30;
+  --byt-field: #0e2119;
+  --byt-bg: #08140f;
+  --byt-accent: #5ee0a0;
+  --byt-card: #10241b;
+  color-scheme: dark;
+  position: relative;
+  isolation: isolate;
+}
+/* The glow: two soft lights behind the top of the page. */
+html.byt-myhome #byt-home::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: -24px;
+  right: -24px;
+  top: -80px;
+  height: 640px;
+  background:
+    radial-gradient(60% 70% at 12% 10%, rgba(110, 231, 160, 0.22), transparent 70%),
+    radial-gradient(50% 60% at 88% 0%, rgba(56, 189, 190, 0.18), transparent 70%);
+  pointer-events: none;
+}
+html.byt-myhome #byt-home h1,
+html.byt-myhome #byt-home h2 {
+  color: var(--byt-head);
+}
+
+/* Greeting. */
+.byt-home-hello h1 {
+  margin: 0;
+  font-size: 3.6rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+}
+.byt-home-hello p {
+  margin: 6px 0 0;
+  font-size: 1.5rem;
+  color: var(--byt-muted);
+}
+
+/* Goals as colour cards. */
+html.byt-myhome #byt-home .byt-home-goals {
+  gap: 12px;
+  margin-bottom: 24px;
+}
+html.byt-myhome #byt-home .byt-home-goals-label {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 1.3rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+html.byt-myhome #byt-home .byt-home-goal:not(.small) {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 150px;
+  height: 88px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--byt-goal, #6ee7a0);
+  color: #062016 !important;
+  font: 700 1.7rem/1.15 "Roboto", "Arial", sans-serif;
+  text-align: left;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+}
+html.byt-myhome #byt-home .byt-home-goal:not(.small):hover {
+  background: var(--byt-goal, #6ee7a0);
+  transform: translateY(-3px);
+  box-shadow: 0 14px 26px rgba(0, 0, 0, 0.35);
+}
+html.byt-myhome #byt-home .byt-home-goal:not(.small):active {
+  transform: scale(0.95);
+}
+html.byt-myhome #byt-home .byt-home-goal:not(.small) .byt-home-goal-n {
+  min-width: 0;
+  padding: 0;
+  background: none;
+  color: rgba(6, 32, 22, 0.72);
+  font: 500 1.3rem/1 "Roboto", "Arial", sans-serif;
+  text-align: left;
+}
+html.byt-myhome #byt-home .byt-home-goal.on:not(.small) {
+  box-shadow: 0 0 0 3px var(--byt-bg), 0 0 0 5px var(--byt-goal), 0 12px 26px rgba(0, 0, 0, 0.35);
+}
+html.byt-myhome #byt-home .byt-home-goals:has(.byt-home-goal.on:not(.small)) .byt-home-goal:not(.on):not(.small) {
+  opacity: 0.5;
+}
+html.byt-myhome .byt-home-subgoals {
+  margin: 4px 0 0;
+}
+
+/* Cards sit on a soft green surface. */
+html.byt-myhome #byt-home .byt-home-card {
+  padding-bottom: 12px;
+  border-radius: 16px;
+  background: var(--byt-card);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+}
+html.byt-myhome #byt-home .byt-home-thumb {
+  border-radius: 16px 16px 0 0;
+  background: #163428;
+}
+html.byt-myhome #byt-home .byt-home-title,
+html.byt-myhome #byt-home .byt-home-meta {
+  padding: 0 14px;
+}
+html.byt-myhome #byt-home .byt-home-row {
+  padding-bottom: 14px; /* room for the card shadow */
+}
+
+/* Top picks: the best one big, four around it. */
+.byt-home-picks {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) repeat(2, minmax(0, 1fr));
+  grid-auto-rows: auto;
+  gap: 18px;
+  margin-bottom: 34px;
+}
+.byt-home-picks .byt-home-card.big {
+  grid-row: span 2;
+  display: flex;
+  flex-direction: column;
+}
+.byt-home-picks .byt-home-card.big .byt-home-thumb {
+  flex: 1;
+  aspect-ratio: auto;
+  min-height: 0;
+}
+.byt-home-picks .byt-home-card.big .byt-home-title {
+  margin-top: 14px;
+  font-size: 2.2rem;
+  line-height: 2.8rem;
+}
+.byt-home-picks[data-count="3"] {
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+}
+@media (max-width: 1000px) {
+  .byt-home-picks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .byt-home-picks .byt-home-card.big {
+    grid-column: span 2;
+    grid-row: auto;
+  }
+  .byt-home-picks .byt-home-card.big .byt-home-thumb {
+    aspect-ratio: 16 / 9;
+  }
+}

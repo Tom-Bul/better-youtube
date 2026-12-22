@@ -39,6 +39,9 @@
     { key: "short", label: "Shortest first" },
   ];
   const PAGE = 48;
+  // Goal colours for the Aurora look: fresh greens and teals, with warm
+  // ones mixed in so the page stays cheerful.
+  const GOAL_COLORS = ["#6ee7a0", "#4fd1c5", "#a3e36b", "#f2c66d", "#ff9e7a", "#9ad7ff", "#c9b2ff", "#7ee0d0"];
 
   let settings = BYT.withDefaults({});
   let items = [];
@@ -320,10 +323,12 @@
             className: `byt-home-goal${state.goal === g.theme ? " on" : ""}`,
             "aria-pressed": state.goal === g.theme ? "true" : "false",
             title: `${g.videos} good video${g.videos === 1 ? "" : "s"} on ${g.theme}`,
+            // Each goal keeps its own colour (Aurora look, home.css).
+            style: `--byt-goal:${GOAL_COLORS[goals.indexOf(g) % GOAL_COLORS.length]}`,
             onclick: () => pick(g.theme),
           },
           cap(g.theme),
-          h("span", { className: "byt-home-goal-n" }, String(g.videos))
+          h("span", { className: "byt-home-goal-n" }, `${g.videos} good video${g.videos === 1 ? "" : "s"}`)
         )
       ),
       goals.length > SHOW
@@ -345,9 +350,35 @@
     );
   }
 
+  // "Top picks": the five best videos for you right now, the best one
+  // big (Aurora look). They're not repeated in the shelves below.
+  function picks(used) {
+    const list = items
+      .filter((it) => !hiddenByYou(it) && musicOk(it) && onGoal(it) && kind(it) !== "junk" && !isWatched(it))
+      .sort(byBest)
+      .slice(0, 5);
+    if (list.length < 3) return null;
+    for (const it of list) used.add(it.id);
+    return h(
+      "section",
+      { className: "byt-home-picks", dataset: { count: String(list.length) } },
+      list.map((it, i) => {
+        const el = card(it);
+        if (i === 0) {
+          el.classList.add("big");
+          // A sharper picture for the big card.
+          const img = el.querySelector(".byt-home-thumb img");
+          if (img) img.src = img.src.replace("/mqdefault.jpg", "/hqdefault.jpg");
+        }
+        return el;
+      })
+    );
+  }
+
   function homeView() {
     const first = goalShelf();
     const used = new Set();
+    const top = picks(used);
     const shelves = [first, ...SHELVES]
       .filter(Boolean)
       .map((def) => shelf(def, used))
@@ -367,7 +398,7 @@
         )
       );
     }
-    return h("div", null, shelves);
+    return h("div", null, top, shelves);
   }
 
   // ---------- Library view ----------
@@ -481,6 +512,11 @@
   }
 
   // ---------- Page frame ----------
+  function greeting() {
+    const hour = new Date().getHours();
+    return hour < 5 ? "Good night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  }
+
   function topBar() {
     const tab = (view, label) =>
       h(
@@ -504,7 +540,14 @@
     return h(
       "div",
       { className: "byt-home-top" },
-      h("h1", null, state.view === "library" ? "Your library" : "What do you want to grow in today?"),
+      state.view === "library"
+        ? h("h1", null, "Your library")
+        : h(
+            "div",
+            { className: "byt-home-hello" },
+            h("h1", null, greeting()),
+            goals.length ? h("p", null, `You've grown most in ${cap(goals[0].theme)} lately. Here's where to go next.`) : h("p", null, "What do you want to grow in today?")
+          ),
       h(
         "nav",
         null,
