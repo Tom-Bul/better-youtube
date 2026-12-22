@@ -1226,7 +1226,9 @@ const clampScore = (n) => Math.max(0, Math.min(10, Math.round(n)));
 async function saveAdjusted(video, verdict, vote, weight = 3) {
   await writeCache({ [video.id]: verdict });
   const kind = verdict.user === "kind" && !verdict.music ? verdict.kind : null;
-  if (vote || kind) {
+  // Every mark gets a record, so it can be put back if a score is lost.
+  // Hiding teaches nothing: its record has no vote, so the prompt skips it.
+  if (vote || kind || verdict.user === "hide") {
     await browser.storage.local.set({
       [`fb:${video.id}`]: {
         ...video,
@@ -1234,11 +1236,13 @@ async function saveAdjusted(video, verdict, vote, weight = 3) {
         ...(kind ? { kind } : {}),
         action: verdict.user,
         aiScore: verdict.aiScore,
+        ...(verdict.userScore != null ? { userScore: verdict.userScore } : {}),
         at: new Date().toISOString(),
       },
     });
     correctionsMemo = null;
   }
+  backupSoon();
   if (vote) learn([video], { [video.id]: { ...verdict, user: vote } }, weight);
   log({ type: "feedback", vote: verdict.user, score: verdict.score, aiScore: verdict.aiScore, title: video.title, channel: video.channel });
 }
@@ -1303,6 +1307,10 @@ async function adjust(msg, tabId) {
     }
     log({ type: "feedback", vote: "reset", title: video.title, channel: video.channel });
   } else if (action === "restore") {
+    if (!msg.previous || !msg.previous.user) {
+      await browser.storage.local.remove(`fb:${video.id}`);
+      correctionsMemo = null;
+    }
     if (msg.previous) {
       verdict = msg.previous;
       await writeCache({ [video.id]: verdict });
@@ -1372,6 +1380,144 @@ async function blockedVerdicts(videos) {
   return out;
 }
 
+// "Re-score": forget Scout's scores so they're done again. Your own marks
+// and Sage's scores stay; they're never redone.
+async function rescoreAll() {
+  await memoryLoaded;
+  const all = await browser.storage.local.get(null);
+  const drop = Object.keys(all).filter((k) => isScoreKey(k) && !(k.startsWith(`s${SCORE_VERSION}:`) && keeps(all[k])));
+  await browser.storage.local.remove(drop);
+  for (const k of drop) {
+    const m = k.match(/^s\d+:(.+)$/);
+    if (m) memory.delete(m[1]);
+  }
+  deepQueue.clear();
+  log({ type: "cache-cleared", kept: Object.keys(all).filter((k) => k.startsWith(`s${SCORE_VERSION}:`) && keeps(all[k])).length });
+  return { ok: true };
+}
+const keeps = (v) => !!v && (!!v.user || !!v.refined);
+
+// Your marks are also kept in "fb:" records. If a saved score lost one
+// (an older "Re-score" wiped them), it's put back from there.
+async function restoreMarks() {
+  await memoryLoaded;
+  const all = await browser.storage.local.get(null);
+  const back = {};
+  for (const [k, fb] of Object.entries(all)) {
+    if (!k.startsWith("fb:") || !fb || !fb.id) continue;
+    const cur = memory.get(fb.id);
+    if (cur && cur.user) continue;
+    const ai = cur && !cur.quick ? aiPart(cur) : null;
+    const base = { ...(ai || {}), ai, aiScore: fb.aiScore ?? (ai ? ai.score : undefined) };
+    delete base.refined;
+    delete base.quick;
+    if (fb.kind && F.KINDS[fb.kind] && fb.kind !== "music") {
+      const score = fb.userScore ?? F.KINDS[fb.kind].scores[1];
+      back[fb.id] = { ...base, kind: fb.kind, score, user: "kind", ...(fb.userScore != null ? { userScore: score } : {}) };
+    } else if (fb.userScore != null && (fb.action === "up" || fb.action === "down")) {
+      back[fb.id] = { ...base, score: fb.userScore, userScore: fb.userScore, user: fb.action };
+    } else if (fb.action === "hide") {
+      back[fb.id] = { ...base, score: 1, user: "hide" };
+    } else if (fb.vote === "good" || fb.vote === "junk") {
+      back[fb.id] = { ...base, score: USER_SCORE[fb.vote], user: fb.vote };
+    }
+  }
+  if (Object.keys(back).length) {
+    await writeCache(back);
+    log({ type: "marks-restored", videos: Object.keys(back).length });
+  }
+  return back;
+}
+const marksRestored = restoreMarks().catch((e) => console.warn("restore marks", e));
+
+// ---------- Backup ----------
+// A copy of everything worth keeping (scores, your marks, the library,
+// what you watched, hidden channels) goes to
+// Downloads/better-youtube/backup.json: twice a day, and a few minutes after
+// you mark a video. Firefox wipes an add-on's storage when it's removed,
+// and an add-on loaded as "temporary" is removed on every restart. The
+// panel can load the file back ("importBackup").
+const BACKUP_FILE = "better-youtube/backup.json";
+const BACKUP_EVERY_MS = 12 * 3600 * 1000;
+const keepInBackup = (k) => k.startsWith(`s${SCORE_VERSION}:`) || /^(lib|watch|fb|block|ch\d+):/.test(k);
+let installInfo = { temporary: false, reason: null };
+if (browser.runtime.onInstalled) {
+  browser.runtime.onInstalled.addListener((d) => {
+    installInfo = { temporary: !!d.temporary, reason: d.reason, previousVersion: d.previousVersion || null };
+    browser.storage.local.set({ install: { ...installInfo, at: Date.now() } });
+  });
+}
+
+async function backup(reason = "scheduled") {
+  if (!browser.downloads || typeof URL.createObjectURL !== "function") return { ok: false, error: "no downloads" };
+  const all = await browser.storage.local.get(null);
+  const data = Object.fromEntries(Object.entries(all).filter(([k]) => keepInBackup(k)));
+  const videos = Object.keys(data).filter((k) => k.startsWith(L.LIB)).length;
+  const marks = Object.keys(data).filter((k) => k.startsWith("fb:")).length;
+  if (!videos && !marks) return { ok: false, error: "nothing to back up" };
+  const body = JSON.stringify({ app: "better-youtube", version: browser.runtime.getManifest().version, at: new Date().toISOString(), data });
+  const url = URL.createObjectURL(new Blob([body], { type: "application/json" }));
+  try {
+    await browser.downloads.download({ url, filename: BACKUP_FILE, conflictAction: "overwrite", saveAs: false });
+    await browser.storage.local.set({ lastBackup: Date.now() });
+    log({ type: "backup", reason, videos, marks, bytes: body.length });
+    return { ok: true, videos, marks };
+  } catch (e) {
+    log({ type: "error", kind: "backup", error: String(e.message || e) });
+    return { ok: false, error: String(e.message || e) };
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+}
+
+async function backupIfDue() {
+  const { lastBackup = 0 } = await browser.storage.local.get({ lastBackup: 0 });
+  if (Date.now() - lastBackup > BACKUP_EVERY_MS) await backup();
+}
+let markBackupTimer = null;
+function backupSoon() {
+  if (globalThis.BYT_REVIEW_TIMING) return; // tests
+  clearTimeout(markBackupTimer);
+  markBackupTimer = setTimeout(() => backup("your marks"), 3 * 60000);
+}
+if (!globalThis.BYT_REVIEW_TIMING) {
+  setTimeout(() => backupIfDue().catch(() => {}), 2 * 60000);
+  setInterval(() => backupIfDue().catch(() => {}), 30 * 60000);
+}
+
+// Loads a backup file's contents back. Nothing you have now is lost: a
+// saved score only replaces yours when the backup has your mark or Sage's
+// check and yours doesn't; library and watch records are merged.
+async function importBackup(file) {
+  const data = file && file.app === "better-youtube" && file.data;
+  if (!data || typeof data !== "object") return { ok: false, error: "not a Better YouTube backup" };
+  await memoryLoaded;
+  const all = await browser.storage.local.get(null);
+  const out = {};
+  const scores = {};
+  for (const [k, v] of Object.entries(data)) {
+    if (!keepInBackup(k) && !/^s\d+:/.test(k)) continue;
+    const m = k.match(/^s\d+:(.+)$/);
+    if (m) {
+      const cur = all[cacheKey(m[1])];
+      const better = v && (v.user || v.refined) && !(cur && (cur.user || (cur.refined && !v.user)));
+      if (!cur || better) scores[m[1]] = v;
+    } else if (k.startsWith(L.LIB) && all[k]) {
+      const a = all[k];
+      out[k] = { ...v, ...a, firstSeen: Math.min(a.firstSeen || Infinity, v.firstSeen || Infinity), seenCount: (a.seenCount || 0) + (v.seenCount || 0) };
+    } else if (k.startsWith(L.WATCH) && all[k]) {
+      const a = all[k];
+      out[k] = { ...v, ...a, maxPos: Math.max(a.maxPos || 0, v.maxPos || 0), opens: Math.max(a.opens || 0, v.opens || 0), done: !!(a.done || v.done) };
+    } else if (!all[k]) out[k] = v;
+  }
+  if (Object.keys(out).length) await browser.storage.local.set(out);
+  if (Object.keys(scores).length) await writeCache(scores);
+  correctionsMemo = null;
+  const restored = { ok: true, scores: Object.keys(scores).length, records: Object.keys(out).length };
+  log({ type: "backup-restored", ...restored });
+  return restored;
+}
+
 // ---------- Your corrections ----------
 // A thumbs up/down on a video overrides its score at once and is kept,
 // with the AI's original score, as labelled data for tuning the prompt
@@ -1422,14 +1568,15 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   if (msg && msg.type === "themes") return themes();
   if (msg && msg.type === "classify") return classify(msg.videos || [], tabId);
   if (msg && msg.type === "status") return status();
-  if (msg && msg.type === "clearCache") {
-    return browser.storage.local.get(null).then(async (all) => {
-      await browser.storage.local.remove(Object.keys(all).filter(isScoreKey));
-      memory = new Map();
-      deepQueue.clear();
-      log({ type: "cache-cleared" });
-      return { ok: true };
-    });
+  if (msg && msg.type === "clearCache") return rescoreAll();
+  if (msg && msg.type === "restoreMarks") return restoreMarks();
+  if (msg && msg.type === "backup") return backup("you asked");
+  if (msg && msg.type === "importBackup") return importBackup(msg.file);
+  if (msg && msg.type === "install") {
+    return browser.storage.local.get({ install: null, lastBackup: 0 }).then(({ install, lastBackup }) => ({
+      ...(install || installInfo),
+      lastBackup,
+    }));
   }
   if (msg && msg.type === "benchmark") {
     return browser.storage.sync

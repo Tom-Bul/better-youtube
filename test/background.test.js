@@ -227,7 +227,7 @@ test("adjust: nudge, kind, hide, hide a channel, reset and undo", async () => {
   // Hiding one video teaches nothing.
   const b = { id: "b", title: "Thing b", channel: "Other" };
   await app.listener({ type: "adjust", video: b, action: "hide" }, {});
-  assert.ok(!app.local["fb:b"]);
+  assert.ok(!app.local["fb:b"].vote && !app.local["fb:b"].kind); // a record to restore it, but no lesson
 
   // Hide the channel: seen videos and new ones from it.
   await app.send("lookup", a, { id: "c", title: "Thing c", channel: "Chan" });
@@ -296,4 +296,61 @@ test("your kind and the bigger model's score are never undone by the fast model"
   assert.ok(!app2.calls.some((c) => c.startsWith("card")));
   await until(() => app2.local["s6:old"]); // a new prompt version keeps your marks
   assert.strictEqual(app2.local["s6:old"].user, "hide");
+});
+
+test("your marks survive every path: re-score, model switch, restarts, checks and reviews", async () => {
+  const local = { "lib:k": { id: "k", title: "Dune: The Darkest Possible Future", channel: "Quinn's Ideas" } };
+  const sync = {};
+  const app = start({ local, sync, kind: "deep:mid", tags: [{ name: "gemma4:12b" }] });
+  const v = { id: "k", title: "Dune: The Darkest Possible Future", channel: "Quinn's Ideas" };
+  const h = { id: "h", title: "Hidden one", channel: "X" };
+  await app.send("lookup", v, h);
+  await app.send("classify", v, h);
+  await app.listener({ type: "adjust", video: v, action: "kind", kind: "light" }, { tab: { id: 1 } });
+  await app.listener({ type: "adjust", video: h, action: "hide" }, { tab: { id: 1 } });
+  const isMine = () => app.local["s6:k"].user === "kind" && app.local["s6:k"].kind === "light" && app.local["s6:h"].user === "hide";
+
+  await app.listener({ type: "clearCache" }, {}); // "Re-score"
+  assert.ok(isMine(), "Re-score kept your marks");
+  const again = await app.send("classify", v, h);
+  assert.strictEqual(again.verdicts.k.kind, "light");
+  await sleep(300); // full checks, reviews and the goals backfill run meanwhile
+  assert.ok(isMine(), "checks and reviews kept your marks");
+  sync.model = "gemma3:4b";
+  const switched = await app.send("lookup", v);
+  assert.strictEqual(switched.verdicts.k.kind, "light");
+
+  // Lost from the scores (as an older Re-score did): put back from the records.
+  delete app.local["s6:k"];
+  delete app.local["s6:h"];
+  const restarted = start({ local: app.local, sync, kind: "deep:mid" });
+  await until(() => restarted.local["s6:k"] && restarted.local["s6:h"]);
+  assert.strictEqual(restarted.local["s6:k"].kind, "light");
+  assert.strictEqual(restarted.local["s6:k"].user, "kind");
+  assert.strictEqual(restarted.local["s6:h"].user, "hide");
+  const after = await restarted.send("lookup", v);
+  assert.strictEqual(after.verdicts.k.kind, "light");
+});
+
+test("a backup brings back scores, marks, library and watch history", async () => {
+  const app = start({ kind: "learn:mid" });
+  const v = { id: "k", title: "Dune", channel: "Q", duration: "13:24", meta: "1M views, 3y ago" };
+  await app.send("lookup", v);
+  await app.send("classify", v);
+  await app.listener({ type: "adjust", video: v, action: "kind", kind: "light" }, {});
+  await app.listener({ type: "watch", report: { id: "k", opened: true, pos: 800, duration: 804, played: 800 } }, {});
+  await app.listener({ type: "library" }, {}); // waits for writes
+  const data = Object.fromEntries(Object.entries(app.local).filter(([k]) => /^(s6|lib|watch|fb):/.test(k)));
+  const file = JSON.parse(JSON.stringify({ app: "better-youtube", data }));
+
+  const fresh = start({ kind: "deep:high" }); // after a reinstall
+  await fresh.send("lookup", v);
+  await fresh.send("classify", v); // scored again meanwhile
+  const res = await fresh.listener({ type: "importBackup", file }, {});
+  assert.ok(res.ok);
+  assert.strictEqual(fresh.local["s6:k"].kind, "light");
+  assert.strictEqual(fresh.local["s6:k"].user, "kind");
+  assert.strictEqual(fresh.local["watch:k"].done, true);
+  assert.strictEqual(fresh.local["lib:k"].views, 1000000);
+  assert.strictEqual((await fresh.listener({ type: "importBackup", file: { nope: 1 } }, {})).ok, false);
 });
