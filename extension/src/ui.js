@@ -623,7 +623,11 @@
     // One plain sentence about this page, and on hover what a click does.
     const peeking = document.documentElement.classList.contains("byt-peek");
     const wait = waitingSince ? Math.round((Date.now() - waitingSince) / 1000) : 0;
-    const sorting = typeof document !== "undefined" ? document.querySelectorAll('[data-byt-verdict="pending"]').length : 0;
+    // Only cards you could see count: hidden tab panels never get scored.
+    const sorting =
+      typeof document !== "undefined"
+        ? [...document.querySelectorAll('[data-byt-verdict="pending"]')].filter((c) => c.offsetWidth > 0).length
+        : 0;
     const n = stats.hidden;
     const videos = (k) => `${k} video${k === 1 ? "" : "s"}`;
     chip.dataset.state = busy || sorting ? "busy" : "ok";
