@@ -290,6 +290,80 @@ test("a removed Sprout counts for nothing and can't come back by itself", async 
   assert.strictEqual((await post("join", { token: token("c"), code: CODE })).error, "removed");
 });
 
+test("each friend has a code of their own, which can be switched off and on", async () => {
+  assert.strictEqual((await admin("invite", {})).status, 400);
+  const made = await admin("invite", { name: " Ann " });
+  assert.match(made.invite, /^([A-HJ-NP-Z2-9]{4}-){3}[A-HJ-NP-Z2-9]{4}$/);
+  const other = await admin("invite", { name: "Ben" });
+  const info = async (of = made) => (await everything()).invites.find((i) => i.id === of.id);
+  assert.ok(!JSON.stringify(await everything()).includes(made.invite), "only its hash is kept");
+  assert.deepStrictEqual([(await info()).name, (await info()).sprouts, (await info()).off], ["Ann", 0, null]);
+
+  // Typed in small letters, without the lines, works too.
+  assert.strictEqual((await post("join", { token: token("f"), code: `${made.invite.slice(0, 18)}` })).error, "wrong code");
+  assert.strictEqual((await post("join", { token: token("f"), code: ` ${made.invite.toLowerCase().replaceAll("-", " ")} ` })).status, 200);
+  assert.strictEqual((await post("join", { token: token("0"), code: other.invite })).status, 200);
+  await post("scores", { token: token("f"), videos: [video(900), video(901, { score: 6 })] });
+  await post("scores", { token: token("0"), videos: [video(901, { score: 8 })] });
+  const ann = (await onList(900)).by[0];
+  assert.strictEqual((await everything()).sprouts.find((s) => s.id === ann).invite, made.id);
+
+  // Off: Ann is out and what only Ann shared is gone. Ben and the rest aren't touched.
+  const { people } = await list();
+  await admin("invite", { id: made.id, removed: true });
+  assert.deepStrictEqual([await onList(900), (await onList(901)).score, (await list()).people], [undefined, 8, people - 1]);
+  for (const [where, body] of [["videos", {}], ["scores", { videos: [video(902)] }]]) assert.strictEqual((await post(where, { token: token("f"), ...body })).error, "not joined");
+  for (const c of ["f", "1"]) assert.strictEqual((await post("join", { token: token(c), code: made.invite })).error, "wrong code");
+  assert.strictEqual((await post("videos", { token: token("0") })).status, 200);
+  assert.strictEqual((await list()).status, 200);
+
+  // On again: everything is back.
+  await admin("invite", { id: made.id, removed: false });
+  assert.deepStrictEqual([(await onList(900)).by, (await onList(901)).score, (await list()).people], [[ann], 6, people]);
+  assert.strictEqual((await post("videos", { token: token("f") })).status, 200);
+
+  // Off, and a new code instead: the same Sprout is back with it.
+  await admin("invite", { id: made.id, removed: true });
+  const again = await admin("invite", { name: "Ann again" });
+  assert.strictEqual((await post("join", { token: token("f"), code: again.invite })).status, 200);
+  assert.deepStrictEqual([(await onList(900)).by, (await info(again)).sprouts, (await info()).sprouts], [[ann], 1, 0]);
+  // Removed by hand: no code helps, and switching codes doesn't undo it.
+  await admin("sprout", { id: ann, removed: true });
+  for (const removed of [true, false]) await admin("invite", { id: again.id, removed });
+  assert.strictEqual((await post("join", { token: token("f"), code: again.invite })).error, "removed");
+  assert.strictEqual(await onList(900), undefined);
+  for (const c of ["f", "0"]) await post("forget", { token: token(c) });
+  // Nobody uses it: it's deleted, name and all.
+  await admin("invite", { id: other.id, removed: true });
+  assert.strictEqual(await info(other), undefined);
+  assert.strictEqual((await post("join", { token: token("0"), code: other.invite })).error, "wrong code");
+});
+
+test("a friend's code works for five Sprouts, and leaving makes room", async () => {
+  const { invite } = await admin("invite", { name: "Many computers" });
+  const mine = (n) => String(n).padStart(64, "0");
+  for (let n = 1; n <= 5; n++) assert.strictEqual((await post("join", { token: mine(n), code: invite })).status, 200);
+  assert.strictEqual((await post("join", { token: mine(6), code: invite })).error, "code used up");
+  assert.strictEqual((await post("join", { token: mine(5), code: invite })).status, 200); // already in
+  await post("forget", { token: mine(1) });
+  assert.strictEqual((await post("join", { token: mine(6), code: invite })).status, 200);
+  for (let n = 2; n <= 6; n++) await post("forget", { token: mine(n) });
+});
+
+test("one Sprout can't use up the day for everyone, and sending the same again is free", async () => {
+  await post("join", { token: token("e"), code: CODE });
+  const batch = (n) => Array.from({ length: 100 }, (_, j) => video(20000 + n * 100 + j));
+  let n = 0;
+  while ((await post("scores", { token: token("e"), videos: batch(n) })).status === 200 && n < 40) n++;
+  assert.strictEqual(n, 25); // 2,500 new videos
+  assert.deepStrictEqual(await post("scores", { token: token("e"), videos: batch(n) }), { status: 429, error: "enough for today" });
+  // The others go on, and it can still read and leave.
+  assert.strictEqual((await post("scores", { token: token("b"), videos: [video(12)] })).saved, 1);
+  for (let i = 0; i < 40; i++) assert.strictEqual((await post("scores", { token: token("b"), videos: [video(12)] })).saved, 1);
+  assert.strictEqual((await post("videos", { token: token("e") })).status, 200);
+  assert.strictEqual((await post("forget", { token: token("e") })).removed, 2500);
+});
+
 test("the admin page only runs its own script, and other sites can't use it", async () => {
   const get = async () => {
     const res = await server.fetch("/admin", { headers: from() });
