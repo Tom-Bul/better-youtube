@@ -10,7 +10,7 @@ function save(key, value) {
 const STRICTNESS_TEXT = {
   lenient: { name: "Relaxed", hint: () => "Only clear junk goes: rage-bait, drama, clickbait, pranks." },
   balanced: { name: "Balanced", hint: () => "Junk goes, and so do low-effort fun, games and news. Good ones stay." },
-  strict: { name: "Growth only", hint: () => "Only 📚 learning and 🎓 deep dives stay. Fun, games, news and music are filtered too." },
+  strict: { name: "Growth only", hint: () => "Only learning and deep dives stay. Fun, games, news and music are filtered too." },
 };
 const MODE_HINT = {
   hide: "Gone from the page. Click the counter in the corner to peek at them.",
@@ -188,5 +188,68 @@ browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
     $("features").append(li);
   }
 
+  // Second look: a slower, better model re-checks videos when the fast
+  // one is idle, best scores first.
+  $("reviewOn").checked = settings.reviewOn !== false;
+  $("reviewOn").addEventListener("change", async (e) => {
+    settings.reviewOn = e.target.checked;
+    await save("reviewOn", settings.reviewOn);
+    showReview();
+  });
+  $("reviewModel").value = settings.reviewModel || BYT.AI_DEFAULTS.reviewModel || "";
+  let reviewTimer = null;
+  const saveReviewModel = async () => {
+    clearTimeout(reviewTimer);
+    const model = $("reviewModel").value.trim() || BYT.AI_DEFAULTS.reviewModel;
+    if (model === settings.reviewModel) return;
+    settings.reviewModel = model;
+    await save("reviewModel", model);
+    showReview();
+  };
+  $("reviewModel").addEventListener("input", () => {
+    clearTimeout(reviewTimer);
+    reviewTimer = setTimeout(saveReviewModel, 400);
+  });
+  $("reviewModel").addEventListener("change", saveReviewModel);
+  $("copyReview").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("reviewCode").textContent);
+      $("copyReview").textContent = "Copied";
+    } catch (e) {
+      $("copyReview").textContent = "Select and copy";
+    }
+  });
+
   showStatus(settings);
+  showReview();
 });
+
+async function showReview() {
+  const line = $("reviewStatus");
+  const cmd = $("reviewCommand");
+  cmd.hidden = true;
+  let r = null;
+  try {
+    r = await browser.runtime.sendMessage({ type: "reviewStatus" });
+  } catch (e) {
+    r = null;
+  }
+  if (!r) {
+    line.textContent = "";
+    return;
+  }
+  if (!r.on) {
+    line.textContent = "Off. Only the quick AI scores videos.";
+    return;
+  }
+  if (!r.installed) {
+    line.textContent = `The bigger model isn't downloaded yet. Paste this in Terminal:`;
+    $("reviewCode").textContent = `ollama pull ${r.model}`;
+    cmd.hidden = false;
+    return;
+  }
+  const parts = [`${r.done} checked again`];
+  if (r.left) parts.push(`${r.left} to go`);
+  parts.push(r.running ? "working now" : r.left ? "waits until the quick AI is idle" : "all caught up");
+  line.textContent = parts.join(" · ");
+}

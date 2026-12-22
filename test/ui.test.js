@@ -61,3 +61,9 @@ test("badge colour follows the score", () => {
   assert.notStrictEqual(UI.tone({ score: 7 }), UI.tone({ score: 9 }));
   assert.strictEqual(UI.tone({ score: 5, music: true }), "#6a4fb3");
 });
+
+test("second look shows a tick and what changed", () => {
+  assert.strictEqual(UI.label({ score: 8, kind: "learn", refined: "gemma4:12b", fast: "news" }), "learning · 8 ✓");
+  assert.match(UI.tooltip({ score: 8, kind: "learn", refined: "gemma4:12b", fast: "news" }), /bigger AI \(gemma4:12b\)\. The quick AI first called it news\./);
+  assert.doesNotMatch(UI.tooltip({ score: 8, kind: "learn", refined: "m", fast: "learn" }), /first called/);
+});

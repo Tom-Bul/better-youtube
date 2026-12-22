@@ -278,3 +278,12 @@ button:disabled {
   opacity: 0.6;
   cursor: default;
 }
+.command[hidden] {
+  display: none;
+}
+#reviewStatus {
+  margin: 6px 2px 0;
+}
+#reviewCommand {
+  margin-top: 6px;
+}

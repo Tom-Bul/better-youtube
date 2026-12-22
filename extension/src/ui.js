@@ -117,7 +117,7 @@
     if (isHidden(v)) return "hidden";
     const k = kindOf(v);
     const guess = v.quick ? "?" : "";
-    const tick = v.deep ? " ✓" : "";
+    const tick = v.deep || v.refined ? " ✓" : "";
     if (k === "music") return "music";
     // Tom wants the number too, for now: "📚 learning · 7".
     if (k) {
@@ -164,10 +164,21 @@
 
   const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 
+  // What the quick AI said before the bigger one changed its mind.
+  function earlier(v) {
+    const f = v.fast;
+    if (f == null || f === "") return "";
+    if (typeof f === "number") return f !== v.score ? ` The quick AI first gave it ${f}.` : "";
+    if (KIND_LOOK[f] && f !== kindOf(v)) return ` The quick AI first called it ${KIND_LOOK[f].name}.`;
+    return "";
+  }
+
   function tooltip(v) {
     const k = kindOf(v);
     const head = k ? cap(KIND_LOOK[k].name) + (v.quick ? " (guess)" : "") : `${v.quick ? "About " : ""}${v.score}/10`;
-    const depth = v.deep
+    const depth = v.refined
+      ? `\nChecked again by the bigger AI (${v.refined}).${earlier(v)}`
+      : v.deep
       ? "\nChecked in full: video page, start of the transcript and thumbnail."
       : v.checking
       ? "\nFull check running…"

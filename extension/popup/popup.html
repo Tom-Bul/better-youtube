@@ -64,6 +64,24 @@
   </section>
 
   <section>
+    <h2>Second look</h2>
+    <ul class="toggles">
+      <li>
+        <label>
+          <span><strong>Double-check with a bigger AI</strong>
+            <small>When the quick AI has nothing to do, a slower, smarter model checks your videos again, best ones first. A ✓ on a badge means it's done.</small></span>
+          <span class="switch small"><input type="checkbox" id="reviewOn" role="switch"><span></span></span>
+        </label>
+      </li>
+    </ul>
+    <p class="hint" id="reviewStatus"></p>
+    <div id="reviewCommand" class="command" hidden>
+      <code id="reviewCode"></code>
+      <button type="button" id="copyReview">Copy</button>
+    </div>
+  </section>
+
+  <section>
     <h2>Attention traps</h2>
     <ul class="toggles" id="features"></ul>
   </section>
@@ -74,6 +92,10 @@
       <li class="row">
         <span><strong>AI model</strong><small>Any model you have in Ollama.</small></span>
         <input type="text" id="model" spellcheck="false">
+      </li>
+      <li class="row">
+        <span><strong>Bigger AI model</strong><small>Used for the second look.</small></span>
+        <input type="text" id="reviewModel" spellcheck="false">
       </li>
       <li class="row">
         <span><strong>Re-score everything</strong><small>Not needed after changing the model.</small></span>
