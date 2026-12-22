@@ -69,14 +69,17 @@
       <li>
         <label>
           <span><strong>Share good videos</strong>
-            <small>Shares good videos your AI found, scored by the same rules for everyone. Never what you watched, your goals or your own marks.</small></span>
+            <small>Shares good videos your AI found, scored by the same rules for everyone, and says when it finds a listed one isn't good. Never what you watched, your goals or your own marks.</small></span>
           <span class="switch small"><input type="checkbox" id="shareOn" role="switch"><span></span></span>
         </label>
       </li>
     </ul>
     <div class="share-code" id="shareCodeRow" hidden>
-      <input type="text" id="shareCode" placeholder="Join code" autocomplete="off" spellcheck="false" aria-label="Join code">
-      <small>The first time, Sprout needs the join code you were given.</small>
+      <form id="shareJoin">
+        <input type="text" id="shareCode" placeholder="Join code" autocomplete="off" spellcheck="false" aria-label="Join code">
+        <button type="submit">Join</button>
+      </form>
+      <small>Type the join code you were given to see everyone's videos. Sharing yours is up to you.</small>
     </div>
     <p class="hint" id="shareStatus"></p>
     <details class="share-preview" id="sharePreview">
@@ -84,7 +87,8 @@
       <p class="share-preview-note" id="sharePreviewNote"></p>
       <ul id="sharePreviewList"></ul>
     </details>
-    <button type="button" id="shareDelete" hidden>Delete what I shared</button>
+    <p class="hint"><a href="https://sprout.sprout-app.workers.dev/privacy" target="_blank" rel="noreferrer noopener">Privacy note</a></p>
+    <button type="button" id="shareDelete" hidden>Delete what I shared and leave</button>
   </section>
 
   <section>

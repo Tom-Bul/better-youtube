@@ -456,3 +456,11 @@ test("videos are remembered with the page the content script says it's on", asyn
   await until(() => app.local["lib:w1"]);
   assert.ok(JSON.stringify(app.local["lib:w1"]).includes("subs"));
 });
+
+test("past the day's limit of video pages, full checks run without opening the page", async () => {
+  const day = new Date().toISOString().slice(0, 10);
+  const app = start({ local: { pageFetches: { day, n: 150 } } });
+  await app.send("classify", video("p1"));
+  await until(() => app.calls.includes("model"));
+  assert.ok(!app.calls.includes("page"), app.calls.join());
+});

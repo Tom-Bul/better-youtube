@@ -1,4 +1,4 @@
-/* global BYT_FILTER, BYT_LIBRARY, F, L, cacheKey, aiPart, blockKey, log, memoryLoaded, memory, browser, askOllama, getModel, getReview, reviewModelInstalled, reviewInstalled, scheduleReview, pump, waiting, deepQueue, running:writable, runningDeep:writable, BATCH, REVIEW_REST_MS */
+/* global BYT_FILTER, BYT_LIBRARY, F, L, cacheKey, aiPart, blockKey, log, memoryLoaded, memory, browser, askOllama, getModel, getReview, reviewModelInstalled, reviewInstalled, scheduleReview, pump, waiting, deepQueue, aiDownSince, UNREACHABLE, running:writable, runningDeep:writable, BATCH, REVIEW_REST_MS */
 // Sharing: sends the good videos (6 and up) your AI found to Sprout's shared
 // list, when you switch it on, and reads the good videos of everyone.
 //
@@ -10,7 +10,8 @@
 //
 // Sent per video: YouTube's id, title, channel, length, upload time, and the
 // neutral score, kind, goal, themes and model. Never sent: what you watched,
-// your goals, your own marks, or videos only you opened from a link.
+// your goals, your own marks, or videos known only from a link, a search,
+// your history or a playlist.
 //
 // Loaded after background.js and uses its helpers; the pure part at the top
 // is shared with the tests.
@@ -18,15 +19,18 @@
 // Storage (storage.local):
 //   share      { on, joined, token, lastSent, error }  (kept in the backup)
 //   nt:<id>    the neutral score of a video
-//   shareSent  { <id>: short hash of what was last sent }
+//   shareSent  { <id>: short hash of what was last sent, or "low" }
+//   shareRun   { at, day, videos }  last run, and how many went out that day
 //   shared     { at, people, videos }  the last list read from the server
 
 (function (root) {
   const F = typeof module !== "undefined" && module.exports ? require("./filter.js") : root.BYT_FILTER;
 
-  // Videos YouTube itself put on a page. One known only from a direct link
-  // would say that you opened it, and it may be unlisted.
-  const shownByYouTube = (lib) => Object.entries(lib.where || {}).some(([where, n]) => where !== "direct" && n > 0);
+  // Only videos YouTube showed you in a public place (BYT_LIBRARY.
+  // publicPlace), never ones known just from a link, your history or a
+  // playlist: those would say what you watch, and may be unlisted. The older
+  // "where" counts can't be used: they missed page changes within a tab.
+  const shownByYouTube = (lib) => Object.values(lib.shown || {}).some((n) => n > 0);
 
   const GOOD = 6; // what's shared
   const WORTH_ASKING = 5; // your score from which the neutral one is asked
@@ -43,7 +47,9 @@
   // Themes come from the video's full check: they say what it's about.
   function record(lib, neutral, ai) {
     if (!lib || !lib.id || !lib.title || !neutral || neutral.music || !shownByYouTube(lib)) return null;
-    const v = F.capScore(neutral);
+    // With the full check's themes, which tell fiction from real subjects.
+    const themes = (ai && Array.isArray(ai.themes) && ai.themes) || neutral.themes;
+    const v = F.capScore(themes ? { ...neutral, themes } : neutral);
     if (!v.kind || !(v.score >= GOOD)) return null;
     const out = { id: lib.id, title: lib.title, channel: lib.channel || "", score: v.score, kind: v.kind };
     if (v.quality) out.quality = v.quality;
@@ -116,7 +122,7 @@
     };
   }
 
-  const api = { GOOD, candidate, record, fingerprint, item, clock, age };
+  const api = { GOOD, shownByYouTube, candidate, record, fingerprint, item, clock, age };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_SHARE = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
@@ -126,24 +132,32 @@
   "use strict";
   if (typeof browser === "undefined" || typeof memoryLoaded === "undefined") return; // tests of the part above
   const S = globalThis.BYT_SHARE;
-  // Filled in once the server is online. Empty: sharing isn't offered.
-  const SERVER = globalThis.BYT_SHARE_SERVER || "";
+  // The shared list (server/). Empty: sharing isn't offered.
+  const SERVER = globalThis.BYT_SHARE_SERVER ?? "https://sprout.sprout-app.workers.dev";
   const SEND_EVERY_MS = 10 * 60000;
   const READ_EVERY_MS = 60 * 60000;
+  const READ_EMPTY_MS = 60000; // an empty list may fill up any moment
   const PER_REQUEST = 100;
   const PER_RUN = 20; // requests
   const PER_DAY = 8000; // videos, so a big library spreads over a few days
   const MAX_VIDEOS = 2000;
+  const LOW = "low"; // in shareSent: told the server it isn't good
   const neutralKey = (id) => `nt:${id}`;
   // Firefox 140+ lists these under the add-on's permissions, where they can
   // be taken back at any time.
   const CONSENT = ["websiteContent", "browsingActivity"];
 
   const getShare = async () => (await browser.storage.local.get({ share: {} })).share || {};
-  const setShare = async (change) => {
-    const next = { ...(await getShare()), ...change };
-    await browser.storage.local.set({ share: next });
-    return next;
+  // One change at a time: each reads the record before writing it, and two
+  // at once could switch sharing back on.
+  let changes = Promise.resolve();
+  const setShare = (change) => {
+    const job = async () => {
+      const next = { ...(await getShare()), ...change };
+      await browser.storage.local.set({ share: next });
+      return next;
+    };
+    return (changes = changes.then(job, job));
   };
 
   async function request(path, body) {
@@ -168,22 +182,21 @@
   }
 
   async function consented() {
-    if (!browser.permissions || !browser.permissions.getAll) return true;
-    const all = await browser.permissions.getAll();
-    if (!Array.isArray(all.data_collection)) return true; // older Firefox: the switch itself is the consent
-    return CONSENT.every((c) => all.data_collection.includes(c));
+    const { data_collection: given = [] } = await browser.permissions.getAll();
+    return CONSENT.every((c) => given.includes(c));
   }
 
   // unasked: videos that still need a neutral score. out: what's shared now.
-  // sent: hashes of what the server has. gone: ids it has that aren't good
-  // any more.
+  // sent: hashes of what the server has. low: videos on the shared list that
+  // your AI finds aren't good, so the server can weigh that too.
   async function gather() {
     await memoryLoaded;
     const all = await browser.storage.local.get(null);
     const sent = all.shareSent || {};
     const unasked = [];
     const out = [];
-    const gone = [];
+    const low = [];
+    const listed = new Set(((all.shared && all.shared.videos) || []).map((v) => v.id));
     for (const [k, lib] of Object.entries(all)) {
       if (!k.startsWith(L.LIB) || !lib) continue;
       const ai = aiPart(all[cacheKey(lib.id)]);
@@ -191,11 +204,13 @@
       if ((!neutral || neutral.pv < F.PROMPT_VERSION) && S.candidate(lib, ai)) unasked.push({ lib, ai });
       const rec = S.record(lib, neutral, ai);
       if (rec) out.push(rec);
-      else if (neutral && sent[lib.id]) gone.push(lib.id);
+      else if (neutral && S.shownByYouTube(lib) && sent[lib.id] !== LOW && (sent[lib.id] || listed.has(lib.id))) {
+        low.push({ id: lib.id, low: true, level: neutral.level || 1, rules: neutral.pv || 1 });
+      }
     }
-    return { unasked, out, sent, gone };
+    return { unasked, out, sent, low };
   }
-  const toSend = ({ out, sent, gone }) => [...out.filter((r) => sent[r.id] !== S.fingerprint(r)), ...gone.map((id) => ({ id, gone: true }))];
+  const toSend = ({ out, sent, low }) => [...out.filter((r) => sent[r.id] !== S.fingerprint(r)), ...low];
 
   // One batch of neutral scores while the AI has nothing else to do, best
   // videos first. background.js calls it; true means it ran a batch and has
@@ -203,7 +218,7 @@
   const asked = new Set(); // no answer this session: not again
   let asking = false;
   async function neutralBatch() {
-    if (!SERVER || asking || running) return false;
+    if (!SERVER || asking || running || aiDownSince) return false;
     asking = true;
     let started = false;
     try {
@@ -238,8 +253,11 @@
           else asked.add(v.id);
         }
         await browser.storage.local.set(entries);
+        sendWhenReady().catch((e) => console.warn("sharing", e));
       } catch (e) {
-        if (!abort.signal.aborted) for (const v of videos) asked.add(v.id);
+        // Cancelled, or the AI is off: these get their turn later.
+        const later = abort.signal.aborted || UNREACHABLE.test(String(e.message || e));
+        if (!later) for (const v of videos) asked.add(v.id);
       }
       return true;
     } finally {
@@ -260,7 +278,9 @@
   let turn = Promise.resolve();
   const inTurn = (job) => (turn = turn.then(job, job));
 
-  let today = { day: "", videos: 0 };
+  // When it last ran and how much went out today are saved: Firefox puts
+  // the background to sleep between uses, which clears its memory.
+  const getRun = async () => (await browser.storage.local.get({ shareRun: {} })).shareRun || {};
   async function send() {
     let share = await getShare();
     if (!SERVER || !share.on || !share.joined || !share.token) return;
@@ -272,36 +292,70 @@
     const { sent } = found;
     const queue = toSend(found);
     const day = new Date().toISOString().slice(0, 10);
-    if (today.day !== day) today = { day, videos: 0 };
+    const run = await getRun();
+    const today = { ...run, day, videos: run.day === day ? run.videos : 0 };
     let done = 0;
+    let stop = false; // no use trying again by itself
     try {
       for (let i = 0; i < queue.length && i < PER_REQUEST * PER_RUN && today.videos < PER_DAY; i += PER_REQUEST) {
         share = await getShare();
         if (!share.on) break;
         const videos = queue.slice(i, i + PER_REQUEST);
         await request("scores", { token: share.token, videos });
-        for (const r of videos) {
-          if (r.gone) delete sent[r.id];
-          else sent[r.id] = S.fingerprint(r);
-        }
+        for (const r of videos) sent[r.id] = r.low ? LOW : S.fingerprint(r);
         done += videos.length;
         today.videos += videos.length;
-        await browser.storage.local.set({ shareSent: sent });
+        await browser.storage.local.set({ shareSent: sent, shareRun: today });
         await setShare({ lastSent: Date.now(), error: null });
       }
     } catch (e) {
       const error = String(e.message || e);
-      await setShare({ error, ...(error === "not joined" ? { joined: false, on: false } : {}) });
+      stop = error === "not joined";
+      await setShare({ error, ...(stop ? { joined: false, on: false } : {}) });
       log({ type: "error", kind: "sharing", error });
     }
-    if (done) log({ type: "shared", videos: done, waiting: queue.length - done });
+    if (done < queue.length && !stop && today.videos < PER_DAY) await planRound();
+    if (!done) return;
+    log({ type: "shared", videos: done, waiting: queue.length - done });
+    // The saved copy of the list lacks these: the next look asks again.
+    const { shared } = await browser.storage.local.get({ shared: null });
+    if (shared) await browser.storage.local.set({ shared: { ...shared, stale: true } });
+  }
+
+  // The first videos go out as soon as they have a neutral score, so you
+  // see it work. After that there's a round every ten minutes, and an alarm
+  // wakes the background for it when no YouTube tab does.
+  const ALARM = "share";
+  const nextRound = async () => Math.max(Date.now(), ((await getRun()).at || 0) + SEND_EVERY_MS);
+  async function planRound() {
+    if (browser.alarms) browser.alarms.create(ALARM, { when: (await nextRound()) + 1000 });
+  }
+  async function sendWhenReady() {
+    const share = await getShare();
+    if (!share.on || !share.joined) return;
+    if (share.lastSent) await planRound();
+    else sendIfDue(true);
+  }
+  if (browser.alarms) {
+    browser.alarms.onAlarm.addListener((alarm) => {
+      if (alarm.name === ALARM) sendIfDue();
+    });
   }
 
   let lastRun = 0;
-  function sendIfDue() {
-    if (!SERVER || Date.now() - lastRun < SEND_EVERY_MS) return;
+  function sendIfDue(now = false) {
+    if (!SERVER || (!now && Date.now() - lastRun < SEND_EVERY_MS)) return;
     lastRun = Date.now();
-    inTurn(send).catch((e) => console.warn("sharing", e));
+    inTurn(async () => {
+      const [run, share] = await Promise.all([getRun(), getShare()]);
+      if (!share.on || !share.joined) return;
+      if (!now && Date.now() - (run.at || 0) < SEND_EVERY_MS) {
+        lastRun = run.at; // the background slept since: due ten minutes after that round
+        return;
+      }
+      await browser.storage.local.set({ shareRun: { ...run, at: Date.now() } });
+      await send();
+    }).catch((e) => console.warn("sharing", e));
   }
 
   // The code you typed while Firefox asks for permission: its prompt can
@@ -330,7 +384,14 @@
       return { ok: true };
     }
     if (!(await consented())) return { ok: false, error: "no permission" };
-    const result = await inTurn(async () => {
+    const result = await join(code, { on: true });
+    if (result.ok) sendIfDue(true);
+    return result;
+  }
+
+  // Joining lets you see everyone's videos. Sharing yours is a separate choice.
+  const join = (code, more) =>
+    inTurn(async () => {
       const share = await getShare();
       const token = share.token || [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
       if (!share.joined) {
@@ -340,15 +401,9 @@
           return { ok: false, error: String(e.message || e) };
         }
       }
-      await setShare({ on: true, joined: true, token, error: null });
+      await setShare({ ...more, joined: true, token, error: null });
       return { ok: true };
     });
-    if (result.ok) {
-      lastRun = 0;
-      sendIfDue();
-    }
-    return result;
-  }
 
   async function shareDelete() {
     await setShare({ on: false });
@@ -357,7 +412,8 @@
       if (!share.token) return { ok: true, removed: 0 };
       try {
         const { removed } = await request("forget", { token: share.token });
-        await browser.storage.local.remove(["share", "shareSent", "shared"]);
+        await changes;
+        await browser.storage.local.remove(["share", "shareSent", "shareRun", "shared"]);
         log({ type: "shared-deleted", videos: removed });
         return { ok: true, removed };
       } catch (e) {
@@ -368,13 +424,15 @@
 
   async function shareStatus() {
     if (!SERVER) return { available: false, on: false, joined: false, sent: 0, waiting: 0, checking: 0, lastSent: null, people: null, error: null };
-    const [share, found, { shared }] = await Promise.all([getShare(), gather(), browser.storage.local.get({ shared: null })]);
+    const [share, found, { shared }, next] = await Promise.all([getShare(), gather(), browser.storage.local.get({ shared: null }), nextRound()]);
+    const waiting = toSend(found).length;
     return {
       available: true,
       on: !!share.on,
       joined: !!share.joined,
-      sent: Object.keys(found.sent).length,
-      waiting: toSend(found).length,
+      sent: Object.values(found.sent).filter((h) => h !== LOW).length,
+      waiting,
+      nextAt: share.on && share.joined && waiting ? next : null, // when they go out
       checking: found.unasked.length, // still to get a neutral score
       lastSent: share.lastSent || null,
       people: shared ? shared.people : null,
@@ -396,25 +454,46 @@
 
   // The whole list is read at once and filtered on this computer, so the
   // server never learns which goals or videos you look for.
+  // The server keeps a "not good" only while someone else lists the video.
+  // For one that's newly listed, yours is told again.
+  async function sayAgain(before, now) {
+    const old = new Set(before.map((v) => v.id));
+    const { shareSent: sent = {} } = await browser.storage.local.get({ shareSent: {} });
+    const again = now.filter((v) => !old.has(v.id) && sent[v.id] === LOW);
+    if (!again.length) return;
+    for (const v of again) delete sent[v.id];
+    await browser.storage.local.set({ shareSent: sent });
+  }
   let reading = null;
   async function readShared(force) {
+    const share = await getShare();
+    if (!share.joined || !share.token) return { shared: null, error: "not joined" };
     const { shared } = await browser.storage.local.get({ shared: null });
-    if (!force && shared && Date.now() - shared.at < READ_EVERY_MS) return { shared, error: null };
+    const keep = shared && shared.videos.length ? READ_EVERY_MS : READ_EMPTY_MS;
+    if (!force && shared && !shared.stale && Date.now() - shared.at < keep) return { shared, error: null };
     try {
       const videos = [];
       let next = null;
       let people = 0;
       do {
-        const page = await request(`videos${next ? `?after=${encodeURIComponent(next)}` : ""}`);
+        const page = await request("videos", { token: share.token, ...(next ? { after: next } : {}) });
         videos.push(...page.videos);
         people = page.people;
         next = page.next;
       } while (next && videos.length < MAX_VIDEOS);
       const fresh = { at: Date.now(), people, videos: videos.slice(0, MAX_VIDEOS) };
       await browser.storage.local.set({ shared: fresh });
+      if (shared) inTurn(() => sayAgain(shared.videos, fresh.videos));
       return { shared: fresh, error: null };
     } catch (e) {
-      return { shared, error: String(e.message || e) };
+      const error = String(e.message || e);
+      if (error === "not joined") {
+        // The server doesn't know this Sprout (any more).
+        await setShare({ joined: false, on: false, error });
+        await browser.storage.local.remove("shared");
+        return { shared: null, error };
+      }
+      return { shared, error };
     }
   }
 
@@ -441,6 +520,7 @@
     if (msg.type === "shareStatus") return shareStatus();
     if (msg.type === "sharePreview") return sharePreview();
     if (msg.type === "shareSet") return shareSet(msg);
+    if (msg.type === "shareJoin") return join(msg.code);
     if (msg.type === "shareDelete") return shareDelete();
     if (msg.type === "sharedVideos") return sharedVideos(msg);
     return undefined;

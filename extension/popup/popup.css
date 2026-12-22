@@ -383,7 +383,13 @@ button:disabled {
   gap: 4px;
   margin: 8px 2px 0;
 }
+.share-code form {
+  display: flex;
+  gap: 6px;
+}
 .share-code input {
+  flex: 1;
+  min-width: 0;
   padding: 6px 8px;
   border: 1px solid var(--line);
   border-radius: 6px;

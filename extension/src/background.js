@@ -56,8 +56,6 @@ const ms = (ns) => (typeof ns === "number" ? Math.round(ns / 1e6) : null);
 // Ollama refuses requests whose Origin it does not know, and a Firefox
 // extension's origin is a random moz-extension:// address. Dropping the
 // header for requests to Ollama avoids having to configure Ollama.
-// YouTube's Android app identity, used only for the transcript fallback.
-const ANDROID_CLIENT = { clientName: "ANDROID", clientVersion: "20.10.38", androidSdkVersion: 30, hl: "en", gl: "US" };
 async function installOriginRule() {
   if (!browser.declarativeNetRequest) return;
   try {
@@ -73,28 +71,6 @@ async function installOriginRule() {
           },
           condition: {
             requestDomains: ["localhost", "127.0.0.1"],
-            resourceTypes: ["xmlhttprequest"],
-          },
-        },
-        // Transcript fallback (see fetchTranscript): only the extension's
-        // own requests (tabIds -1), never YouTube's.
-        {
-          id: 2,
-          priority: 1,
-          action: {
-            type: "modifyHeaders",
-            requestHeaders: [
-              { header: "origin", operation: "set", value: "https://www.youtube.com" },
-              {
-                header: "user-agent",
-                operation: "set",
-                value: `com.google.android.youtube/${ANDROID_CLIENT.clientVersion} (Linux; U; Android 14) gzip`,
-              },
-            ],
-          },
-          condition: {
-            urlFilter: "||www.youtube.com/youtubei/v1/player",
-            tabIds: [-1],
             resourceTypes: ["xmlhttprequest"],
           },
         },
@@ -635,7 +611,26 @@ async function fetchWithTimeout(url, { signal, ...init } = {}) {
   }
 }
 
+// Video pages opened in the background are limited per day, so Sprout
+// stays a light visitor (each is one ordinary page load, like opening the
+// video). The best candidates come first anyway: Sage takes the highest
+// scores first and full checks the videos about to be hidden. Past the
+// limit, checks still run on the card and the thumbnail.
+const PAGE_FETCHES_PER_DAY = 150;
+let pageBudget = null; // { day, n }
+async function takePageFetch() {
+  const day = new Date().toISOString().slice(0, 10);
+  if (!pageBudget) pageBudget = (await browser.storage.local.get({ pageFetches: null })).pageFetches;
+  if (!pageBudget || pageBudget.day !== day) pageBudget = { day, n: 0 };
+  if (pageBudget.n >= PAGE_FETCHES_PER_DAY) return false;
+  pageBudget.n++;
+  if (pageBudget.n === PAGE_FETCHES_PER_DAY) log({ type: "page-limit", limit: PAGE_FETCHES_PER_DAY });
+  browser.storage.local.set({ pageFetches: pageBudget });
+  return true;
+}
+
 async function fetchVideoPage(id, signal) {
+  if (!(await takePageFetch())) return null;
   const res = await fetchWithTimeout(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`, {
     credentials: "include",
     signal,
@@ -645,14 +640,10 @@ async function fetchVideoPage(id, signal) {
   return details.description || details.category || details.tags.length ? details : null;
 }
 
-// Transcripts. The caption link on the web page now usually needs a
-// "proof of origin" token that only YouTube's own player can make, and
-// without it YouTube answers with an empty body. So when that happens we
-// ask YouTube's API the way the Android app does, whose caption links
-// don't need the token. Returns { text, status } so the log can say which
-// way worked and why a transcript is missing.
-let webCaptionsEmpty = 0; // after a few empty answers, go straight to the Android way
-
+// Transcripts: only the caption link on the video's own web page. It now
+// usually needs a token that only YouTube's player can make, so it's
+// often empty. (An earlier fallback posed as YouTube's Android app; it was
+// never switched on and is removed, since it bent YouTube's terms.)
 async function readCaptions(url, signal, init = {}) {
   if (!url || !/^https:\/\/www\.youtube\.com\/api\/timedtext/.test(url)) return null;
   const res = await fetchWithTimeout(`${url}&fmt=json3`, { ...init, signal });
@@ -671,48 +662,14 @@ async function readCaptions(url, signal, init = {}) {
   }
 }
 
-async function androidCaptionUrl(id, signal) {
-  const res = await fetchWithTimeout("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
-    method: "POST",
-    credentials: "omit",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ context: { client: ANDROID_CLIENT }, videoId: id }),
-    signal,
-  });
-  if (!res) return null;
-  try {
-    const data = await res.json();
-    const tracks = data && data.captions && data.captions.playerCaptionsTracklistRenderer
-      ? data.captions.playerCaptionsTracklistRenderer.captionTracks
-      : null;
-    return F.pickCaptionUrl(tracks);
-  } catch (e) {
-    return null;
-  }
-}
-
 async function fetchTranscript(id, webUrl, signal) {
   if (!webUrl) return { text: "", status: "no captions" };
-  if (webCaptionsEmpty < 3 || !(await browser.storage.sync.get({ androidTranscripts: false })).androidTranscripts) {
-    const web = await readCaptions(webUrl, signal, { credentials: "include" });
-    if (web) {
-      webCaptionsEmpty = 0;
-      return { text: web, status: "web" };
-    }
-    if (web === "") webCaptionsEmpty++;
-  }
-  if (signal && signal.aborted) return { text: "", status: "cancelled" };
-  // The Android route makes the extension look like YouTube's app to skip
-  // YouTube's token check, so it stays off unless Tom turns it on.
-  const { androidTranscripts } = await browser.storage.sync.get({ androidTranscripts: false });
-  if (!androidTranscripts) return { text: "", status: "web empty (YouTube wants its token), Android route off" };
-  const url = await androidCaptionUrl(id, signal);
-  if (url === null) return { text: "", status: "web empty, android request failed" };
-  if (!url) return { text: "", status: "web empty, android has no captions" };
-  const text = await readCaptions(url, signal, { credentials: "omit" });
-  if (text) return { text, status: "android" };
-  return { text: "", status: text === "" ? "web and android empty (token needed?)" : "android caption request failed" };
+  const web = await readCaptions(webUrl, signal, { credentials: "include" });
+  if (web) return { text: web, status: "web" };
+  return { text: "", status: web === "" ? "web empty (YouTube wants its token)" : "caption request failed" };
 }
+// The old setting for the removed Android route.
+if (browser.storage.sync.remove) browser.storage.sync.remove("androidTranscripts").catch(() => {});
 
 let visionWorks = true; // set false if the model refuses images
 async function fetchThumbnail(id, signal) {
@@ -1755,6 +1712,10 @@ if (browser.runtime.onInstalled) {
   browser.runtime.onInstalled.addListener((d) => {
     installInfo = { temporary: !!d.temporary, reason: d.reason, previousVersion: d.previousVersion || null };
     log({ type: "installed", version: browser.runtime.getManifest().version, ...installInfo });
+    // Which browser and version, so a minimum version can be checked.
+    if (browser.runtime.getBrowserInfo) {
+      browser.runtime.getBrowserInfo().then((b) => log({ type: "browser", name: b.name, version: b.version, buildID: b.buildID })).catch(() => {});
+    }
     browser.storage.local.set({ install: { ...installInfo, at: Date.now() } });
   });
 }

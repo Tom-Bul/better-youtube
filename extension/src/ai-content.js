@@ -194,7 +194,7 @@
       }
       apply(card, info.id);
       if (!lookedUp.has(info.id)) {
-        if (!lookingUp.has(info.id)) toLookUp.set(info.id, info);
+        if (!lookingUp.has(info.id)) toLookUp.set(info.id, { ...info, shownOn: BYT_LIBRARY.publicPlace(card, location.pathname) });
         continue;
       }
       // Phase 2: the AI checks what has no final score. Unscored videos go

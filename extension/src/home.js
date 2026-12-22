@@ -8,20 +8,20 @@
 (function () {
   const ROOT_ID = "byt-home";
   const SHELVES = [
-    { key: "deep", title: "Deep dives", note: "Lectures, documentaries, long talks", test: (it) => kind(it) === "deep" },
-    { key: "learn", title: "Learning", note: "Teaches a skill or explains something", test: (it) => kind(it) === "learn" },
-    { key: "news", title: "News", note: "News and commentary", test: (it) => kind(it) === "news" },
-    { key: "light", title: "Fun", note: "Entertainment, for when you want a break", test: (it) => kind(it) === "light" },
-    { key: "gaming", title: "Gaming", note: "Games and game culture", test: (it) => kind(it) === "gaming" },
+    { key: "learn", title: "Learn", note: "Understand how something works", test: (it) => kind(it) === "learn" },
+    { key: "make", title: "Make", note: "See how it's done, and try it", test: (it) => kind(it) === "make" },
+    { key: "think", title: "Think", note: "Ideas to chew on", test: (it) => kind(it) === "think" },
+    { key: "news", title: "News", note: "What just happened", test: (it) => kind(it) === "news" },
+    { key: "light", title: "Fun", note: "Films, games and comedy, for a break", test: (it) => kind(it) === "light" },
     { key: "music", title: "Music", note: "Songs, albums, mixes", test: (it) => isMusic(it) },
   ];
   const FILTERS = [
     { key: "all", label: "All" },
-    { key: "deep", label: "Deep dives", icon: "deep" },
-    { key: "learn", label: "Learning", icon: "learn" },
+    { key: "learn", label: "Learn", icon: "learn" },
+    { key: "make", label: "Make", icon: "make" },
+    { key: "think", label: "Think", icon: "think" },
     { key: "news", label: "News", icon: "news" },
     { key: "light", label: "Fun", icon: "light" },
-    { key: "gaming", label: "Gaming", icon: "gaming" },
     { key: "music", label: "Music", icon: "music" },
     { key: "liked", label: "Rated up" },
   ];
@@ -61,6 +61,8 @@
     { view: "home", source: "mine", filter: "all", goal: "", sub: "", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
     JSON.parse(sessionStorage.getItem("byt-home") || "{}")
   );
+  // A filter from before the categories changed (deep dives, gaming).
+  if (!FILTERS.some((f) => f.key === state.filter)) state.filter = "all";
   const saveState = () => sessionStorage.setItem("byt-home", JSON.stringify({ ...state, shown: PAGE, feedOnly: false }));
 
   const isMusic = (it) => !!it.verdict && (it.verdict.music || it.verdict.kind === "music");
@@ -152,11 +154,12 @@
       state.source = "mine";
       return;
     }
+    everyone.status = status;
     if (state.source !== "everyone") return; // the server is only asked once you look
     const answer = await browser.runtime.sendMessage({ type: "sharedVideos", force: !!force }).catch(() => null);
     if (!answer) return;
     everyone.error = answer.ok ? null : answer.error || "offline";
-    if (answer.ok || !everyone.at) {
+    if (answer.ok || !everyone.at || answer.error === "not joined") {
       everyone.items = answer.items || [];
       everyone.people = answer.people || (status && status.people) || 0;
       everyone.goals = goalsFrom(everyone.items);
@@ -613,8 +616,8 @@
       return h(
         "div",
         { className: "byt-home-empty" },
-        h("h2", null, everyone.error ? "Everyone's videos didn't load" : "Nothing shared yet"),
-        h("p", null, everyone.error ? sayError(everyone.error) : "Videos appear here once Sprouts start sharing. You can share yours in Sprout's panel.")
+        h("h2", null, notJoined() ? "Join to see everyone's videos" : everyone.error ? "Everyone's videos didn't load" : sharing() ? "Videos are on their way" : "Nothing shared yet"),
+        h("p", null, everyone.error ? sayError(everyone.error) : sharing() ? sayComing(everyone.status) : "Videos appear here once Sprouts start sharing. You can share yours in Sprout's panel.")
       );
     }
     if (!shelves.length && state.goal) {
@@ -649,10 +652,22 @@
         : null;
     return h("div", null, early, top, shelves);
   }
+  const notJoined = () => everyone.error === "not joined";
+  const sharing = () => !!(everyone.status && everyone.status.on && everyone.status.joined);
+  // Sharing is on, but nothing is on the list yet.
+  function sayComing({ waiting, nextAt, checking }) {
+    if (waiting && nextAt) {
+      const at = new Date(nextAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      return `${waiting === 1 ? "1 of your videos is" : `${waiting} of your videos are`} ready and will be shared around ${at}. After that, you'll see ${waiting === 1 ? "it" : "them"} here.`;
+    }
+    if (checking) return "Your AI is giving your good videos a fair score first. The ones that pass will appear here.";
+    return "Sharing is on. Good videos appear here after YouTube has shown them to you and your AI has checked them.";
+  }
   // The shared list's short error codes, in words.
   function sayError(code) {
     return (
       {
+        "not joined": "Type the join code you were given in Sprout's panel, under Share with everyone. Sharing your own videos is up to you.",
         offline: "Couldn't reach the shared list. Check your internet and try again in a bit.",
         "slow down": "Too many requests at once. It'll try again on its own in a few minutes.",
       }[code] || "Something went wrong reaching the shared list. It'll try again on its own."
@@ -802,7 +817,9 @@
       ? goals.length
         ? `You've grown most in ${cap(goals[0].theme)} lately. Here's where to go next.`
         : "What do you want to grow in today?"
-      : everyone.error && !everyone.items.length
+      : notJoined()
+        ? "The good videos other Sprouts found."
+        : everyone.error && !everyone.items.length
         ? "Couldn't reach everyone's videos right now. Your own are one click away."
         : everyone.people > 1
           ? `Shared by ${everyone.people} Sprouts. Best scores first.`
@@ -1117,7 +1134,15 @@
     if (!document.hidden && onHome()) show(false);
   });
 
-  browser.storage.onChanged.addListener((changes, area) => {
+  browser.storage.onChanged.addListener(async (changes, area) => {
+    // Your first videos just went out while you look at the empty list.
+    const list = area === "local" && changes.shared && changes.shared.newValue;
+    const joined = area === "local" && changes.share && changes.share.newValue && changes.share.newValue.joined && notJoined();
+    if (((list && list.stale) || joined) && everyoneOn() && !everyone.items.length && document.getElementById(ROOT_ID)) {
+      await loadShared(false);
+      useSource();
+      render();
+    }
     if (area !== "sync") return;
     const next = { ...settings };
     for (const [key, change] of Object.entries(changes)) next[key] = change.newValue;
