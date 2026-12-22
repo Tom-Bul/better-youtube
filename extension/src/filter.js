@@ -5,7 +5,7 @@
   const DEFAULT_MODEL = "gemma4:e2b-it-qat";
   // The slower, better model that checks videos again when the fast one
   // has nothing to do, best scores first.
-  const DEFAULT_REVIEW_MODEL = "gemma4:12b";
+  const DEFAULT_REVIEW_MODEL = "gemma4:e4b-it-qat";
   // Bump when the prompt or answer format changes, so old scores are redone.
   // Saved scores live in storage.local under "s<version>:<videoId>".
   const SCORE_VERSION = 6;

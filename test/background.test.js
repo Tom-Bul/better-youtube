@@ -46,7 +46,7 @@ function start({ local = {}, sync = {}, slow, kind = "light", tags = null } = {}
     if (url.includes("/api/chat")) {
       const body = JSON.parse(init.body);
       const deep = /full check of one video/.test(body.messages[0].content);
-      if (body.model === "gemma4:12b") reviewOrder.push(body.messages[1].content.match(/v0: "([^"]*)"/)[1].toLowerCase());
+      if (body.model === "gemma4:e4b-it-qat") reviewOrder.push(body.messages[1].content.match(/v0: "([^"]*)"/)[1].toLowerCase());
       await step(deep ? "model" : `card:${body.model}`);
       const keys = Object.keys(body.format.properties);
       const answer = (k) => (k === "themes" ? ["Roman History", "roman history", "Guitar!"] : k.startsWith("g") ? "history" : kind);
@@ -254,16 +254,16 @@ test("the review model re-checks the best scores first once the fast one is idle
     "lib:top": { id: "top", title: "Top" },
     "lib:mid": { id: "mid", title: "Mid" },
   };
-  const app = start({ local, kind: "learn:high", tags: [{ name: "gemma4:12b" }] });
+  const app = start({ local, kind: "learn:high", tags: [{ name: "gemma4:e4b-it-qat" }] });
   await until(() => ["top", "mid", "low"].every((id) => app.local[`s6:${id}`].refined));
-  assert.strictEqual(app.local["s6:top"].refined, "gemma4:12b");
+  assert.strictEqual(app.local["s6:top"].refined, "gemma4:e4b-it-qat");
   assert.strictEqual(app.local["s6:top"].kind, "learn");
   assert.strictEqual(app.local["s6:top"].fast, "deep");
   const order = app.reviewOrder.slice(0, 3);
   assert.strictEqual(order.join(), "top,mid,low");
   // A reviewed score stays put when looked up with the fast model.
   const { verdicts } = await app.send("lookup", { id: "top", title: "Top" });
-  assert.strictEqual(verdicts.top.refined, "gemma4:12b");
+  assert.strictEqual(verdicts.top.refined, "gemma4:e4b-it-qat");
   const st = await app.listener({ type: "reviewStatus" }, {});
   assert.strictEqual(st.done, 3);
   assert.strictEqual(st.left, 0); // below 5 and music are skipped
@@ -295,10 +295,10 @@ test("your kind and the bigger model's score are never undone by the fast model"
   assert.strictEqual(app.local["s6:k"].kind, "learn");
   assert.strictEqual(app.local["fb:k"].kind, "learn"); // and it teaches the prompt
 
-  const refined = { score: 9, kind: "deep", refined: "gemma4:12b", model: "gemma4:12b", t: 1 };
+  const refined = { score: 9, kind: "deep", refined: "gemma4:e4b-it-qat", model: "gemma4:e4b-it-qat", t: 1 };
   const app2 = start({ local: { "s6:r": refined, "s5:old": { score: 2, user: "hide", t: 1 } } });
   const again = await app2.send("classify", { id: "r", title: "R" });
-  assert.strictEqual(again.verdicts.r.refined, "gemma4:12b");
+  assert.strictEqual(again.verdicts.r.refined, "gemma4:e4b-it-qat");
   assert.ok(!app2.calls.some((c) => c.startsWith("card")));
   await until(() => app2.local["s6:old"]); // a new prompt version keeps your marks
   assert.strictEqual(app2.local["s6:old"].user, "hide");
@@ -307,7 +307,7 @@ test("your kind and the bigger model's score are never undone by the fast model"
 test("your marks survive every path: re-score, model switch, restarts, checks and reviews", async () => {
   const local = { "lib:k": { id: "k", title: "Dune: The Darkest Possible Future", channel: "Quinn's Ideas" } };
   const sync = {};
-  const app = start({ local, sync, kind: "deep:mid", tags: [{ name: "gemma4:12b" }] });
+  const app = start({ local, sync, kind: "deep:mid", tags: [{ name: "gemma4:e4b-it-qat" }] });
   const v = { id: "k", title: "Dune: The Darkest Possible Future", channel: "Quinn's Ideas" };
   const h = { id: "h", title: "Hidden one", channel: "X" };
   await app.send("lookup", v, h);

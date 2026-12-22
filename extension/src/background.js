@@ -1037,7 +1037,7 @@ async function benchmark(models, strictness) {
 }
 
 // ---------- Review pass ----------
-// A slower, better model (gemma4:12b by default) checks videos again with
+// A slower, better model (gemma4:e4b-it-qat by default; gemma4:12b was too heavy for a 16 GB Air) checks videos again with
 // everything a full check sees, once the fast model has nothing to do:
 // best scores first, so what the home page shows is checked first. Any
 // on-screen work stops it at once (it's picked up again later), and it
@@ -1545,7 +1545,7 @@ if (!globalThis.BYT_REVIEW_TIMING) {
 // check and yours doesn't; library and watch records are merged.
 async function importBackup(file) {
   const data = file && file.app === "better-youtube" && file.data;
-  if (!data || typeof data !== "object") return { ok: false, error: "not a Better YouTube backup" };
+  if (!data || typeof data !== "object") return { ok: false, error: "not a Sprout backup" };
   await memoryLoaded;
   const all = await browser.storage.local.get(null);
   const out = {};

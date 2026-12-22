@@ -57,7 +57,7 @@
     showScores: true, // small score badge on each card and a status chip
     myHome: false, // youtube.com home shows your shelves and library (home.js)
     reviewOn: true, // a slower, better model re-checks videos when the fast one is idle
-    reviewModel: "gemma4:12b",
+    reviewModel: "gemma4:e4b-it-qat",
   };
 
   const DEFAULTS = {
