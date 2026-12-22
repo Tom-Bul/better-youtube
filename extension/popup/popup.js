@@ -10,7 +10,7 @@ function save(key, value) {
 const STRICTNESS_TEXT = {
   lenient: { name: "Relaxed", hint: () => "Only clear junk goes: rage-bait, drama, clickbait, pranks." },
   balanced: { name: "Balanced", hint: () => "Junk goes, and so do low-effort fun and news. Good ones stay." },
-  strict: { name: "Growth only", hint: () => "Only learn, make and think stay. Fun, games and news are filtered too. Music has its own switch on YouTube, next to the search bar." },
+  strict: { name: "Growth only", hint: () => "Only learn, make and think stay. Fun and news are filtered too. Music has its own switch on YouTube, next to the search bar." },
 };
 const MODE_HINT = {
   hide: "Gone from the page. Click the counter in the corner to peek at them.",
