@@ -593,10 +593,10 @@ let lastError = null;
 
 // ---------- Full check ----------
 // The video's own page has what the card doesn't: the full description,
-// the uploader's tags, YouTube's category and the captions. Together with
-// the thumbnail (read by the model's vision) they go into one more, slower
-// look at the video, run in the background with your normal YouTube
-// session, one video at a time.
+// the uploader's tags and YouTube's category. A full check is one more,
+// slower look at the video with its thumbnail (read by the model's vision),
+// one video at a time in the background. The page is opened, with your
+// normal YouTube session, only when it could change the result.
 const FETCH_TIMEOUT_MS = 8000;
 async function fetchWithTimeout(url, { signal, ...init } = {}) {
   const abort = new AbortController();
@@ -1346,8 +1346,6 @@ async function runNextReview() {
   if (await recheckOld()) return; // old scores, sorted into the new categories
   if (await scoutVote(false)) return; // a full batch of Scout's second votes
   if (await backfillGoals()) return; // ran one; pump comes back here
-  // Sage's second looks open the video's page: with none left for today,
-  // they wait for tomorrow instead of looking with less.
   // Sage no longer needs a video page for each look (see deepCheck), so it
   // keeps working after the day's pages are used up.
   reviewStarting = true;

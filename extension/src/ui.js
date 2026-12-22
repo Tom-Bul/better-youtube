@@ -229,7 +229,7 @@
     const by = v.refined
       ? `\nChecked again by ${SAGE}, the deeper AI.${earlier(v)}`
       : markOf(v) === "scout"
-      ? `\nScored by ${SCOUT}, the quick AI${v.deep ? ", with the video page, transcript and thumbnail" : ""}.`
+      ? `\nScored by ${SCOUT}, the quick AI${v.deep ? (v.page ? ", with the video page and thumbnail" : v.thumbnail ? ", with the thumbnail" : "") : ""}.`
       : "";
     const depth = v.checking && !v.refined ? `${by}\n${SAGE} is taking a closer look…` : by;
     return `${head}: ${why(v)}${depth}\nPoint at it for − / + and more.`;
