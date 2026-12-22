@@ -46,3 +46,14 @@ test("labelForScore only learns from clear scores", () => {
   assert.strictEqual(Q.labelForScore(5), null);
   assert.strictEqual(Q.labelForScore(3), null);
 });
+
+test("music is known from the title or channel before the AI is asked", () => {
+  const Qm = require("../extension/src/quick.js");
+  const music = (title, channel = "") => !!(Qm.quickVerdict(null, { title, channel }) || {}).music;
+  assert.ok(music("Desert Chant Suite | Dune: Part Three (Original Soundtrack) by Hans Zimmer"));
+  assert.ok(music("A Time of Quiet Between the Storms | 1 hour loop"));
+  assert.ok(music("Haruki Murakami Jazz (Playlist)"));
+  assert.ok(music("Alive", "BLUME - Topic"));
+  assert.ok(!music("How Hans Zimmer Created the Score for 'Dune: Part Three'"));
+  assert.ok(!music("Why Ethiopian Music Sounds Like Nowhere Else"));
+});
