@@ -33,8 +33,10 @@ function area(store) {
 }
 
 // slow: which step of the full check takes long ("page", "transcript", "model").
-function start({ local = {}, sync = {}, slow, score = 4 } = {}) {
+function start({ local = {}, sync = {}, slow, kind = "light", tags = null, noLines = false, down = null } = {}) {
   const calls = [];
+  const formats = [];
+  const reviewOrder = [];
   let listener;
   const fetch = async (url, init = {}) => {
     url = String(url);
@@ -42,12 +44,25 @@ function start({ local = {}, sync = {}, slow, score = 4 } = {}) {
       calls.push(name);
       await sleep(slow === name ? 1500 : ms, init.signal);
     };
+    if (down && down.now && url.includes("localhost:11434")) throw new TypeError("NetworkError when attempting to fetch resource.");
+    if (url.includes("/api/version")) return { ok: true, json: async () => ({ version: "test" }) };
     if (url.includes("/api/chat")) {
       const body = JSON.parse(init.body);
       const deep = /full check of one video/.test(body.messages[0].content);
+      if (body.model === "gemma4:e4b-it-qat") reviewOrder.push(body.messages[1].content.match(/v0: "([^"]*)"/)[1].toLowerCase());
       await step(deep ? "model" : `card:${body.model}`);
+      formats.push(body.format ? "json" : "lines");
+      if (!body.format) {
+        // Plain lines, as the prompt asks; a model that can't follow them babbles.
+        const n = body.messages[1].content.match(/^v\d+:/gm).length;
+        const lines = [...Array(n).keys()].map((i) => `v${i} ${kind} history`);
+        if (deep) lines.push("themes: Roman History, roman history, Guitar!");
+        const content = noLines ? "Sure! Here is what I think about these videos." : lines.join("\n");
+        return { ok: true, json: async () => ({ message: { content } }) };
+      }
       const keys = Object.keys(body.format.properties);
-      const content = JSON.stringify(Object.fromEntries(keys.map((k) => [k, score])));
+      const answer = (k) => (k === "themes" ? ["Roman History", "roman history", "Guitar!"] : k.startsWith("g") ? "history" : kind);
+      const content = JSON.stringify(Object.fromEntries(keys.map((k) => [k, answer(k)])));
       return { ok: true, json: async () => ({ message: { content } }) };
     }
     if (url.includes("timedtext")) {
@@ -60,9 +75,11 @@ function start({ local = {}, sync = {}, slow, score = 4 } = {}) {
       return { ok: true, text: async () => PAGE };
     }
     if (url.includes("ytimg")) return { ok: true, arrayBuffer: async () => new ArrayBuffer(4) };
+    if (url.includes("/api/tags") && tags) return { ok: true, json: async () => ({ models: tags }) };
     return { ok: true, json: async () => ({ videos: [] }) };
   };
   const context = vm.createContext({
+    BYT_REVIEW_TIMING: { idle: 0, rest: 0 },
     console, setTimeout, clearTimeout, AbortController, AbortSignal, btoa, fetch, URL,
     browser: {
       storage: { local: area(local), sync: area(sync) },
@@ -74,11 +91,11 @@ function start({ local = {}, sync = {}, slow, score = 4 } = {}) {
       tabs: { sendMessage: async () => {} },
     },
   });
-  for (const f of ["filter.js", "quick.js", "background.js"]) {
+  for (const f of ["filter.js", "library.js", "quick.js", "background.js"]) {
     vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
   }
   const send = (type, ...videos) => listener({ type, videos }, { tab: { id: 1 } });
-  return { send, calls, local, sync };
+  return { send, calls, formats, local, sync, reviewOrder, listener: (...a) => listener(...a) };
 }
 
 const video = (id) => ({ id, title: `Thing ${id}`, channel: `Channel ${id}` });
@@ -106,9 +123,9 @@ test("scores from another model show at once but are scored again", async () => 
   const local = {
     "s6:old": { score: 8, t: 1 }, // saved before scores named their model
     "s6:voted": { score: 1, user: "junk", t: 1 },
-    "s6:new": { score: 9, model: "gemma4:x", t: 1 },
+    "s6:new": { score: 9, kind: "deep", model: "gemma4:x", t: 1 },
   };
-  const app = start({ local, sync: { model: "gemma4:x" }, score: 0 });
+  const app = start({ local, sync: { model: "gemma4:x" }, kind: "junk" });
   const answer = await app.send("lookup", video("old"), video("voted"), video("new"));
   assert.strictEqual(answer.quick.old.score, 8);
   assert.strictEqual(answer.verdicts.old, undefined);
@@ -116,23 +133,305 @@ test("scores from another model show at once but are scored again", async () => 
   assert.strictEqual(answer.verdicts.new.score, 9);
 
   const again = await app.send("classify", video("old"), video("voted"), video("new"));
-  assert.deepStrictEqual(app.calls, ["card:gemma4:x"]);
-  assert.strictEqual(again.verdicts.old.score, 0);
+  assert.deepStrictEqual(app.calls.filter((c) => c.startsWith("card")), ["card:gemma4:x"]); // full checks may run too
+  assert.strictEqual(again.verdicts.old.score, 1);
+  assert.strictEqual(again.verdicts.old.kind, "junk");
   assert.strictEqual(local["s6:old"].model, "gemma4:x");
   assert.strictEqual(local["s6:voted"].score, 1);
 });
 
-test("scores from before 0.8.1 stay final on the original model", async () => {
-  const app = start({ local: { "s6:old": { score: 8, t: 1 } } });
+test("scores sorted into a kind stay final on their model", async () => {
+  const app = start({ local: { "s6:old": { score: 9, kind: "deep", t: 1 } }, sync: { model: "gemma3:4b" } });
   const { verdicts } = await app.send("classify", video("old"));
-  assert.strictEqual(verdicts.old.score, 8);
+  assert.strictEqual(verdicts.old.score, 9);
   assert.deepStrictEqual(app.calls, []);
+});
+
+test("number scores from before kinds show at once, then get a kind", async () => {
+  const app = start({ local: { "s6:old": { score: 6, t: 1 } }, kind: "gaming" });
+  const looked = await app.send("lookup", video("old"));
+  assert.strictEqual(looked.quick.old.score, 6);
+  const { verdicts } = await app.send("classify", video("old"));
+  assert.strictEqual(verdicts.old.kind, "gaming");
+  assert.strictEqual(verdicts.old.score, 4);
 });
 
 test("a channel's average only counts for the model that gave it", async () => {
   const stats = { n: 6, sum: 48, sumSq: 384 };
-  const same = start({ local: { "ch6:channel a": stats } });
+  const same = start({ local: { "ch7:channel a": stats }, sync: { model: "gemma3:4b" } });
   assert.strictEqual((await same.send("lookup", video("a"))).verdicts.a.fromChannel, true);
-  const other = start({ local: { "ch6:channel a": stats }, sync: { model: "gemma4:x" } });
+  const other = start({ local: { "ch7:channel a": stats }, sync: { model: "gemma4:x" } });
   assert.strictEqual((await other.send("lookup", video("a"))).verdicts.a, undefined);
+});
+
+test("the library remembers what was seen and watched", async () => {
+  const app = start({ kind: "deep" });
+  const card = { ...video("a"), duration: "12:30", meta: "1.2M views, 3 days ago" };
+  await app.send("classify", card);
+  await app.listener({ type: "lookup", videos: [card] }, { tab: { id: 1 }, url: "https://www.youtube.com/" });
+  await app.listener({ type: "lookup", videos: [card] }, { tab: { id: 1 }, url: "https://www.youtube.com/watch?v=x" });
+  await app.listener({ type: "watch", report: { id: "a", opened: true, pos: 700, duration: 750, played: 690, title: "Thing a" } }, {});
+  await app.listener({ type: "watch", report: { id: "z", opened: true, pos: 10, duration: 600, played: 10, title: "Direct", channel: "C", durationText: "10:00" } }, {});
+  const all = await app.listener({ type: "library" }, {});
+  const rec = app.local["lib:a"];
+  assert.strictEqual(rec.durationSec, 750);
+  assert.strictEqual(rec.views, 1200000);
+  assert.strictEqual(JSON.stringify(rec.where), JSON.stringify({ home: 1, sidebar: 1 }));
+  assert.strictEqual(app.local["watch:a"].done, true);
+  assert.strictEqual(app.local["lib:z"].lastWhere, "direct");
+  assert.strictEqual(all.total, 2);
+  assert.strictEqual(all.items[0].id, "a"); // scored deep, so first
+  assert.strictEqual(all.items[0].verdict.kind, "deep");
+  const unwatched = await app.listener({ type: "library", unwatchedOnly: true }, {});
+  assert.strictEqual(unwatched.items.map((v) => v.id).join(), "z");
+});
+
+test("full checks save themes, and good videos rank them into goals", async () => {
+  const app = start({ kind: "deep:high" });
+  for (const id of ["a", "b"]) {
+    const card = { ...video(id), duration: "20:00" };
+    await app.send("lookup", card);
+    await app.send("classify", card);
+  }
+  await until(() => app.local["s6:a"] && app.local["s6:a"].themes && app.local["s6:b"] && app.local["s6:b"].themes);
+  assert.strictEqual(app.local["s6:a"].themes.join("|"), "roman history|guitar");
+  await app.listener({ type: "watch", report: { id: "a", opened: true, pos: 1190, duration: 1200, played: 1190 } }, {});
+  await app.listener({ type: "feedback", video: video("b"), vote: "good" }, {});
+  assert.strictEqual(app.local["s6:b"].themes.length, 2); // a 👍 keeps the themes
+  const { themes } = await app.listener({ type: "themes" }, {});
+  assert.strictEqual(themes.length, 1);
+  assert.strictEqual(themes[0].theme, "history");
+  assert.strictEqual(themes[0].videos, 2);
+  assert.strictEqual(themes[0].weight, 4 + 3); // watched (1+1+2) + liked (1+2)
+  assert.strictEqual(themes[0].sub.map((t) => t.theme).join(), "roman history,guitar");
+  assert.strictEqual(app.local["lib:a"].category !== undefined, true);
+});
+
+test("adjust: nudge, kind, hide, hide a channel, reset and undo", async () => {
+  const local = { "s6:a": { score: 4, kind: "light", quality: "mid", model: "gemma4:e2b-it-qat", t: 1 } };
+  const app = start({ local });
+  const a = { id: "a", title: "Thing a", channel: "Chan" };
+  const adjust = (m) => app.listener({ type: "adjust", video: a, ...m }, { tab: { id: 1 } });
+
+  let { verdict } = await adjust({ action: "nudge", delta: 1 });
+  assert.strictEqual(verdict.score, 5);
+  assert.strictEqual(verdict.user, "up");
+  assert.strictEqual(verdict.kind, "light");
+  assert.strictEqual(verdict.ai.score, 4);
+  assert.ok(app.local["fb:a"]);
+
+  ({ verdict } = await adjust({ action: "kind", kind: "learn" }));
+  assert.strictEqual(verdict.kind, "learn");
+  assert.strictEqual(verdict.score, 5); // your own score stays
+
+  const before = verdict;
+  ({ verdict } = await adjust({ action: "hide" }));
+  assert.strictEqual(verdict.user, "hide");
+  ({ verdict } = await adjust({ action: "restore", previous: before }));
+  assert.strictEqual(verdict.kind, "learn");
+
+  ({ verdict } = await adjust({ action: "reset" }));
+  assert.strictEqual(verdict.user, undefined);
+  assert.strictEqual(verdict.score, 4);
+  assert.strictEqual(verdict.kind, "light");
+  assert.ok(!app.local["fb:a"]);
+
+  // Hiding one video teaches nothing.
+  const b = { id: "b", title: "Thing b", channel: "Other" };
+  await app.listener({ type: "adjust", video: b, action: "hide" }, {});
+  assert.ok(!app.local["fb:b"].vote && !app.local["fb:b"].kind); // a record to restore it, but no lesson
+
+  // Hide the channel: seen videos and new ones from it.
+  await app.send("lookup", a, { id: "c", title: "Thing c", channel: "Chan" });
+  const res = await adjust({ action: "hideChannel" });
+  assert.strictEqual(res.channelHidden, 2);
+  assert.strictEqual(app.local["s6:c"].user, "hide");
+  const fresh = await app.send("lookup", { id: "d", title: "New d", channel: "chan" });
+  assert.strictEqual(fresh.verdicts.d.user, "hide");
+  await app.listener({ type: "adjust", action: "unhideChannel", channel: "Chan" }, {});
+  assert.strictEqual(app.local["s6:a"].kind, "light");
+  assert.ok(!app.local["block:chan"]);
+});
+
+test("the review model re-checks the best scores first once the fast one is idle", async () => {
+  const local = {
+    "s6:low": { score: 5, kind: "light", model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:junk": { score: 4, kind: "light", model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:song": { score: 5, kind: "music", music: true, model: "gemma4:e2b-it-qat", t: 1 },
+    "lib:junk": { id: "junk", title: "Junk" },
+    "lib:song": { id: "song", title: "Song" },
+    "s6:top": { score: 9, kind: "deep", model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:mid": { score: 7, kind: "learn", model: "gemma4:e2b-it-qat", deep: true, t: 1 },
+    "lib:low": { id: "low", title: "Low" },
+    "lib:top": { id: "top", title: "Top" },
+    "lib:mid": { id: "mid", title: "Mid" },
+  };
+  const app = start({ local, kind: "learn:high", tags: [{ name: "gemma4:e4b-it-qat" }] });
+  await until(() => ["top", "mid", "low"].every((id) => app.local[`s6:${id}`].refined));
+  assert.strictEqual(app.local["s6:top"].refined, "gemma4:e4b-it-qat");
+  assert.strictEqual(app.local["s6:top"].kind, "learn");
+  assert.strictEqual(app.local["s6:top"].fast, "deep");
+  const order = app.reviewOrder.slice(0, 3);
+  assert.strictEqual(order.join(), "top,mid,low");
+  // A reviewed score stays put when looked up with the fast model.
+  const { verdicts } = await app.send("lookup", { id: "top", title: "Top" });
+  assert.strictEqual(verdicts.top.refined, "gemma4:e4b-it-qat");
+  const st = await app.listener({ type: "reviewStatus" }, {});
+  assert.strictEqual(st.done, 3);
+  assert.strictEqual(st.left, 0); // below 5 and music are skipped
+  assert.ok(!app.local["s6:junk"].refined && !app.local["s6:song"].refined);
+  assert.strictEqual(st.installed, true);
+});
+
+test("videos scored before goals existed get one when the fast model is idle", async () => {
+  const local = {
+    "s6:old": { score: 7, kind: "learn", model: "gemma4:e2b-it-qat", t: 1 },
+    "lib:old": { id: "old", title: "How Rome fell" },
+    "s6:nolib": { score: 7, kind: "learn", model: "gemma4:e2b-it-qat", t: 1 },
+  };
+  const app = start({ local, kind: "junk:low" });
+  await until(() => app.local["s6:old"].goals);
+  assert.strictEqual(app.local["s6:old"].goals.join(), "history");
+  assert.strictEqual(app.local["s6:old"].kind, "learn"); // only the goal is taken
+  assert.strictEqual(app.local["s6:nolib"].goals, undefined);
+});
+
+test("your kind and the bigger model's score are never undone by the fast model", async () => {
+  const app = start({ kind: "gaming:mid", slow: "card:gemma4:e2b-it-qat" });
+  const v = { id: "k", title: "Dune Sequels Explained", channel: "Alt" };
+  const pending = app.send("classify", v);
+  await until(() => app.calls.includes("card:gemma4:e2b-it-qat"));
+  await app.listener({ type: "adjust", video: v, action: "kind", kind: "learn" }, { tab: { id: 1 } });
+  const { verdicts } = await pending; // the batch answered "gaming" meanwhile
+  assert.strictEqual(verdicts.k.kind, "learn");
+  assert.strictEqual(app.local["s6:k"].kind, "learn");
+  assert.strictEqual(app.local["fb:k"].kind, "learn"); // and it teaches the prompt
+
+  const refined = { score: 9, kind: "deep", refined: "gemma4:e4b-it-qat", model: "gemma4:e4b-it-qat", t: 1 };
+  const app2 = start({ local: { "s6:r": refined, "s5:old": { score: 2, user: "hide", t: 1 } } });
+  const again = await app2.send("classify", { id: "r", title: "R" });
+  assert.strictEqual(again.verdicts.r.refined, "gemma4:e4b-it-qat");
+  assert.ok(!app2.calls.some((c) => c.startsWith("card")));
+  await until(() => app2.local["s6:old"]); // a new prompt version keeps your marks
+  assert.strictEqual(app2.local["s6:old"].user, "hide");
+});
+
+test("your marks survive every path: re-score, model switch, restarts, checks and reviews", async () => {
+  const local = { "lib:k": { id: "k", title: "Dune: The Darkest Possible Future", channel: "Quinn's Ideas" } };
+  const sync = {};
+  const app = start({ local, sync, kind: "deep:mid", tags: [{ name: "gemma4:e4b-it-qat" }] });
+  const v = { id: "k", title: "Dune: The Darkest Possible Future", channel: "Quinn's Ideas" };
+  const h = { id: "h", title: "Hidden one", channel: "X" };
+  await app.send("lookup", v, h);
+  await app.send("classify", v, h);
+  await app.listener({ type: "adjust", video: v, action: "kind", kind: "light" }, { tab: { id: 1 } });
+  await app.listener({ type: "adjust", video: h, action: "hide" }, { tab: { id: 1 } });
+  const isMine = () => app.local["s6:k"].user === "kind" && app.local["s6:k"].kind === "light" && app.local["s6:h"].user === "hide";
+
+  await app.listener({ type: "clearCache" }, {}); // "Re-score"
+  assert.ok(isMine(), "Re-score kept your marks");
+  const again = await app.send("classify", v, h);
+  assert.strictEqual(again.verdicts.k.kind, "light");
+  await sleep(300); // full checks, reviews and the goals backfill run meanwhile
+  assert.ok(isMine(), "checks and reviews kept your marks");
+  sync.model = "gemma3:4b";
+  const switched = await app.send("lookup", v);
+  assert.strictEqual(switched.verdicts.k.kind, "light");
+
+  // Lost from the scores (as an older Re-score did): put back from the records.
+  delete app.local["s6:k"];
+  delete app.local["s6:h"];
+  const restarted = start({ local: app.local, sync, kind: "deep:mid" });
+  await until(() => restarted.local["s6:k"] && restarted.local["s6:h"]);
+  assert.strictEqual(restarted.local["s6:k"].kind, "light");
+  assert.strictEqual(restarted.local["s6:k"].user, "kind");
+  assert.strictEqual(restarted.local["s6:h"].user, "hide");
+  const after = await restarted.send("lookup", v);
+  assert.strictEqual(after.verdicts.k.kind, "light");
+});
+
+test("a backup brings back scores, marks, library and watch history", async () => {
+  const app = start({ kind: "learn:mid" });
+  const v = { id: "k", title: "Dune", channel: "Q", duration: "13:24", meta: "1M views, 3y ago" };
+  await app.send("lookup", v);
+  await app.send("classify", v);
+  await app.listener({ type: "adjust", video: v, action: "kind", kind: "light" }, {});
+  await app.listener({ type: "watch", report: { id: "k", opened: true, pos: 800, duration: 804, played: 800 } }, {});
+  await app.listener({ type: "library" }, {}); // waits for writes
+  const data = Object.fromEntries(Object.entries(app.local).filter(([k]) => /^(s6|lib|watch|fb):/.test(k)));
+  const file = JSON.parse(JSON.stringify({ app: "better-youtube", data }));
+
+  const fresh = start({ kind: "deep:high" }); // after a reinstall
+  await fresh.send("lookup", v);
+  await fresh.send("classify", v); // scored again meanwhile
+  const res = await fresh.listener({ type: "importBackup", file }, {});
+  assert.ok(res.ok);
+  assert.strictEqual(res.counts.scores.restored, 1); // your mark beats the fresh score
+  assert.strictEqual(res.counts.videos.alreadyHere, 1);
+  const twice = await fresh.listener({ type: "importBackup", file }, {});
+  assert.strictEqual(twice.counts.scores.restored, 0);
+  assert.strictEqual(twice.counts.scores.alreadyHere, 1);
+  assert.strictEqual(fresh.local["lib:k"].seenCount, 1); // restoring twice doesn't inflate it
+  assert.strictEqual(fresh.local["s6:k"].kind, "light");
+  assert.strictEqual(fresh.local["s6:k"].user, "kind");
+  assert.strictEqual(fresh.local["watch:k"].done, true);
+  assert.strictEqual(fresh.local["lib:k"].views, 1000000);
+  assert.strictEqual((await fresh.listener({ type: "importBackup", file: { nope: 1 } }, {})).ok, false);
+});
+
+test("Sage looks again at its older deep dives once, not at its newer ones", async () => {
+  const local = {
+    "s6:old": { score: 10, kind: "deep", quality: "high", refined: "gemma4:12b", model: "gemma4:12b", t: 1 },
+    "s6:new": { score: 10, kind: "deep", quality: "high", refined: "gemma4:e4b-it-qat", pv: 2, model: "gemma4:e4b-it-qat", t: 1 },
+    "s6:mine": { score: 10, kind: "deep", user: "kind", refined: undefined, t: 1 },
+    "lib:old": { id: "old", title: "Old" },
+    "lib:new": { id: "new", title: "New" },
+    "lib:mine": { id: "mine", title: "Mine" },
+  };
+  const app = start({ local, kind: "light:high", tags: [{ name: "gemma4:e4b-it-qat" }] });
+  await until(() => app.local["s6:old"].pv === 2);
+  assert.strictEqual(app.local["s6:old"].kind, "light");
+  await sleep(100);
+  assert.strictEqual(app.reviewOrder.join(), "old");
+  assert.strictEqual(app.local["s6:new"].score, 10);
+  assert.strictEqual(app.local["s6:mine"].kind, "deep");
+});
+
+test("models answer in short lines; one that can't is asked in JSON, and keeps JSON after two misses", async () => {
+  const fast = start({ kind: "learn:mid" });
+  const { verdicts } = await fast.send("classify", video("a"), video("b"));
+  assert.strictEqual(verdicts.a.score, 7);
+  assert.strictEqual(JSON.stringify(verdicts.b.goals), '["history"]');
+  assert.strictEqual(fast.formats.join(), "lines");
+
+  const app = start({ kind: "learn:mid", noLines: true });
+  assert.strictEqual((await app.send("classify", video("c"))).verdicts.c.score, 7);
+  assert.strictEqual(app.formats.join(), "lines,json");
+  await app.send("classify", video("d"));
+  await app.send("classify", video("e"));
+  assert.strictEqual(app.formats.slice(0, 5).join(), "lines,json,lines,json,json");
+});
+
+test("with Ollama closed, videos are remembered and scored once it's back", async () => {
+  const down = { now: true };
+  const app = start({ down, kind: "learn:mid" });
+  const first = await app.send("classify", video("a"), video("b"));
+  assert.match(first.error, /can't reach Ollama/);
+  await until(() => (app.local.missed || []).length === 2);
+  assert.strictEqual((await app.listener({ type: "aiUp" }, {})).up, false);
+  down.now = false;
+  assert.strictEqual((await app.listener({ type: "aiUp" }, {})).up, true);
+  await until(() => app.local["s6:a"] && app.local["s6:b"]);
+  assert.strictEqual(app.local["s6:a"].score, 7);
+  await until(() => (app.local.missed || []).length === 0);
+});
+
+test("errors from Sprout's pages and a failed restore land in the log", async () => {
+  const app = start();
+  await app.listener({ type: "pageError", where: "welcome.html", kind: "error", message: "boom" }, {});
+  await app.listener({ type: "importBackup", file: { app: "something else" } }, {});
+  await sleep(1200); // the log is saved a second after the last entry
+  await until(() => (app.local.log || []).length >= 2);
+  const types = app.local.log.map((e) => e.type);
+  assert.ok(types.includes("bug") && types.includes("backup-restore-refused"), types.join());
 });

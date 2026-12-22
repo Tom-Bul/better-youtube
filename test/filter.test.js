@@ -27,19 +27,28 @@ test("parseResponse maps scores back to video ids by key", () => {
 test("parseResponse survives junk and missing keys", () => {
   assert.deepStrictEqual(F.parseResponse(videos, {}), {});
   assert.deepStrictEqual(F.parseResponse(videos, { message: { content: "nope" } }), {});
-  const wrapped = { message: { content: 'Sure! {"v0": 15, "v1": "x"}' } };
-  assert.deepStrictEqual(F.parseResponse(videos, wrapped), { aaa111: { score: 10 } });
-  const list = { message: { content: '{"scores": [2, 9]}' } };
-  assert.deepStrictEqual(F.parseResponse(videos, list), { aaa111: { score: 2 }, bbb222: { score: 9 } });
+  const wrapped = { message: { content: 'Sure! {"v0": "learn", "v1": "nonsense"}' } };
+  assert.deepStrictEqual(F.parseResponse(videos, wrapped), { aaa111: { score: 7, kind: "learn", quality: "mid" } });
+  const numbers = { message: { content: '{"v0": 15, "v1": 2}' } };
+  assert.deepStrictEqual(F.parseResponse(videos, numbers), { aaa111: { score: 10 }, bbb222: { score: 2 } });
 });
 
-test("the answer schema asks for one score per video id", () => {
-  assert.deepStrictEqual(F.buildRequest(videos).format.required, ["v0", "v1"]);
+test("the answer schema asks for one kind and one goal per video id", () => {
+  assert.deepStrictEqual(F.buildRequest(videos, undefined, [], { json: true }).format.required, ["v0", "g0", "v1", "g1"]);
+});
+
+test("goals are read per video, and unknown ones are dropped", () => {
+  const out = F.parseResponse(videos, { message: { content: '{"v0":"learn:mid","g0":"history","v1":"light:low","g1":"cats"}' } });
+  assert.deepStrictEqual(out.aaa111.goals, ["history"]);
+  assert.strictEqual(out.bbb222.goals, undefined);
 });
 
 test("parseResponse reads pairs out of messy answers", () => {
-  const fenced = { message: { content: '```json\n{"v0": 7,\n "v1": 2\n```' } };
-  assert.deepStrictEqual(F.parseResponse(videos, fenced), { aaa111: { score: 7 }, bbb222: { score: 2 } });
+  const fenced = { message: { content: '```json\n{"v0": "deep:high",\n "v1": "junk:low"\n```' } };
+  assert.deepStrictEqual(F.parseResponse(videos, fenced), {
+    aaa111: { score: 9, kind: "deep", quality: "high" },
+    bbb222: { score: 0, kind: "junk", quality: "low" },
+  });
 });
 
 test("shouldHide follows the strictness threshold", () => {
@@ -91,18 +100,21 @@ test("buildRequest adds the viewer's corrections to the prompt", () => {
     { title: "Chess endgames explained", channel: "X", vote: "good" },
     { title: "Funny fails", channel: "Y", vote: "junk" },
   ]);
-  assert.match(req.messages[0].content, /"Chess endgames explained" \(X\): keep/);
+  assert.match(req.messages[0].content, /"Chess endgames explained" \(X\): worth keeping/);
   assert.match(req.messages[0].content, /"Funny fails" \(Y\): junk/);
   assert.doesNotMatch(F.buildRequest(videos).messages[0].content, /viewer's own verdicts/);
 });
 
-test("-1 means music: never hidden, even when strict", () => {
+test("kinds and strictness: Growth only keeps just learning and deep dives", () => {
   const F = require("../extension/src/filter.js");
-  const videos = [{ id: "a" }, { id: "b" }];
-  const out = F.parseResponse(videos, { message: { content: '{"v0": -1, "v1": 2}' } });
-  assert.strictEqual(out.a.music, true);
-  assert.strictEqual(F.shouldHide(out.a, "strict"), false);
-  assert.strictEqual(F.shouldHide(out.b, "balanced"), true);
+  const ids = ["junk", "light", "gaming", "news", "learn", "deep", "music"];
+  const videos = ids.map((id) => ({ id }));
+  const out = F.parseResponse(videos, { message: { content: JSON.stringify(Object.fromEntries(ids.map((k, i) => [`v${i}`, k]))) } });
+  const hidden = (level) => ids.filter((id) => F.shouldHide(out[id], level));
+  assert.deepStrictEqual(hidden("lenient"), ["junk"]);
+  assert.deepStrictEqual(hidden("balanced"), ["junk"]);
+  assert.deepStrictEqual(hidden("strict"), ["junk", "light", "gaming", "news", "music"]);
+  assert.strictEqual(F.shouldHide({ ...out.music, user: "good" }, "strict"), false);
 });
 
 test("parseWatchPage reads description, category and tags", () => {
@@ -146,8 +158,110 @@ test("deep requests carry the thumbnail and transcript", () => {
 });
 
 test("switching models back makes old scores final again", () => {
-  const saved = { score: 7, model: "a" };
+  const saved = { score: 7, kind: "learn", model: "a" };
   const switched = F.forModel(saved, "b");
   assert.strictEqual(switched.quick, F.OLD_MODEL);
   assert.deepStrictEqual(F.forModel(switched, "a"), saved);
+});
+
+test("benchmark summary reports kind accuracy per expected kind", () => {
+  const F = require("../extension/src/filter.js");
+  const vids = [
+    { title: "a", label: "junk", target: 1, kind: "junk" },
+    { title: "b", label: "keep", target: 7, kind: "learn" },
+    { title: "c", label: "keep", target: 5, kind: "music" },
+  ];
+  const s = F.summarizeBenchmark(vids, { 0: 1, 1: 4, 2: 5 }, "balanced", { 0: "junk", 1: "gaming", 2: "music" });
+  assert.strictEqual(s.accuracy, 100);
+  assert.strictEqual(s.kindAccuracy, 67);
+  assert.deepStrictEqual(s.byKind.learn, { right: 0, total: 1, pct: 0 });
+  assert.deepStrictEqual(s.kindMisses, [{ title: "b", want: "learn", got: "gaming" }]);
+});
+
+test("quality picks the score inside a kind's band, and the bands keep strictness meaningful", () => {
+  const F = require("../extension/src/filter.js");
+  const vids = ["gaming:low", "gaming:high", "news:high", "learn:low", "junk:high", "music"].map((id) => ({ id }));
+  const content = JSON.stringify(Object.fromEntries(vids.map((v, i) => [`v${i}`, v.id])));
+  const out = F.parseResponse(vids, { message: { content } });
+  assert.deepStrictEqual(vids.map((v) => out[v.id].score), [3, 5, 5, 6, 2, 5]);
+  const hidden = (level) => vids.filter((v) => F.shouldHide(out[v.id], level)).map((v) => v.id);
+  assert.deepStrictEqual(hidden("lenient"), ["junk:high"]);
+  assert.deepStrictEqual(hidden("balanced"), ["gaming:low", "junk:high"]);
+  assert.deepStrictEqual(hidden("strict"), ["gaming:low", "gaming:high", "news:high", "junk:high", "music"]);
+  assert.strictEqual(F.buildRequest([{ id: "a", title: "t" }], undefined, [], { json: true }).format.properties.v0.enum.includes("learn:high"), true);
+});
+
+test("full checks ask for themes and read them back", () => {
+  const F = require("../extension/src/filter.js");
+  const v = [{ id: "x", title: "How Rome fell", channel: "History" }];
+  const req = F.buildRequest(v, "m", [], { deep: true, json: true });
+  assert.ok(req.format.properties.themes);
+  assert.ok(!F.buildRequest(v, "m", [], { json: true }).format.properties.themes);
+  const out = F.parseResponse(v, { message: { content: '{"v0":"learn:high","themes":["Roman History"," the fall of rome ","x"]}' } });
+  assert.strictEqual(out.x.kind, "learn");
+  assert.strictEqual(out.x.themes.join("|"), "roman history|the fall of rome");
+});
+
+test("goals match without case", () => {
+  const F = require("../extension/src/filter.js");
+  const out = F.parseResponse([{ id: "x" }], { message: { content: '{"v0":"learn:mid","g0":"crafts & diy"}' } });
+  assert.deepStrictEqual(out.x.goals, ["crafts & DIY"]);
+});
+
+test("10 is rare: Sage and Scout both said top deep dive; otherwise deep is 7/8/9, saved scores too", () => {
+  const F = require("../extension/src/filter.js");
+  const sage = { kind: "deep", quality: "high", refined: "m", pv: F.PROMPT_VERSION };
+  assert.strictEqual(F.capScore({ ...sage, score: 10, fast: "deep", fastQuality: "high" }).score, 10);
+  assert.strictEqual(F.capScore({ ...sage, score: 10, fast: "deep", fastScore: 10 }).score, 10); // saved before fastQuality
+  assert.strictEqual(F.capScore({ ...sage, score: 10, fast: "deep", fastScore: 8 }).score, 9); // Scout thought less of it
+  assert.strictEqual(F.capScore({ ...sage, score: 10, pv: 1, fast: "deep", fastScore: 10 }).score, 9); // older Sage rules
+  assert.strictEqual(F.capScore({ score: 10, kind: "deep", quality: "high" }).score, 9); // Scout alone
+  assert.strictEqual(F.capScore({ score: 9, kind: "deep", quality: "mid" }).score, 8);
+  assert.strictEqual(F.capScore({ score: 8, kind: "deep", quality: "low" }).score, 7);
+  assert.strictEqual(F.capScore({ score: 10, kind: "deep" }).score, 9);
+  assert.strictEqual(F.capScore({ score: 10, user: "up" }).score, 10); // yours stays
+  assert.strictEqual(F.forModel({ score: 10, kind: "deep", quality: "high", model: F.DEFAULT_MODEL }, F.DEFAULT_MODEL).score, 9);
+});
+
+test("plain-line answers are read, with markdown, colons, brackets and odd case", () => {
+  const vids = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }, { id: "e" }];
+  const content = "Here you go:\n**v0** learn:high history\nv1: gaming:mid (games)\n- v2 music entertainment\nv3 Deep : mid Crafts & DIY.\nv4 learning nonsense-goal\nthemes: x";
+  const r = F.parseResponse(vids, { message: { content } });
+  assert.strictEqual(r.a.score, 8);
+  assert.strictEqual(r.a.goals[0], "history");
+  assert.strictEqual(r.b.goals[0], "games");
+  assert.ok(r.c.music);
+  assert.strictEqual(r.d.kind, "deep");
+  assert.strictEqual(r.d.goals[0], "crafts & DIY");
+  assert.strictEqual(r.e.kind, "learn");
+  assert.strictEqual(r.e.goals, undefined);
+});
+
+test("a full check's themes come from a plain line too", () => {
+  const r = F.parseResponse([{ id: "x" }], { message: { content: "v0 deep:mid science\nthemes: Black Holes, general relativity" } });
+  assert.strictEqual(r.x.themes.join("|"), "black holes|general relativity");
+});
+
+test("requests ask for lines without a schema, or JSON with one", () => {
+  const lines = F.buildRequest([{ id: "a", title: "t" }], "m", [], {});
+  assert.strictEqual(lines.format, undefined);
+  assert.match(lines.messages[0].content, /one line per video/);
+  const json = F.buildRequest([{ id: "a", title: "t" }], "m", [], { json: true, deep: true });
+  assert.ok(json.format.properties.themes);
+  assert.match(json.messages[0].content, /Reply with JSON only/);
+});
+
+test("words that aren't kinds are not taken for one", () => {
+  assert.strictEqual(F.parseResponse([{ id: "a" }], { message: { content: "v0 toString history\nv0 is great" } }).a, undefined);
+});
+
+test("a deep dive about fiction counts as entertainment; science and making-of don't", () => {
+  const F = require("../extension/src/filter.js");
+  const deep = (themes, goals) => F.capScore({ kind: "deep", quality: "mid", score: 8, themes, goals });
+  assert.strictEqual(deep(["science fiction", "physics"]).kind, "light");
+  assert.strictEqual(deep(["science fiction", "physics"]).score, 4);
+  assert.strictEqual(deep([], ["games"]).kind, "light");
+  assert.strictEqual(deep(["string theory", "extra dimensions"], ["science"]).kind, "deep");
+  assert.strictEqual(deep(["filmmaking", "visual effects"]).kind, "deep");
+  assert.strictEqual(F.capScore({ kind: "deep", quality: "high", score: 10, themes: ["movies"], user: "up" }).score, 10);
 });

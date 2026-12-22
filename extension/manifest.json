@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Better YouTube",
-  "version": "0.8.3",
-  "description": "Makes YouTube serve your growth: a local AI hides junk recommendations, and Shorts, autoplay and other attention traps go away.",
+  "name": "Sprout",
+  "version": "0.25.7",
+  "description": "Sprout makes YouTube serve your growth: a local AI hides junk recommendations, and Shorts, autoplay and other attention traps go away.",
   "icons": {
     "48": "icons/icon.svg",
     "96": "icons/icon.svg"
@@ -24,20 +24,25 @@
         "https://www.youtube.com/*"
       ],
       "js": [
+        "src/errors.js",
         "src/settings.js",
         "src/filter.js",
+        "src/library.js",
         "src/content.js",
         "src/ui.js",
-        "src/ai-content.js"
+        "src/ai-content.js",
+        "src/watch.js",
+        "src/home.js"
       ],
       "css": [
-        "src/hide.css"
+        "src/hide.css",
+        "src/home.css"
       ],
       "run_at": "document_start"
     }
   ],
   "action": {
-    "default_title": "Better YouTube",
+    "default_title": "Sprout",
     "default_popup": "popup/popup.html",
     "default_icon": "icons/icon.svg"
   },
@@ -61,6 +66,7 @@
     "scripts": [
       "src/filter.js",
       "src/quick.js",
+      "src/library.js",
       "src/background.js",
       "src/onboarding.js"
     ]

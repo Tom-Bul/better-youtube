@@ -1,16 +1,18 @@
-/* global BYT_FILTER, BYT_QUICK, browser */
+/* global BYT_FILTER, BYT_QUICK, BYT_LIBRARY, browser */
 // Talks to Ollama on this computer. Content scripts send batches of videos,
 // we answer with a score for each, and remember scores so a video is only
 // ever rated once.
 
 const F = BYT_FILTER;
+const L = BYT_LIBRARY;
 const BATCH = 12;
 const TIMEOUT_MS = 90000;
-const CACHE_LIMIT = 5000;
+// Room for the home page's library: about 30,000 videos, a few MB.
+const CACHE_LIMIT = 30000;
 const SCORE_VERSION = F.SCORE_VERSION;
 const cacheKey = F.scoreKey;
 const isScoreKey = (k) => /^(v|s\d+|ch\d*):/.test(k);
-const isCurrentKey = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k.startsWith(`ch${SCORE_VERSION}:`);
+const isCurrentKey = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k.startsWith(`ch${CHANNEL_VERSION}:`);
 const LOG_LIMIT = 300;
 
 // ---------- Log ----------
@@ -18,10 +20,25 @@ const LOG_LIMIT = 300;
 // that the "Log" page shows and can save as a file, so problems can be
 // diagnosed without the browser's developer tools.
 let logEntries = [];
+// Entries written while the saved log was still loading (right as the
+// background wakes) are kept after it, not lost.
 let logLoaded = browser.storage.local.get({ log: [] }).then(({ log }) => {
-  logEntries = Array.isArray(log) ? log : [];
+  logEntries = [...(Array.isArray(log) ? log : []), ...logEntries].slice(-LOG_LIMIT);
 });
 let logSaveTimer = null;
+
+// Sprout's own errors, here and on its pages (src/errors.js), go into the
+// log too, so a problem can be traced from a saved log file.
+if (typeof self !== "undefined" && self.addEventListener) {
+  self.addEventListener("error", (e) => log({ type: "bug", where: "background", message: String(e.message).slice(0, 300), stack: String((e.error && e.error.stack) || "").slice(0, 600) }));
+  self.addEventListener("unhandledrejection", (e) => {
+    const r = e.reason;
+    log({ type: "bug", where: "background", message: String((r && r.message) || r).slice(0, 300), stack: String((r && r.stack) || "").slice(0, 600) });
+  });
+}
+if (browser.runtime.onStartup) {
+  browser.runtime.onStartup.addListener(() => log({ type: "browser-started", version: browser.runtime.getManifest().version }));
+}
 
 function log(entry) {
   logEntries.push({ at: new Date().toISOString(), ...entry });
@@ -100,7 +117,29 @@ let memory = new Map();
 const memoryLoaded = browser.storage.local.get(null).then((all) => {
   const prefix = `s${SCORE_VERSION}:`;
   for (const [k, v] of Object.entries(all)) if (k.startsWith(prefix)) memory.set(k.slice(prefix.length), v);
+  for (const [k, rec] of Object.entries(all)) {
+    if (k.startsWith(L.LIB) && rec && rec.channel) countChannelMusic(rec.channel, memory.get(k.slice(L.LIB.length)));
+  }
 });
+
+// Channels that post almost only music (from the videos scored so far):
+// their new videos are taken for music at once, without the AI, so they
+// are out of the feed before you scroll to them.
+const channelMusic = new Map(); // lowercase channel -> { music, n }
+const MUSIC_CHANNEL_MIN = 2;
+const MUSIC_CHANNEL_SHARE = 0.8;
+function countChannelMusic(channel, verdict) {
+  const name = String(channel || "").trim().toLowerCase();
+  if (!name || !verdict || verdict.quick || (verdict.rule && verdict.rule !== "music")) return;
+  const c = channelMusic.get(name) || { music: 0, n: 0 };
+  c.n++;
+  if (verdict.music || verdict.kind === "music") c.music++;
+  channelMusic.set(name, c);
+}
+function musicChannel(channel) {
+  const c = channelMusic.get(String(channel || "").trim().toLowerCase());
+  return !!c && c.n >= MUSIC_CHANNEL_MIN && c.music / c.n >= MUSIC_CHANNEL_SHARE;
+}
 
 async function readCache(ids) {
   await memoryLoaded;
@@ -124,7 +163,7 @@ async function readScores(ids, model) {
 // Notes on each score which model gave it, so a later switch to another
 // model can tell old scores from new ones.
 const stamp = (verdicts, model) =>
-  Object.fromEntries(Object.entries(verdicts).map(([id, v]) => [id, { ...v, model }]));
+  Object.fromEntries(Object.entries(verdicts).map(([id, v]) => [id, F.capScore({ ...v, model, pv: F.PROMPT_VERSION })]));
 
 async function writeCache(verdicts) {
   await memoryLoaded;
@@ -138,6 +177,112 @@ async function writeCache(verdicts) {
   await browser.storage.local.set(entries);
 }
 
+// ---------- Library ----------
+// Remembers every video YouTube shows you (title, channel, length, views,
+// age, where you saw it) and how much of each you watch, for the home
+// page. It all stays in this browser on your Mac. Writes are queued so
+// sightings arriving together don't overwrite each other.
+let libraryWrites = Promise.resolve();
+function libraryWrite(job) {
+  libraryWrites = libraryWrites.then(job).catch((e) => console.warn("library", e));
+  return libraryWrites;
+}
+
+function rememberSeen(videos, where) {
+  const named = videos.filter((v) => v && v.id && v.title);
+  if (!named.length) return Promise.resolve();
+  return libraryWrite(async () => {
+    const keys = named.map((v) => L.libKey(v.id));
+    const saved = await browser.storage.local.get(keys);
+    const now = Date.now();
+    const out = {};
+    for (const v of named) {
+      const k = L.libKey(v.id);
+      out[k] = L.mergeSeen(out[k] || saved[k], v, where, now);
+    }
+    await browser.storage.local.set(out);
+  });
+}
+
+function rememberWatch(report) {
+  if (!report || !report.id) return Promise.resolve({ ok: false });
+  return libraryWrite(async () => {
+    const k = L.watchKey(report.id);
+    const saved = (await browser.storage.local.get([k]))[k];
+    const record = L.mergeWatch(saved, report);
+    await browser.storage.local.set({ [k]: record });
+    // A video opened straight from a link was never seen on a card.
+    if (report.title) {
+      const lk = L.libKey(report.id);
+      const seen = (await browser.storage.local.get([lk]))[lk];
+      const card = { id: report.id, title: report.title, channel: report.channel, duration: report.durationText };
+      if (!seen) await browser.storage.local.set({ [lk]: L.mergeSeen(null, card, "direct") });
+    }
+  }).then(() => ({ ok: true }));
+}
+
+// YouTube's own tags and category, from a full check's page fetch.
+function rememberPage(id, page) {
+  return libraryWrite(async () => {
+    const k = L.libKey(id);
+    const rec = (await browser.storage.local.get([k]))[k];
+    if (!rec) return;
+    await browser.storage.local.set({
+      [k]: { ...rec, category: page.category || rec.category, tags: (page.tags || []).slice(0, 12) },
+    });
+  });
+}
+
+// Suggested goals: themes of the good videos (score 6+ or your 👍), most
+// shared first. Each video counts 1, more if you opened it (+1), watched
+// it (+2) or liked it (+2), so what you actually choose outweighs what
+// YouTube happens to show. Every theme is kept and returned.
+async function themes() {
+  const { items } = await library({});
+  return { themes: L.rankThemes(items) };
+}
+
+// The home page's data: remembered videos joined with their score and
+// watch record. opts: see BYT_LIBRARY.query.
+async function library(opts = {}) {
+  await libraryWrites;
+  const all = await browser.storage.local.get(null);
+  const items = [];
+  for (const [k, rec] of Object.entries(all)) {
+    if (!k.startsWith(L.LIB)) continue;
+    const verdict = F.capScore(all[cacheKey(rec.id)] || null);
+    const watch = all[L.watchKey(rec.id)] || null;
+    items.push({ ...rec, verdict, watch, watchedFraction: L.watchedFraction(watch) });
+  }
+  return L.query(items, opts);
+}
+
+const whereFrom = (url) => {
+  try {
+    return L.whereFromPath(new URL(url).pathname);
+  } catch (e) {
+    return "other";
+  }
+};
+
+// A model's answer never replaces your own mark, and the fast model never
+// replaces the bigger model's. Used for every write of a model's answer:
+// you may adjust a video, or the review may finish, while a batch with it
+// is still waiting. Returns what is now saved for each id.
+const protectedVerdict = (v, bigModel) => !!v && (!!v.user || (!bigModel && !!v.refined));
+async function writeModelResults(verdicts, { bigModel = false } = {}) {
+  await memoryLoaded;
+  const allowed = {};
+  const now = {};
+  for (const [id, v] of Object.entries(verdicts)) {
+    const cur = memory.get(id);
+    if (protectedVerdict(cur, bigModel)) now[id] = cur;
+    else allowed[id] = now[id] = v;
+  }
+  if (Object.keys(allowed).length) await writeCache(allowed);
+  return now;
+}
+
 // ---------- Channel shortcut ----------
 // Many recommendations come from channels you've seen before. Once a
 // channel has 5+ AI scores that barely differ, new videos from it get the
@@ -146,8 +291,11 @@ const CHANNEL_MIN = 5;
 const CHANNEL_MAX_SPREAD = 1;
 // Averages are kept per model. The original model's keys carry no model
 // name, so the history from before 0.8.1 still counts.
+// Channel averages restarted with kinds (0.9.0): numbers from the old 0-10
+// answers don't mean the same thing.
+const CHANNEL_VERSION = 7;
 const channelKey = (name, model) =>
-  `ch${SCORE_VERSION}:${model === F.LEGACY_MODEL ? "" : `${model}|`}${name.trim().toLowerCase()}`;
+  `ch${CHANNEL_VERSION}:${model === F.LEGACY_MODEL ? "" : `${model}|`}${name.trim().toLowerCase()}`;
 
 async function channelGuesses(videos, model) {
   const named = videos.filter((v) => v.channel && v.channel.trim());
@@ -167,6 +315,7 @@ async function channelGuesses(videos, model) {
 async function recordChannelScores(videos, verdicts, model) {
   const byChannel = {};
   for (const v of videos) {
+    if (v.channel && verdicts[v.id]) countChannelMusic(v.channel, verdicts[v.id]);
     if (!v.channel || !v.channel.trim() || !verdicts[v.id] || verdicts[v.id].music) continue;
     (byChannel[channelKey(v.channel, model)] ||= []).push(verdicts[v.id].score);
   }
@@ -195,8 +344,23 @@ async function trimCache() {
   const all = await browser.storage.local.get(null);
   // Drop scores from older prompt versions, then the oldest beyond the limit.
   const stale = Object.keys(all).filter((k) => isScoreKey(k) && !isCurrentKey(k));
+  // Your marks and the bigger model's scores outlive a new prompt version.
+  const carried = {};
+  for (const k of stale) {
+    const m = k.match(/^s\d+:(.+)$/);
+    const v = all[k];
+    if (m && v && (v.user || v.refined) && !all[cacheKey(m[1])]) carried[m[1]] = v;
+  }
+  if (Object.keys(carried).length) await writeCache(carried);
   if (stale.length) await browser.storage.local.remove(stale);
-  const keys = Object.keys(all).filter((k) => k.startsWith(`s${SCORE_VERSION}:`));
+  const seen = Object.keys(all).filter((k) => k.startsWith(L.LIB));
+  if (seen.length > CACHE_LIMIT) {
+    // Forget the videos seen longest ago, never ones you opened.
+    seen.sort((a, b) => (all[a].lastSeen || 0) - (all[b].lastSeen || 0));
+    const old = seen.slice(0, seen.length - CACHE_LIMIT).filter((k) => !all[L.watchKey(all[k].id)]);
+    await browser.storage.local.remove(old);
+  }
+  const keys = Object.keys(all).filter((k) => k.startsWith(`s${SCORE_VERSION}:`) && !(all[k] && (all[k].user || all[k].refined)));
   if (keys.length <= CACHE_LIMIT) return;
   keys.sort((a, b) => (all[a].t || 0) - (all[b].t || 0));
   const dropped = keys.slice(0, keys.length - CACHE_LIMIT);
@@ -218,9 +382,12 @@ async function loadCorrections() {
     .filter((k) => k.startsWith("fb:"))
     .map((k) => all[k])
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  const good = items.filter((c) => c.vote === "good").slice(0, MAX_EXAMPLES / 2);
-  const junk = items.filter((c) => c.vote === "junk").slice(0, MAX_EXAMPLES / 2);
-  return [...good, ...junk];
+  // The kinds you picked yourself first: they're the clearest examples.
+  const kinds = items.filter((c) => c.kind).slice(0, MAX_EXAMPLES / 2);
+  const rest = MAX_EXAMPLES - kinds.length;
+  const good = items.filter((c) => !c.kind && c.vote === "good").slice(0, Math.ceil(rest / 2));
+  const junk = items.filter((c) => !c.kind && c.vote === "junk").slice(0, Math.floor(rest / 2));
+  return [...kinds, ...good, ...junk];
 }
 
 // Aborts when either does, also when one already has.
@@ -229,8 +396,82 @@ const eitherSignal = (a, b) => (b ? AbortSignal.any([a, b]) : a);
 // opts: queuedAt (for the log), kind (log label), deep (full-check
 // prompt), images (base64 thumbnails), signal (to cancel a full check when
 // on-screen videos need the model).
+// Only one model in memory at a time: the fast and the bigger model
+// together don't fit next to a browser in 16 GB, and the Mac froze.
+let loadedModel = null;
+async function useModel(model) {
+  if (loadedModel && loadedModel !== model) {
+    const old = loadedModel;
+    try {
+      await fetch(`${F.OLLAMA_URL}/api/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: old, keep_alive: 0 }),
+      });
+    } catch (e) {
+      // Ollama unloads it on its own later
+    }
+  }
+  loadedModel = model;
+}
+
+// What the AI is doing right now, for the panel and the corner pill:
+// { state: "idle" | "waiting" | "starting" | "working", task, model,
+//   title, videos, since, until }. "starting" means the model is being
+// loaded into memory (the bigger one takes ~20 s the first time).
+let activity = { state: "idle", since: Date.now() };
+function setActivity(next) {
+  activity = { ...next, since: Date.now() };
+}
+const TASK_NAMES = { "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", goals: "goals", "second-opinion": "score" };
+
 async function askOllama(videos, model, opts = {}) {
+  try {
+    const answer = await askOllamaOnce(videos, model, opts);
+    aiBack();
+    return answer;
+  } catch (e) {
+    if (UNREACHABLE.test(String(e.message || e))) aiOff();
+    throw e;
+  } finally {
+    setActivity({ state: "idle" });
+  }
+}
+
+// Models answer in short plain lines (fast); one that can't keep to them
+// is asked again in JSON for what it missed, and after two misses it gets
+// JSON from then on (until the browser restarts).
+const lineMisses = new Map();
+const LINE_MISSES_ALLOWED = 2;
+
+async function askOllamaOnce(videos, model, opts = {}) {
+  const json = !!opts.json || (lineMisses.get(model) || 0) >= LINE_MISSES_ALLOWED;
+  const verdicts = await askOllamaRaw(videos, model, { ...opts, json, partialOk: !json });
+  const missed = videos.filter((v) => !verdicts[v.id]);
+  if (json || !missed.length) return verdicts;
+  // A line or two missing is normal for a long batch; most of them
+  // missing means the model didn't follow the format.
+  if (missed.length > videos.length / 4) lineMisses.set(model, (lineMisses.get(model) || 0) + 1);
+  log({ type: "format-fallback", model, videos: videos.length, missed: missed.length });
+  try {
+    return { ...verdicts, ...(await askOllamaRaw(missed, model, { ...opts, json: true })) };
+  } catch (e) {
+    if (Object.keys(verdicts).length) return verdicts;
+    throw e;
+  }
+}
+
+async function askOllamaRaw(videos, model, opts = {}) {
   const { queuedAt = Date.now(), kind = "scored" } = opts;
+  const cold = loadedModel !== model;
+  await useModel(model);
+  setActivity({
+    state: cold ? "starting" : "working",
+    task: TASK_NAMES[kind] || kind,
+    model,
+    title: videos.length === 1 ? videos[0].title : null,
+    videos: videos.length,
+  });
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
   const started = Date.now();
@@ -239,7 +480,7 @@ async function askOllama(videos, model, opts = {}) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
-        F.buildRequest(videos, model, await recentCorrections(), { deep: opts.deep, images: opts.images })
+        F.buildRequest(videos, model, await recentCorrections(), { deep: opts.deep, images: opts.images, keepAlive: opts.keepAlive, json: opts.json })
       ),
       signal: eitherSignal(abort.signal, opts.signal),
     });
@@ -253,6 +494,7 @@ async function askOllama(videos, model, opts = {}) {
     log({
       type: Object.keys(verdicts).length ? kind : "unreadable",
       model,
+      format: opts.json ? "json" : "lines",
       videos: videos.length,
       queueMs: started - queuedAt,
       totalMs: Date.now() - started,
@@ -283,9 +525,11 @@ async function askOllama(videos, model, opts = {}) {
               .join(", ")}`
           : undefined,
         score: verdicts[v.id] ? (verdicts[v.id].music ? "🎵" : verdicts[v.id].score) : null,
+        kind: verdicts[v.id] ? verdicts[v.id].kind : undefined,
+        fast: opts.fast,
       })),
     });
-    if (!Object.keys(verdicts).length) {
+    if (!Object.keys(verdicts).length && !opts.partialOk) {
       throw new Error(`the model's answer couldn't be read: "${raw.slice(0, 60)}"`);
     }
     return verdicts;
@@ -298,7 +542,7 @@ async function askOllama(videos, model, opts = {}) {
     if (e.name === "AbortError") {
       throw new Error(`no answer from ${model} after ${TIMEOUT_MS / 1000} s`);
     }
-    if (e instanceof TypeError) {
+    if (e instanceof TypeError || (e && e.name === "TypeError")) {
       throw new Error("can't reach Ollama on this computer (is it running?)");
     }
     throw e;
@@ -316,6 +560,7 @@ const waiting = [];
 let running = false;
 let runningDeep = null; // { abort, item } while a full check runs
 function enqueue(task) {
+  lastFastWork = Date.now();
   return new Promise((resolve, reject) => {
     waiting.push({ task, resolve, reject });
     if (runningDeep) runningDeep.abort.abort();
@@ -455,9 +700,13 @@ async function fetchThumbnail(id, signal) {
 // Which saved scores get a full check: the uncertain middle (1-7), where a
 // wrong call hides something good or shows junk. Clear 0s and 8+, music,
 // your own votes and final rules are left alone.
+// Full checks: uncertain videos (1-7) to settle the score, and good ones
+// (8+) to learn their themes for the home page's goals.
 function wantsDeep(v) {
-  return !!v && !v.deep && !v.music && !v.user && !v.rule && !v.quick && v.score >= 1 && v.score <= 7;
+  if (F.userLiked(v) && !v.themes && v.user !== "kind") return true; // liked: learn its themes
+  return !!v && !v.deep && !v.refined && !v.music && !v.user && !v.rule && !v.quick && v.score >= 1;
 }
+const uncertain = (v) => !v.user && v.score <= 7;
 
 const DEEP_LIMIT = 80;
 const deepQueue = new Map(); // id -> { video, tabId, verdict, at }
@@ -475,13 +724,14 @@ function queueDeep(videos, verdicts, tabId) {
 }
 
 // Next full check: videos that are about to be hidden first (a wrong hide
-// is the worse mistake), then the newest.
+// is the worse mistake), then other uncertain ones, then good ones (for
+// their themes), newest first within each.
 async function pickDeep() {
   const strictness = await getStrictness();
   let best = null;
   for (const item of deepQueue.values()) {
     const hides = F.shouldHide(item.verdict, strictness);
-    const rank = (hides ? 1e15 : 0) + item.at;
+    const rank = (hides ? 2e15 : uncertain(item.verdict) ? 1e15 : 0) + item.at;
     if (!best || rank > best.rank) best = { item, rank };
   }
   return best && best.item;
@@ -489,7 +739,8 @@ async function pickDeep() {
 
 let deepStarting = false;
 async function runNextDeep() {
-  if (running || deepStarting || !deepQueue.size) return;
+  if (running || deepStarting) return;
+  if (!deepQueue.size) return runNextReview();
   deepStarting = true;
   const item = await pickDeep();
   deepStarting = false;
@@ -510,11 +761,11 @@ async function runNextDeep() {
   }
 }
 
-async function deepCheck({ video, tabId, verdict }, signal) {
-  const model = await getModel();
+async function deepCheck({ video, tabId, verdict, review }, signal) {
+  const model = review ? review.model : await getModel();
   // The model was switched since this was queued: the new one scores the
   // card first, and that queues a new full check.
-  if (F.forModel(verdict, model).quick) return;
+  if (!review && F.forModel(verdict, model).quick) return;
   if (signal.aborted) throw new Error("cancelled");
   notifyTab(tabId, { [video.id]: { ...verdict, checking: true } });
   const [page, image] = await Promise.all([fetchVideoPage(video.id, signal), fetchThumbnail(video.id, signal)]);
@@ -535,42 +786,80 @@ async function deepCheck({ video, tabId, verdict }, signal) {
       transcript,
       transcriptStatus,
     };
+    const askKind = review
+      ? { kind: "review", deep: true, keepAlive: "10m", fast: verdict.kind || verdict.score }
+      : { kind: "full-check", deep: true };
     let answer;
     try {
-      answer = await askOllama([full], model, { kind: "full-check", deep: true, images: image ? [image] : [], signal });
+      answer = await askOllama([full], model, { ...askKind, images: image ? [image] : [], signal });
     } catch (e) {
       if (!image || signal.aborted || !/image|vision|multimodal/i.test(String(e.message))) throw e;
       visionWorks = false; // this model can't see: carry on with text only
-      answer = await askOllama([full], model, { kind: "full-check", deep: true, signal });
+      answer = await askOllama([full], model, { ...askKind, signal });
     }
     const a = answer[video.id];
     if (!a) throw new Error("no score in the full check");
-    // The full check knows much more, so it counts twice as much as the
+    // The full check knows much more, so its kind replaces the one from the
     // quick look at the card.
     result = a.music
       ? { ...F.MUSIC, deep: true }
       : {
-          score: Math.round((2 * a.score + verdict.score) / 3),
+          ...a,
           deep: true,
-          fast: verdict.score,
-          full: a.score,
+          fast: verdict.kind || verdict.score,
+          full: a.kind || a.score,
           page: !!page,
           transcript: !!full.transcript,
           thumbnail: !!image,
         };
   }
   result.model = model;
+  result.pv = F.PROMPT_VERSION;
+  if (review) {
+    result.refined = model;
+    // Scout's own call, kept when Sage looks at its own older verdict again.
+    const scout = verdict.refined ? { kind: verdict.fast, score: verdict.fastScore, quality: verdict.fastQuality, model: verdict.fastModel } : verdict;
+    result.fast = verdict.music ? "music" : scout.kind || scout.score;
+    result.fastScore = verdict.music ? null : scout.score;
+    result.fastQuality = scout.quality || null;
+    result.fastModel = scout.model;
+    if (!result.themes && verdict.themes) result.themes = verdict.themes;
+    if (!result.goals && verdict.goals) result.goals = verdict.goals;
+  }
+  result = F.capScore(result); // 10 needs Sage and Scout to agree
   // A vote you gave while the check ran wins.
   const current = (await readCache([video.id]))[video.id];
-  if (current && current.user) return;
+  if (current && current.refined && !review) {
+    notifyTab(tabId, { [video.id]: current }); // the bigger model already settled it
+    return;
+  }
+  if (current && current.user) {
+    const kept = { ...current };
+    if (result.themes) kept.themes = result.themes;
+    if (result.goals) kept.goals = result.goals;
+    if (result.themes || result.goals) await writeCache({ [video.id]: kept });
+    if (page) rememberPage(video.id, page);
+    notifyTab(tabId, { [video.id]: kept });
+    return;
+  }
   await writeCache({ [video.id]: result });
+  if (page) rememberPage(video.id, page);
   if (!result.music) learn([video], { [video.id]: result });
   notifyTab(tabId, { [video.id]: result });
 }
 
+// tabId null: every open YouTube tab (the review pass isn't tied to one).
 function notifyTab(tabId, verdicts) {
-  if (tabId == null || !browser.tabs) return;
-  browser.tabs.sendMessage(tabId, { type: "verdicts", verdicts }).catch(() => {});
+  if (!browser.tabs) return;
+  if (tabId != null) {
+    browser.tabs.sendMessage(tabId, { type: "verdicts", verdicts }).catch(() => {});
+    return;
+  }
+  if (!browser.tabs.query) return;
+  browser.tabs
+    .query({ url: "https://www.youtube.com/*" })
+    .then((tabs) => tabs.forEach((t) => notifyTab(t.id, verdicts)))
+    .catch(() => {});
 }
 
 // Benchmark only: the benchmark's videos have no real page, so its version
@@ -585,7 +874,7 @@ async function scoreBatch(batch, model, queuedAt = Date.now(), recheck = false) 
     try {
       const solo = await enqueue(() => askOllama([v], model, { kind: "full-check", deep: true }));
       const b = solo[v.id];
-      if (b) first[v.id] = b.music ? { ...F.MUSIC } : { score: Math.round((2 * b.score + a.score) / 3) };
+      if (b) first[v.id] = b;
     } catch (e) {
       break;
     }
@@ -647,18 +936,21 @@ async function lookup(videos, tabId) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
   const model = await getModel();
   const { known, old } = await readScores(unique.map((v) => v.id), model);
+  await hideBlocked(unique, known, old);
   let rest = unique.filter((v) => !known[v.id]);
   const guessed = await channelGuesses(rest, model);
   if (Object.keys(guessed).length) {
-    Object.assign(known, guessed);
-    await writeCache(guessed);
+    Object.assign(known, await writeModelResults(guessed));
     rest = rest.filter((v) => !guessed[v.id]);
   }
   await quickLoaded;
   const quick = {};
   for (const v of rest) {
     // A score from the previous model beats a guess from the title's words.
-    const q = old[v.id] || Q.quickVerdict(quickModel, v);
+    const q =
+      old[v.id] ||
+      (musicChannel(v.channel) ? { score: 5, music: true, kind: "music", rule: "music channel" } : null) ||
+      Q.quickVerdict(quickModel, v);
     if (q) quick[v.id] = q;
   }
   const counts = { rule: 0, words: 0 };
@@ -693,11 +985,11 @@ async function classify(videos, tabId) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
   const model = await getModel();
   const { known } = await readScores(unique.map((v) => v.id), model);
+  await hideBlocked(unique, known, {});
   let todo = unique.filter((v) => !known[v.id]);
   const guessed = await channelGuesses(todo, model);
   if (Object.keys(guessed).length) {
-    Object.assign(known, guessed);
-    await writeCache(guessed);
+    Object.assign(known, await writeModelResults(guessed));
     log({ type: "channel", videos: Object.keys(guessed).length });
     todo = todo.filter((v) => !guessed[v.id]);
   }
@@ -705,20 +997,156 @@ async function classify(videos, tabId) {
     const batch = todo.slice(i, i + BATCH);
     try {
       const queuedAt = Date.now();
-      const fresh = stamp(await scoreBatch(batch, model, queuedAt), model);
+      const fresh = await writeModelResults(stamp(await scoreBatch(batch, model, queuedAt), model));
       Object.assign(known, fresh);
-      await writeCache(fresh);
       await recordChannelScores(batch, fresh, model);
       learn(batch, fresh);
       queueDeep(batch, fresh, tabId);
+      forgetMissed(batch);
       lastError = null;
     } catch (e) {
       lastError = String(e.message || e);
+      if (lastError !== "cancelled") rememberMissed(todo.slice(i));
       break;
     }
   }
   trimCache();
   return { verdicts: known, error: lastError };
+}
+
+// ---------- When the AI is off ----------
+// With Ollama closed, Sprout falls back to the quick rules. It checks for
+// Ollama every few seconds (the pages ask too, so this works even after
+// the background went to sleep) and, once it's back, tells the YouTube
+// tabs to carry on and scores the videos it missed meanwhile.
+const UNREACHABLE = /can't reach Ollama/;
+const AI_POLL_MS = globalThis.BYT_REVIEW_TIMING ? 0 : 15000;
+let aiDownSince = 0;
+let aiPollTimer = null;
+
+function aiOff() {
+  if (aiDownSince) return;
+  aiDownSince = Date.now();
+  loadedModel = null; // whatever was loaded is gone with Ollama
+  log({ type: "ai-off" });
+  pollAi();
+}
+
+function pollAi() {
+  clearTimeout(aiPollTimer);
+  if (!aiDownSince || !AI_POLL_MS) return;
+  aiPollTimer = setTimeout(async () => {
+    aiPollTimer = null;
+    if (!(await aiUp())) pollAi();
+  }, AI_POLL_MS);
+}
+
+// Is Ollama answering? A tiny request that doesn't load any model.
+async function aiUp() {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 3000);
+  try {
+    await fetch(`${F.OLLAMA_URL}/api/version`, { signal: abort.signal });
+  } catch (e) {
+    if (!aiDownSince) aiOff();
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+  aiBack();
+  return true;
+}
+
+function aiBack() {
+  if (!aiDownSince) return;
+  log({ type: "ai-back", offMs: Date.now() - aiDownSince });
+  aiDownSince = 0;
+  lastError = null;
+  clearTimeout(aiPollTimer);
+  reviewSkip.clear(); // reviews that failed while it was off
+  goalsSkip.clear();
+  reviewInstalled = { model: null, ok: false, at: 0 };
+  if (browser.tabs && browser.tabs.query) {
+    browser.tabs
+      .query({ url: "https://www.youtube.com/*" })
+      .then((tabs) => tabs.forEach((t) => browser.tabs.sendMessage(t.id, { type: "ai-back" }).catch(() => {})))
+      .catch(() => {});
+  }
+  scheduleReview(REVIEW_IDLE_MS); // then catch up on what was missed
+}
+
+// Videos a page wanted scored while the AI was off (kept in storage, so
+// closing the tab or a browser restart doesn't lose them).
+const MISSED_LIMIT = 400;
+let missedQueue = Promise.resolve();
+function changeMissed(change) {
+  missedQueue = missedQueue
+    .then(async () => {
+      const { missed = [] } = await browser.storage.local.get({ missed: [] });
+      const next = change(Array.isArray(missed) ? missed : []);
+      if (next) await browser.storage.local.set({ missed: next.slice(-MISSED_LIMIT) });
+    })
+    .catch(() => {});
+  return missedQueue;
+}
+function rememberMissed(videos) {
+  const fresh = videos.filter((v) => v && v.id && v.title);
+  if (!fresh.length) return missedQueue;
+  return changeMissed((missed) => {
+    const ids = new Set(fresh.map((v) => v.id));
+    const keep = (v) => ({ id: v.id, title: v.title, channel: v.channel, duration: v.duration, meta: v.meta, description: v.description });
+    return [...missed.filter((v) => !ids.has(v.id)), ...fresh.map(keep)];
+  });
+}
+function forgetMissed(videos) {
+  const ids = new Set(videos.map((v) => v.id));
+  return changeMissed((missed) => (missed.some((v) => ids.has(v.id)) ? missed.filter((v) => !ids.has(v.id)) : null));
+}
+
+// Scout scores the missed videos, newest first, 12 at a time, when nothing
+// on screen needs it (before Sage's second looks).
+let catchingUp = false;
+async function catchUpMissed() {
+  if (running || catchingUp || waiting.length || aiDownSince) return false;
+  catchingUp = true;
+  try {
+    await missedQueue;
+    const { missed = [] } = await browser.storage.local.get({ missed: [] });
+    if (!Array.isArray(missed) || !missed.length) return false;
+    await memoryLoaded;
+    const scored = (v) => {
+      const known = memory.get(v.id);
+      return known && !known.quick && !known.rule;
+    };
+    const done = missed.filter(scored);
+    const batch = missed.filter((v) => !scored(v)).slice(-BATCH).reverse();
+    if (!batch.length) {
+      await forgetMissed(done);
+      return false;
+    }
+    running = true;
+    const model = await getModel();
+    try {
+      const fresh = await writeModelResults(stamp(await askOllama(batch, model, { kind: "catch-up" }), model));
+      await recordChannelScores(batch, fresh, model);
+      learn(batch, fresh);
+      notifyTab(null, fresh);
+      log({ type: "caught-up", videos: Object.keys(fresh).length, left: missed.length - done.length - batch.length });
+      await forgetMissed([...done, ...batch]);
+    } catch (e) {
+      log({ type: "error", kind: "catch-up", error: String(e.message || e) });
+      if (!UNREACHABLE.test(String(e.message || e))) await forgetMissed([...done, ...batch]); // don't retry forever
+      return false;
+    }
+    return true;
+  } finally {
+    catchingUp = false;
+    if (running) {
+      running = false;
+      if (waiting.length) pump();
+      else scheduleReview(REVIEW_REST_MS);
+    }
+  }
 }
 
 // ---------- Benchmark ----------
@@ -743,10 +1171,12 @@ async function benchmark(models, strictness) {
       // Same pipeline as on the page: rules first (not the word model,
       // which was seeded from these very videos), then the AI for the rest.
       let byRule = 0;
+      const kinds = {};
       items.forEach((v, i) => {
         const q = Q.quickVerdict(null, v);
         if (q) {
           scores[i] = q.score;
+          kinds[i] = q.music ? "music" : q.score <= 2 ? "junk" : undefined;
           byRule++;
         }
       });
@@ -756,15 +1186,43 @@ async function benchmark(models, strictness) {
         try {
           const verdicts = await scoreBatch(batch, model, Date.now(), true);
           batch.forEach((v) => {
-            if (verdicts[v.id]) scores[v.index] = verdicts[v.id].score;
+            if (!verdicts[v.id]) return;
+            scores[v.index] = verdicts[v.id].score;
+            kinds[v.index] = verdicts[v.id].music ? "music" : verdicts[v.id].kind;
           });
         } catch (e) {
           failure = String(e.message || e);
           break;
         }
       }
-      const summary = F.summarizeBenchmark(videos, scores, strictness);
+      // Sage's real job is one video at a time: time 3 of those, and see
+      // how much memory the model takes, so a model easy on the laptop
+      // can be picked, not only an accurate one.
+      const solo = [];
+      if (!failure) {
+        for (const v of forAI.slice(0, 3)) {
+          const t0 = Date.now();
+          try {
+            await enqueue(() => askOllama([v], model, { kind: "full-check", deep: true }));
+            solo.push(Date.now() - t0);
+          } catch (e) {
+            break;
+          }
+        }
+      }
+      let memoryMB = null;
+      try {
+        const ps = await (await fetch(`${F.OLLAMA_URL}/api/ps`)).json();
+        const m = (ps.models || []).find((x) => x.name === model || x.name === `${model}:latest` || x.model === model);
+        if (m) memoryMB = Math.round((m.size || 0) / 1048576);
+      } catch (e) {
+        memoryMB = null;
+      }
+      const summary = F.summarizeBenchmark(videos, scores, strictness, kinds);
       const entry = {
+        soloMs: solo.length ? Math.round(solo.reduce((a, b) => a + b, 0) / solo.length) : null,
+        soloFirstMs: solo.length ? solo[0] : null, // includes loading the model
+        memoryMB,
         type: "benchmark",
         model,
         strictness,
@@ -777,11 +1235,611 @@ async function benchmark(models, strictness) {
       };
       log(entry);
       results.push(entry);
+      // Let the fanless laptop cool down so the next model isn't slowed by
+      // the last one's heat.
+      if (model !== models[models.length - 1] && !globalThis.BYT_REVIEW_TIMING) {
+        log({ type: "benchmark-cooldown", seconds: 30 });
+        await new Promise((r) => setTimeout(r, 30000));
+      }
     }
     return { results };
   } finally {
     benchmarkRunning = false;
   }
+}
+
+// ---------- Review pass ----------
+// A slower, better model (gemma4:e4b-it-qat by default; gemma4:12b was too heavy for a 16 GB Air) checks videos again with
+// everything a full check sees, once the fast model has nothing to do:
+// best scores first, so what the home page shows is checked first. Any
+// on-screen work stops it at once (it's picked up again later), and it
+// rests between videos so the fanless laptop doesn't heat up.
+const REVIEW_TIMING = globalThis.BYT_REVIEW_TIMING || {}; // tests only
+const REVIEW_IDLE_MS = REVIEW_TIMING.idle ?? 8000; // after the last on-screen request
+const REVIEW_REST_MS = REVIEW_TIMING.rest ?? 3000; // between reviews
+let lastFastWork = 0;
+let reviewTimer = null;
+let reviewInstalled = { model: null, ok: false, at: 0 };
+let reviewsDone = 0;
+const reviewSkip = new Set(); // no title known: can't be reviewed
+
+// Once: Sage on gemma4:12b froze a 16 GB Air, so it moves to the lighter
+// default (Tom's benchmark: 91% vs 92%, ~2 s vs ~25 s per closer look).
+browser.storage.sync.get({ reviewModel: null, reviewModelMoved: false }).then(({ reviewModel, reviewModelMoved }) => {
+  if (reviewModelMoved) return;
+  const update = { reviewModelMoved: true };
+  if (reviewModel === "gemma4:12b") update.reviewModel = F.DEFAULT_REVIEW_MODEL;
+  browser.storage.sync.set(update);
+});
+
+async function getReview() {
+  const { reviewOn, reviewModel } = await browser.storage.sync.get({
+    reviewOn: true,
+    reviewModel: F.DEFAULT_REVIEW_MODEL,
+  });
+  return { on: !!reviewOn, model: reviewModel || F.DEFAULT_REVIEW_MODEL };
+}
+
+// "Installed" is remembered for 10 minutes; "not installed" only for 15
+// seconds, so a model pulled while the extension runs is found at once.
+// A tag name matches with or without ":latest", and "gemma4:12b" also
+// matches a pulled variant such as "gemma4:12b-it-qat".
+const sameModelName = (want, have) =>
+  have === want || have === `${want}:latest` || (want.includes(":") && have.startsWith(`${want}-`));
+async function reviewModelInstalled(model, fresh = false) {
+  const age = Date.now() - reviewInstalled.at;
+  if (!fresh && reviewInstalled.model === model && age < (reviewInstalled.ok ? 10 * 60000 : 15000)) return reviewInstalled.ok;
+  let ok = false;
+  let problem = null;
+  try {
+    const res = await fetch(`${F.OLLAMA_URL}/api/tags`);
+    if (!res.ok) problem = res.status === 403 ? "origin" : "ollama";
+    const { models = [] } = res.ok ? await res.json() : {};
+    const found = models.find((m) => sameModelName(model, m.name));
+    ok = !!found;
+    reviewInstalled.name = found ? found.name : null;
+  } catch (e) {
+    problem = "offline";
+  }
+  reviewInstalled = { ...reviewInstalled, model, ok, problem, at: Date.now() };
+  return ok;
+}
+
+// Sage skips what's already below 5 (Tom: not worth its time) and music.
+const SAGE_MIN_SCORE = 5;
+// Sage's own older verdicts are looked at again only when the rules
+// changed for them: deep dives and 9-10s from before prompt version 2.
+const staleRefined = (v) => !!v.refined && (v.pv || 1) < F.PROMPT_VERSION && (v.kind === "deep" || v.score >= 9);
+const wantsReview = (v) =>
+  !!v && (!v.refined || staleRefined(v)) && !v.user && !v.music && v.kind !== "music" && !v.rule && !v.quick && !v.checking &&
+  Number.isFinite(v.score) && v.score >= SAGE_MIN_SCORE;
+
+// The best-scored unreviewed videos we know a title for.
+async function nextReview() {
+  await memoryLoaded;
+  const candidates = [...memory.entries()]
+    .filter(([id, v]) => wantsReview(v) && !reviewSkip.has(id))
+    .sort(([, a], [, b]) => b.score - a.score || (b.t || 0) - (a.t || 0))
+    .slice(0, 40);
+  if (!candidates.length) return null;
+  const libs = await browser.storage.local.get(candidates.map(([id]) => L.libKey(id)));
+  for (const [id, verdict] of candidates) {
+    const rec = libs[L.libKey(id)];
+    if (rec && rec.title) {
+      return { video: { id, title: rec.title, channel: rec.channel, duration: rec.durationText, meta: [rec.viewsText, rec.ageText].filter(Boolean).join(", ") }, verdict, tabId: null };
+    }
+    reviewSkip.add(id);
+  }
+  return nextReview();
+}
+
+function scheduleReview(ms) {
+  clearTimeout(reviewTimer);
+  reviewTimer = setTimeout(() => {
+    reviewTimer = null;
+    pump();
+  }, ms);
+}
+
+let reviewStarting = false;
+async function runNextReview() {
+  if (running || reviewStarting || waiting.length || deepQueue.size) return;
+  const idle = Date.now() - lastFastWork;
+  if (idle < REVIEW_IDLE_MS) {
+    setActivity({ state: "waiting", task: "second look", until: Date.now() + REVIEW_IDLE_MS - idle });
+    return scheduleReview(REVIEW_IDLE_MS - idle);
+  }
+  if (await catchUpMissed()) return; // ran a batch; pump comes back here
+  if (await backfillGoals()) return; // ran one; pump comes back here
+  reviewStarting = true;
+  let item = null;
+  let review = null;
+  try {
+    review = await getReview();
+    if (review.on && review.model !== (await getModel()) && (await reviewModelInstalled(review.model))) {
+      review = { ...review, model: reviewInstalled.name || review.model };
+      item = await nextReview();
+    }
+  } finally {
+    reviewStarting = false;
+  }
+  if (!item) return; // nothing to do: lookups and classify wake it again
+  if (running || waiting.length || deepQueue.size) return pump();
+  running = true;
+  const abort = new AbortController();
+  runningDeep = { abort, item };
+  let rest = REVIEW_REST_MS;
+  try {
+    await deepCheck({ ...item, review }, abort.signal);
+    reviewsDone++;
+  } catch (e) {
+    if (abort.signal.aborted) {
+      notifyTab(null, { [item.video.id]: item.verdict }); // stop the "checking" pulse
+    } else {
+      reviewSkip.add(item.video.id);
+      log({ type: "error", kind: "review", title: item.video.title, error: String(e.message || e) });
+      rest = 60000; // e.g. Ollama gone or out of memory: try again in a minute
+    }
+  } finally {
+    runningDeep = null;
+    running = false;
+    if (waiting.length || deepQueue.size) pump();
+    else scheduleReview(rest);
+  }
+}
+
+// Videos scored before goals existed: the fast model names their broad
+// goal, 12 at a time, when it has nothing else to do. Only the goal is
+// taken from its answer; the saved kind and score stay.
+const goalsSkip = new Set();
+let goalsRunning = false;
+async function backfillGoals() {
+  if (running || goalsRunning || waiting.length) return false;
+  await memoryLoaded;
+  const ids = [...memory.entries()]
+    .filter(([id, v]) => v && !v.goals && !v.music && !goalsSkip.has(id))
+    .sort(([, a], [, b]) => (b.score || 0) - (a.score || 0))
+    .slice(0, 60)
+    .map(([id]) => id);
+  if (!ids.length) return false;
+  goalsRunning = true;
+  try {
+    const libs = await browser.storage.local.get(ids.map(L.libKey));
+    const batch = [];
+    for (const id of ids) {
+      const rec = libs[L.libKey(id)];
+      if (rec && rec.title) batch.push({ id, title: rec.title, channel: rec.channel, duration: rec.durationText });
+      else goalsSkip.add(id);
+      if (batch.length === BATCH) break;
+    }
+    if (!batch.length) return backfillGoals.again();
+    running = true;
+    const model = await getModel();
+    let answer = {};
+    try {
+      answer = await askOllama(batch, model, { kind: "goals" });
+    } catch (e) {
+      log({ type: "error", kind: "goals", error: String(e.message || e) });
+    }
+    const updated = {};
+    for (const v of batch) {
+      const goals = answer[v.id] && answer[v.id].goals;
+      const cur = memory.get(v.id);
+      if (goals && cur && !cur.goals) updated[v.id] = { ...cur, goals };
+      else goalsSkip.add(v.id);
+    }
+    if (Object.keys(updated).length) await writeCache(updated);
+    return true;
+  } finally {
+    goalsRunning = false;
+    if (running) {
+      running = false;
+      scheduleReview(REVIEW_REST_MS);
+    }
+  }
+}
+backfillGoals.again = () => {
+  goalsRunning = false;
+  return backfillGoals();
+};
+
+// Start reviewing a while after the browser starts, even with no YouTube tab.
+setTimeout(() => pump(), REVIEW_IDLE_MS);
+
+async function reviewStatus() {
+  const review = await getReview();
+  await memoryLoaded;
+  let left = 0;
+  let done = 0;
+  for (const v of memory.values()) {
+    if (wantsReview(v)) left++;
+    else if (v && v.refined) done++;
+  }
+  const installed = review.on ? await reviewModelInstalled(review.model, true) : false;
+  const reviewing = !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null);
+  let phase;
+  let startsInMs = null;
+  if (!review.on) phase = "off";
+  else if (reviewing) phase = activity.state === "starting" ? "loading" : "working";
+  else if (!left) phase = "done";
+  else {
+    phase = "waiting";
+    if (activity.state === "waiting" && activity.until) startsInMs = Math.max(0, activity.until - Date.now());
+  }
+  return { ...review, phase, startsInMs, activity, installed, problem: reviewInstalled.problem, found: reviewInstalled.name, done, left, running: !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null) };
+}
+
+// ---------- Your adjustments ----------
+// The badge's −/+ and menu: nudge the score, hide a video or a whole
+// channel, set the kind, go back to the AI's score, or undo. Only −/+ and
+// the kind teach the word model and the prompt; hiding teaches nothing. The AI's own
+// verdict is kept under "ai" so "Back to the AI's score" works.
+const blockKey = (channel) => `block:${String(channel || "").trim().toLowerCase()}`;
+const aiPart = (v) => {
+  if (!v) return null;
+  if (v.ai) return v.ai;
+  if (v.user) return v.aiScore != null ? { score: v.aiScore, ...(v.kind ? { kind: v.kind } : {}) } : null;
+  const { t, checking, ...rest } = v;
+  return rest;
+};
+const clampScore = (n) => Math.max(0, Math.min(10, Math.round(n)));
+
+async function saveAdjusted(video, verdict, vote, weight = 3) {
+  await writeCache({ [video.id]: verdict });
+  const kind = verdict.user === "kind" && !verdict.music ? verdict.kind : null;
+  // Every mark gets a record, so it can be put back if a score is lost.
+  // Hiding teaches nothing: its record has no vote, so the prompt skips it.
+  if (vote || kind || verdict.user === "hide") {
+    await browser.storage.local.set({
+      [`fb:${video.id}`]: {
+        ...video,
+        vote,
+        ...(kind ? { kind } : {}),
+        action: verdict.user,
+        aiScore: verdict.aiScore,
+        ...(verdict.userScore != null ? { userScore: verdict.userScore } : {}),
+        at: new Date().toISOString(),
+      },
+    });
+    correctionsMemo = null;
+  }
+  backupSoon();
+  if (vote) learn([video], { [video.id]: { ...verdict, user: vote } }, weight);
+  log({ type: "feedback", vote: verdict.user, score: verdict.score, aiScore: verdict.aiScore, title: video.title, channel: video.channel });
+}
+
+async function channelVideos(channel) {
+  const name = String(channel || "").trim().toLowerCase();
+  const all = await browser.storage.local.get(null);
+  return Object.entries(all)
+    .filter(([k, r]) => k.startsWith(L.LIB) && r && String(r.channel || "").trim().toLowerCase() === name)
+    .map(([, r]) => ({ id: r.id, title: r.title, channel: r.channel, verdict: all[cacheKey(r.id)] }));
+}
+
+async function adjust(msg, tabId) {
+  const video = msg.video || {};
+  const { action } = msg;
+  if (!video.id && action !== "unhideChannel") return { error: "no video" };
+  const cur = video.id ? (await readCache([video.id]))[video.id] || null : null;
+  const ai = aiPart(cur);
+  const base = { ...(ai || {}), ai, aiScore: ai ? ai.score : undefined };
+  delete base.quick;
+  delete base.refined; // your mark, not a model's: the AI's stays under "ai"
+  let verdict;
+
+  if (action === "nudge") {
+    const delta = msg.delta > 0 ? 1 : -1;
+    const score = clampScore(((cur && cur.score) ?? 5) + delta);
+    verdict = { ...base, ...(cur && cur.kind ? { kind: cur.kind } : {}), score, user: delta > 0 ? "up" : "down", userScore: score };
+    if (cur && cur.themes) verdict.themes = cur.themes;
+    if (cur && cur.goals) verdict.goals = cur.goals;
+    delete verdict.music;
+    const clear = Q.labelForScore(score);
+    await saveAdjusted(video, verdict, clear || (delta > 0 ? "good" : "junk"), clear ? 2 : 1);
+  } else if (action === "hide") {
+    verdict = { ...base, score: Math.min((cur && cur.score) ?? 1, 1), user: "hide" };
+    delete verdict.music;
+    await saveAdjusted(video, verdict, null); // hiding teaches nothing: you hide for many reasons
+  } else if (action === "kind") {
+    if (!(msg.kind in F.KINDS)) return { error: "unknown kind" };
+    const keepScore = cur && cur.userScore != null;
+    if (msg.kind === "music") verdict = { ...base, ...F.MUSIC, user: "kind" };
+    else {
+      const score = keepScore ? cur.userScore : F.KINDS[msg.kind].scores[1];
+      verdict = { ...base, kind: msg.kind, score, user: "kind", ...(keepScore ? { userScore: score } : {}) };
+      delete verdict.music;
+    }
+    if (cur && cur.themes) verdict.themes = cur.themes;
+    if (cur && cur.goals) verdict.goals = cur.goals;
+    await saveAdjusted(video, verdict, verdict.music ? null : Q.labelForScore(verdict.score), 3);
+  } else if (action === "reset") {
+    await browser.storage.local.remove(`fb:${video.id}`);
+    correctionsMemo = null;
+    if (ai && (ai.kind || ai.music || ai.score != null)) {
+      verdict = { ...ai };
+      if (cur && cur.themes && !verdict.themes) verdict.themes = cur.themes;
+      if (cur && cur.goals && !verdict.goals) verdict.goals = cur.goals;
+      await writeCache({ [video.id]: verdict });
+    } else {
+      // No AI score was kept (an old vote): score it again.
+      await browser.storage.local.remove(cacheKey(video.id));
+      memory.delete(video.id);
+      verdict = { score: 5, quick: F.OLD_MODEL };
+    }
+    log({ type: "feedback", vote: "reset", title: video.title, channel: video.channel });
+  } else if (action === "restore") {
+    if (!msg.previous || !msg.previous.user) {
+      await browser.storage.local.remove(`fb:${video.id}`);
+      correctionsMemo = null;
+    }
+    if (msg.previous) {
+      verdict = msg.previous;
+      await writeCache({ [video.id]: verdict });
+    } else {
+      await browser.storage.local.remove(cacheKey(video.id));
+      memory.delete(video.id);
+      verdict = null;
+    }
+  } else if (action === "hideChannel") {
+    const channel = video.channel;
+    if (!channel || !channel.trim()) return { error: "no channel" };
+    await browser.storage.local.set({ [blockKey(channel)]: { channel, at: Date.now() } });
+    const hidden = {};
+    for (const v of await channelVideos(channel)) {
+      const before = v.verdict || null;
+      if (before && before.user && before.user !== "hide") continue; // your own marks stay
+      const a = aiPart(before);
+      hidden[v.id] = { ...(a || {}), ai: a, aiScore: a ? a.score : undefined, score: 0, user: "hide", byChannel: true };
+      delete hidden[v.id].music;
+      delete hidden[v.id].quick;
+    }
+    if (!hidden[video.id]) hidden[video.id] = { ...base, score: 0, user: "hide", byChannel: true };
+    await writeCache(hidden);
+    log({ type: "feedback", vote: "hide channel", channel, videos: Object.keys(hidden).length });
+    if (tabId != null) notifyTab(tabId, hidden);
+    return { verdict: hidden[video.id], channelHidden: Object.keys(hidden).length };
+  } else if (action === "unhideChannel") {
+    const channel = msg.channel || video.channel;
+    await browser.storage.local.remove(blockKey(channel));
+    const back = {};
+    for (const v of await channelVideos(channel)) {
+      if (!v.verdict || !v.verdict.byChannel) continue;
+      if (v.verdict.ai) back[v.id] = { ...v.verdict.ai };
+      else {
+        await browser.storage.local.remove(cacheKey(v.id));
+        memory.delete(v.id);
+        back[v.id] = { score: 5, quick: F.OLD_MODEL };
+      }
+    }
+    await writeCache(Object.fromEntries(Object.entries(back).filter(([, v]) => !v.quick)));
+    log({ type: "feedback", vote: "unhide channel", channel });
+    if (tabId != null) notifyTab(tabId, back);
+    return { verdict: video.id ? back[video.id] || null : null, channelShown: Object.keys(back).length };
+  } else {
+    return { error: "unknown action" };
+  }
+  return { verdict };
+}
+
+async function hideBlocked(videos, known, old) {
+  const blocked = await blockedVerdicts(videos.filter((v) => !(known[v.id] && known[v.id].user)));
+  if (!Object.keys(blocked).length) return;
+  for (const id of Object.keys(blocked)) delete old[id];
+  Object.assign(known, blocked);
+  await writeCache(blocked);
+}
+
+// Videos from channels you hid are hidden before anything else.
+async function blockedVerdicts(videos) {
+  const names = [...new Set(videos.map((v) => v.channel).filter((c) => c && c.trim()))];
+  if (!names.length) return {};
+  const blocks = await browser.storage.local.get(names.map(blockKey));
+  const out = {};
+  for (const v of videos) {
+    if (v.channel && blocks[blockKey(v.channel)]) out[v.id] = { score: 0, user: "hide", byChannel: true };
+  }
+  return out;
+}
+
+// "Re-score": forget Scout's scores so they're done again. Your own marks
+// and Sage's scores stay; they're never redone.
+async function rescoreAll() {
+  await memoryLoaded;
+  const all = await browser.storage.local.get(null);
+  const drop = Object.keys(all).filter((k) => isScoreKey(k) && !(k.startsWith(`s${SCORE_VERSION}:`) && keeps(all[k])));
+  await browser.storage.local.remove(drop);
+  for (const k of drop) {
+    const m = k.match(/^s\d+:(.+)$/);
+    if (m) memory.delete(m[1]);
+  }
+  deepQueue.clear();
+  log({ type: "cache-cleared", kept: Object.keys(all).filter((k) => k.startsWith(`s${SCORE_VERSION}:`) && keeps(all[k])).length });
+  return { ok: true };
+}
+const keeps = (v) => !!v && (!!v.user || !!v.refined);
+
+// Your marks are also kept in "fb:" records. If a saved score lost one
+// (an older "Re-score" wiped them), it's put back from there.
+async function restoreMarks() {
+  await memoryLoaded;
+  const all = await browser.storage.local.get(null);
+  const back = {};
+  for (const [k, fb] of Object.entries(all)) {
+    if (!k.startsWith("fb:") || !fb || !fb.id) continue;
+    const cur = memory.get(fb.id);
+    if (cur && cur.user) continue;
+    const ai = cur && !cur.quick ? aiPart(cur) : null;
+    const base = { ...(ai || {}), ai, aiScore: fb.aiScore ?? (ai ? ai.score : undefined) };
+    delete base.refined;
+    delete base.quick;
+    if (fb.kind && F.KINDS[fb.kind] && fb.kind !== "music") {
+      const score = fb.userScore ?? F.KINDS[fb.kind].scores[1];
+      back[fb.id] = { ...base, kind: fb.kind, score, user: "kind", ...(fb.userScore != null ? { userScore: score } : {}) };
+    } else if (fb.userScore != null && (fb.action === "up" || fb.action === "down")) {
+      back[fb.id] = { ...base, score: fb.userScore, userScore: fb.userScore, user: fb.action };
+    } else if (fb.action === "hide") {
+      back[fb.id] = { ...base, score: 1, user: "hide" };
+    } else if (fb.vote === "good" || fb.vote === "junk") {
+      back[fb.id] = { ...base, score: USER_SCORE[fb.vote], user: fb.vote };
+    }
+  }
+  if (Object.keys(back).length) {
+    await writeCache(back);
+    log({ type: "marks-restored", videos: Object.keys(back).length });
+  }
+  return back;
+}
+const marksRestored = restoreMarks().catch((e) => console.warn("restore marks", e));
+
+// ---------- Backup ----------
+// A copy of everything worth keeping (scores, your marks, the library,
+// what you watched, hidden channels) goes to
+// Downloads/better-youtube/backup.json: twice a day, and a few minutes after
+// you mark a video. Firefox wipes an add-on's storage when it's removed,
+// and an add-on loaded as "temporary" is removed on every restart. The
+// panel can load the file back ("importBackup").
+const BACKUP_FILE = "better-youtube/backup.json";
+const BACKUP_EVERY_MS = 12 * 3600 * 1000;
+const keepInBackup = (k) => k.startsWith(`s${SCORE_VERSION}:`) || /^(lib|watch|fb|block|ch\d+):/.test(k);
+let installInfo = { temporary: false, reason: null };
+if (browser.runtime.onInstalled) {
+  browser.runtime.onInstalled.addListener((d) => {
+    installInfo = { temporary: !!d.temporary, reason: d.reason, previousVersion: d.previousVersion || null };
+    log({ type: "installed", version: browser.runtime.getManifest().version, ...installInfo });
+    browser.storage.local.set({ install: { ...installInfo, at: Date.now() } });
+  });
+}
+
+async function backup(reason = "scheduled") {
+  if (!browser.downloads || typeof URL.createObjectURL !== "function") return { ok: false, error: "no downloads" };
+  const all = await browser.storage.local.get(null);
+  const data = Object.fromEntries(Object.entries(all).filter(([k]) => keepInBackup(k)));
+  const videos = Object.keys(data).filter((k) => k.startsWith(L.LIB)).length;
+  const marks = Object.keys(data).filter((k) => k.startsWith("fb:")).length;
+  if (!videos && !marks) return { ok: false, error: "nothing to back up" };
+  // Never let a smaller library (after data was lost) overwrite a good
+  // backup: then it goes to a separate file. A dated copy is also kept
+  // for each day.
+  // After a fresh start (storage was empty: the add-on was removed), the
+  // main file is left alone until you restore it on the welcome page, or
+  // the new library has grown past 300 videos.
+  const { lastBackupVideos = 0, backupMainOk = false } = await browser.storage.local.get({ lastBackupVideos: 0, backupMainOk: false });
+  const fresh = !backupMainOk && videos < 300;
+  const shrunk = fresh || videos < lastBackupVideos * 0.5;
+  const day = new Date().toISOString().slice(0, 10);
+  const files = shrunk ? [`better-youtube/backup-new-start-${day}.json`] : [BACKUP_FILE, `better-youtube/backups/backup-${day}.json`];
+  const body = JSON.stringify({ app: "better-youtube", version: browser.runtime.getManifest().version, at: new Date().toISOString(), data });
+  const url = URL.createObjectURL(new Blob([body], { type: "application/json" }));
+  try {
+    for (const filename of files) {
+      await browser.downloads.download({ url, filename, conflictAction: "overwrite", saveAs: false });
+    }
+    await browser.storage.local.set({ lastBackup: Date.now(), ...(shrunk ? {} : { lastBackupVideos: videos }) });
+    log({ type: "backup", reason, videos, marks, bytes: body.length, files });
+    return { ok: true, videos, marks, files };
+  } catch (e) {
+    log({ type: "error", kind: "backup", error: String(e.message || e) });
+    return { ok: false, error: String(e.message || e) };
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+}
+
+// Data that survived from before (the library wasn't empty when the
+// add-on started) may update the main backup file.
+browser.storage.local.get(null).then((all) => {
+  if (Object.keys(all).some((k) => k.startsWith(L.LIB))) browser.storage.local.set({ backupMainOk: true });
+});
+
+async function backupIfDue() {
+  const { lastBackup = 0 } = await browser.storage.local.get({ lastBackup: 0 });
+  if (Date.now() - lastBackup > BACKUP_EVERY_MS) await backup();
+}
+let markBackupTimer = null;
+function backupSoon() {
+  if (globalThis.BYT_REVIEW_TIMING) return; // tests
+  clearTimeout(markBackupTimer);
+  markBackupTimer = setTimeout(() => backup("your marks"), 3 * 60000);
+}
+if (!globalThis.BYT_REVIEW_TIMING) {
+  setTimeout(() => backupIfDue().catch(() => {}), 2 * 60000);
+  setInterval(() => backupIfDue().catch(() => {}), 30 * 60000);
+}
+
+// Loads a backup file's contents back. Nothing you have now is lost: a
+// saved score only replaces yours when the backup has your mark or Sage's
+// check and yours doesn't; library and watch records are merged.
+async function importBackup(file) {
+  const data = file && file.app === "better-youtube" && file.data;
+  if (!data || typeof data !== "object") {
+    log({ type: "backup-restore-refused", app: file && file.app });
+    return { ok: false, error: "not a Sprout backup" };
+  }
+  log({ type: "backup-restore-start", records: Object.keys(data).length, savedAt: file.savedAt || file.at || null });
+  try {
+    return await importBackupData(data);
+  } catch (e) {
+    log({ type: "bug", where: "restore", message: String(e.message || e).slice(0, 300), stack: String(e.stack || "").slice(0, 600) });
+    return { ok: false, error: String(e.message || e) };
+  }
+}
+
+async function importBackupData(data) {
+  await memoryLoaded;
+  const all = await browser.storage.local.get(null);
+  const out = {};
+  const scores = {};
+  // Per kind of record: in the file, restored (was missing or worse here),
+  // already here (kept as it is, or merged without losing anything).
+  const kindOf = (k) =>
+    /^s\d+:/.test(k) ? "scores" : k.startsWith(L.LIB) ? "videos" : k.startsWith(L.WATCH) ? "watched" : k.startsWith("fb:") ? "marks" : "other";
+  const counts = {};
+  const count = (k, what) => {
+    const c = (counts[kindOf(k)] ||= { inFile: 0, restored: 0, alreadyHere: 0 });
+    c.inFile++;
+    if (what) c[what]++;
+  };
+  for (const [k, v] of Object.entries(data)) {
+    if (!keepInBackup(k) && !/^s\d+:/.test(k)) continue;
+    const m = k.match(/^s\d+:(.+)$/);
+    if (m) {
+      const cur = all[cacheKey(m[1])];
+      const better = v && (v.user || v.refined) && !(cur && (cur.user || (cur.refined && !v.user)));
+      if (!cur || better) {
+        scores[m[1]] = v;
+        count(k, "restored");
+      } else count(k, "alreadyHere");
+    } else if (k.startsWith(L.LIB) && all[k]) {
+      const a = all[k];
+      out[k] = {
+        ...v,
+        ...a,
+        firstSeen: Math.min(a.firstSeen || Infinity, v.firstSeen || Infinity),
+        seenCount: Math.max(a.seenCount || 0, v.seenCount || 0),
+      };
+      count(k, "alreadyHere");
+    } else if (k.startsWith(L.WATCH) && all[k]) {
+      const a = all[k];
+      out[k] = { ...v, ...a, maxPos: Math.max(a.maxPos || 0, v.maxPos || 0), opens: Math.max(a.opens || 0, v.opens || 0), done: !!(a.done || v.done) };
+      count(k, "alreadyHere");
+    } else if (!all[k]) {
+      out[k] = v;
+      count(k, "restored");
+    } else count(k, "alreadyHere");
+  }
+  out.backupMainOk = true; // restored: the main backup file may be updated again
+  await browser.storage.local.set(out);
+  if (Object.keys(scores).length) await writeCache(scores);
+  correctionsMemo = null;
+  const restored = {
+    ok: true,
+    counts,
+    // Older fields, as the welcome page read them before.
+    scores: Object.keys(scores).length,
+    records: Object.keys(out).filter((k) => k !== "backupMainOk").length,
+  };
+  log({ type: "backup-restored", counts });
+  return restored;
 }
 
 // ---------- Your corrections ----------
@@ -792,7 +1850,12 @@ const USER_SCORE = { good: 8, junk: 1 };
 
 async function feedback(video, vote, aiScore) {
   if (!video || !video.id || !(vote in USER_SCORE)) return { error: "bad feedback" };
+  const before = (await readCache([video.id]))[video.id] || {};
   const verdict = { score: USER_SCORE[vote], user: vote, aiScore };
+  // Keep what the AI learned about the video: its kind and themes.
+  if (before.kind) verdict.kind = before.kind;
+  if (before.themes) verdict.themes = before.themes;
+  if (before.goals) verdict.goals = before.goals;
   await writeCache({ [video.id]: verdict });
   await browser.storage.local.set({
     [`fb:${video.id}`]: { ...video, vote, aiScore, at: new Date().toISOString() },
@@ -820,22 +1883,39 @@ async function status() {
 
 browser.runtime.onMessage.addListener((msg, sender) => {
   const tabId = sender && sender.tab ? sender.tab.id : null;
-  if (msg && msg.type === "lookup") return lookup(msg.videos || [], tabId);
+  if (msg && msg.type === "lookup") {
+    rememberSeen(msg.videos || [], msg.where || whereFrom(sender && (sender.url || (sender.tab && sender.tab.url))));
+    return lookup(msg.videos || [], tabId);
+  }
+  if (msg && msg.type === "watch") return rememberWatch(msg.report);
+  if (msg && msg.type === "library") return library(msg);
+  if (msg && msg.type === "themes") return themes();
   if (msg && msg.type === "classify") return classify(msg.videos || [], tabId);
+  if (msg && msg.type === "pageError") {
+    log({ type: "bug", where: msg.where, kind: msg.kind, message: msg.message, stack: msg.stack });
+    return Promise.resolve({ ok: true });
+  }
+  if (msg && msg.type === "aiUp") return aiUp().then((up) => ({ up }));
   if (msg && msg.type === "status") return status();
-  if (msg && msg.type === "clearCache") {
-    return browser.storage.local.get(null).then(async (all) => {
-      await browser.storage.local.remove(Object.keys(all).filter(isScoreKey));
-      memory = new Map();
-      deepQueue.clear();
-      log({ type: "cache-cleared" });
-      return { ok: true };
-    });
+  if (msg && msg.type === "clearCache") return rescoreAll();
+  if (msg && msg.type === "restoreMarks") return restoreMarks();
+  if (msg && msg.type === "backup") return backup("you asked");
+  if (msg && msg.type === "importBackup") return importBackup(msg.file);
+  if (msg && msg.type === "install") {
+    return browser.storage.local.get({ install: null, lastBackup: 0 }).then(({ install, lastBackup }) => ({
+      ...(install || installInfo),
+      lastBackup,
+    }));
   }
   if (msg && msg.type === "benchmark") {
     return browser.storage.sync
       .get({ strictness: "balanced" })
       .then(({ strictness }) => benchmark(msg.models || [], strictness));
+  }
+  if (msg && msg.type === "adjust") return adjust(msg, tabId);
+  if (msg && msg.type === "reviewStatus") return reviewStatus();
+  if (msg && msg.type === "activity") {
+    return Promise.resolve({ ...activity, queued: waiting.length, fullChecks: deepQueue.size });
   }
   if (msg && msg.type === "feedback") return feedback(msg.video, msg.vote, msg.aiScore);
   if (msg && msg.type === "getLog") {

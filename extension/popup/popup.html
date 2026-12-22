@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Better YouTube</title>
+  <title>Sprout</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <header class="top">
     <img src="../icons/icon.svg" alt="" width="28" height="28">
     <div class="title">
-      <h1>Better YouTube</h1>
+      <h1>Sprout</h1>
       <p id="status" class="status" data-state="checking"><span class="dot"></span><span id="statusText">Checking your local AI…</span></p>
     </div>
     <label class="switch" title="Filter recommendations with your local AI">
@@ -43,11 +43,42 @@
       <li>
         <label>
           <span><strong>Show scores</strong>
-            <small>A score on each video and a counter in the corner. Point at a video to 👍/👎 it.</small></span>
+            <small>A badge on each video with its category and score, and a counter in the corner. Point at a badge to raise, lower or hide a video.</small></span>
           <span class="switch small"><input type="checkbox" id="showScores" role="switch"><span></span></span>
         </label>
       </li>
     </ul>
+  </section>
+
+  <section>
+    <h2>Home page</h2>
+    <ul class="toggles">
+      <li>
+        <label>
+          <span><strong>Your own home page</strong>
+            <small>YouTube's home shows shelves of the best videos you've been shown, plus a library to sort and search. YouTube's feed stays below, filtered.</small></span>
+          <span class="switch small"><input type="checkbox" id="myHome" role="switch"><span></span></span>
+        </label>
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Sage, the second look</h2>
+    <ul class="toggles">
+      <li>
+        <label>
+          <span><strong>Let Sage double-check</strong>
+            <small>Scout, the quick AI, sorts every video as it appears. When Scout is idle, Sage, a slower and smarter AI, checks them again, best ones first. Sage's answer always stays.</small></span>
+          <span class="switch small"><input type="checkbox" id="reviewOn" role="switch"><span></span></span>
+        </label>
+      </li>
+    </ul>
+    <p class="hint" id="reviewStatus"></p>
+    <div id="reviewCommand" class="command" hidden>
+      <code id="reviewCode"></code>
+      <button type="button" id="copyReview">Copy</button>
+    </div>
   </section>
 
   <section>
@@ -59,12 +90,24 @@
     <summary>Advanced</summary>
     <ul class="toggles">
       <li class="row">
-        <span><strong>AI model</strong><small>Any model you have in Ollama.</small></span>
+        <span><strong>Scout's model</strong><small>The quick AI. Any model you have in Ollama.</small></span>
         <input type="text" id="model" spellcheck="false">
       </li>
       <li class="row">
-        <span><strong>Re-score everything</strong><small>Not needed after changing the model.</small></span>
+        <span><strong>Sage's model</strong><small>The slower, smarter AI.</small></span>
+        <input type="text" id="reviewModel" spellcheck="false">
+      </li>
+      <li class="row">
+        <span><strong>Re-score Scout's guesses</strong><small>Your marks and Sage's scores are kept.</small></span>
         <button id="clearCache" type="button">Re-score</button>
+      </li>
+      <li class="row">
+        <span><strong>Backup</strong><small id="backupInfo">Saved to Downloads/better-youtube automatically.</small><small id="temporary" hidden>This copy was loaded from about:debugging. If Zen ever drops it, restore from the backup.</small></span>
+        <button id="backupNow" type="button">Back up now</button>
+      </li>
+      <li class="row">
+        <span><strong>Restore from backup</strong><small>After reinstalling.</small></span>
+        <a class="button" href="welcome.html#restore" target="_blank">Open</a>
       </li>
       <li class="row">
         <span><strong>Log and benchmark</strong><small>Every AI request, timings, model tests.</small></span>
@@ -77,6 +120,7 @@
     </ul>
   </details>
 
+  <script src="../src/errors.js"></script>
   <script src="../src/settings.js"></script>
   <script src="../src/filter.js"></script>
   <script src="popup.js"></script>

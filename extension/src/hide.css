@@ -28,7 +28,10 @@ html.byt-homeFeed ytd-browse[page-subtype="home"] ytd-feed-filter-chip-bar-rende
   margin: 18vh auto 0;
   text-align: center;
   font-family: "Roboto", "Arial", sans-serif;
-  color: var(--yt-spec-text-primary, #0f0f0f);
+  color: #0f0f0f;
+}
+html[dark] #byt-calm-home {
+  color: #f1f1f1;
 }
 #byt-calm-home h1 {
   font-size: 2.6rem;
@@ -42,7 +45,7 @@ html.byt-homeFeed ytd-browse[page-subtype="home"] ytd-feed-filter-chip-bar-rende
   font-size: 1.6rem;
   border-radius: 24px;
   border: 1px solid var(--yt-spec-10-percent-layer, #ccc);
-  background: var(--yt-spec-base-background, #fff);
+  background: transparent;
   color: inherit;
 }
 #byt-calm-home p {
@@ -93,12 +96,95 @@ html.byt-comments ytd-engagement-panel-section-list-renderer[target-id="engageme
   --byt-neutral: #5b6470;
   --byt-junk: #b0413e;
   --byt-music: #6a4fb3;
+  /* One colour per category, for the badge's icon chip. */
+  --byt-k-deep: #1f7f8f;
+  --byt-k-learn: #2e7d5b;
+  --byt-k-news: #3a6db3;
+  --byt-k-light: #b8741a;
+  --byt-k-gaming: #a03c8c;
+  --byt-k-music: #6a4fb3;
+  --byt-k-junk: #b0413e;
+  --byt-k-hidden: #5b6470;
   --byt-font: 500 1.2rem/1 "Roboto", "Arial", sans-serif;
 }
 
-/* "Hide" mode removes filtered cards, unless you're peeking (status chip). */
-html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"] {
+/* The music switch in the top bar (home.js): hide music, or show only
+   music. Cards not sorted yet wait, hidden, while "only music" is on. */
+html.byt-music-hide [data-byt-music="1"]:not([data-byt-soft="1"]),
+html.byt-music-only [data-byt-verdict]:not([data-byt-music="1"]) {
   display: none !important;
+}
+
+/* "Hide" mode removes filtered cards, unless you're peeking (status chip).
+   Cards that were on screen when they got filtered stay as a quiet
+   placeholder instead (data-byt-soft), so the grid doesn't jump. */
+html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"]:not([data-byt-soft="1"]) {
+  display: none !important;
+}
+[data-byt-verdict] > :not(.byt-badge) {
+  transition: opacity 0.45s ease, filter 0.45s ease;
+}
+html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"][data-byt-soft="1"] {
+  position: relative;
+  cursor: pointer;
+}
+html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"][data-byt-soft="1"] > :not(.byt-badge) {
+  opacity: 0.06;
+  filter: blur(6px) grayscale(1);
+  pointer-events: none;
+}
+html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"][data-byt-soft="1"] > .byt-badge {
+  display: none !important;
+}
+html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"][data-byt-soft="1"]::after {
+  content: attr(data-byt-reason);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  white-space: pre-line;
+  text-align: center;
+  font: 400 1.3rem/1.5 "Roboto", "Arial", sans-serif;
+  color: #8a8a8a;
+  border: 1px dashed rgba(138, 138, 138, 0.35);
+  border-radius: 12px;
+  animation: byt-fade-in 0.5s ease both;
+}
+html.byt-ai-hide:not(.byt-peek) [data-byt-verdict="junk"][data-byt-soft="1"]:hover > :not(.byt-badge) {
+  opacity: 0.2;
+}
+/* Music found while on screen or above it, with "No music" on: the same
+   quiet placeholder, so the feed doesn't jump. */
+html.byt-music-hide [data-byt-music="1"][data-byt-soft="1"] {
+  position: relative;
+}
+html.byt-music-hide [data-byt-music="1"][data-byt-soft="1"] > :not(.byt-badge) {
+  opacity: 0.06;
+  filter: blur(6px) grayscale(1);
+  pointer-events: none;
+}
+html.byt-music-hide [data-byt-music="1"][data-byt-soft="1"] > .byt-badge {
+  display: none !important;
+}
+html.byt-music-hide [data-byt-music="1"][data-byt-soft="1"]::after {
+  content: "Music, hidden by the music switch";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  text-align: center;
+  font: 400 1.3rem/1.5 "Roboto", "Arial", sans-serif;
+  color: #8a8a8a;
+  border: 1px dashed rgba(138, 138, 138, 0.35);
+  border-radius: 12px;
+  animation: byt-fade-in 0.5s ease both;
+}
+@keyframes byt-fade-in {
+  from { opacity: 0; }
 }
 
 /* "Blur" mode, and peeking in "Hide" mode: a calm card explaining why. */
@@ -157,7 +243,8 @@ html.byt-peek.byt-ai-hide [data-byt-verdict="junk"] {
 .byt-badge {
   display: none;
 }
-html.byt-show-scores [data-byt-score] {
+html.byt-show-scores [data-byt-score],
+html.byt-show-scores [data-byt-verdict] {
   position: relative;
 }
 html.byt-show-scores [data-byt-verdict] > .byt-badge {
@@ -169,64 +256,371 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge {
   align-items: center;
   height: 22px;
   border-radius: 11px;
-  background: var(--byt-neutral);
+  /* --byt-tone: the score's colour, red (1) through amber to green (10),
+     set by ui.js. Music is violet. */
+  background: var(--byt-tone, var(--byt-neutral));
   color: #fff;
   font: var(--byt-font);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   cursor: help;
   user-select: none;
+  overflow: hidden;
+  transition: background-color 0.35s ease, box-shadow 0.35s ease;
+  animation: byt-pop 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
-html.byt-show-scores [data-byt-verdict] > .byt-badge[data-band="good"] { background: var(--byt-good); }
-html.byt-show-scores [data-byt-verdict] > .byt-badge[data-band="junk"] { background: var(--byt-junk); }
-html.byt-show-scores [data-byt-verdict] > .byt-badge[data-band="music"] { background: var(--byt-music); }
+/* ---------- Motion ----------
+   One soft spring for everything you click (the music switch's feel):
+   a small overshoot, then it settles. */
+:root {
+  --byt-spring: cubic-bezier(0.34, 1.22, 0.64, 1);
+  --byt-spring-time: 0.5s;
+}
+@keyframes byt-stretch {
+  0% { transform: scale(1, 1); }
+  30% { transform: scale(1.32, 0.86); }
+  60% { transform: scale(0.95, 1.04); }
+  80% { transform: scale(1.02, 0.99); }
+  100% { transform: scale(1, 1); }
+}
+/* Sliding thumb for segmented controls (BYT_UI.springThumb). */
+.byt-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  transition: transform var(--byt-spring-time) var(--byt-spring), width 0.35s var(--byt-spring);
+}
+.byt-thumb.still {
+  transition: none;
+}
+.byt-thumb::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--byt-thumb-bg, #fff);
+  box-shadow: var(--byt-thumb-shadow, none);
+}
+.byt-thumb.moving[data-dir="right"]::before {
+  transform-origin: left center;
+  animation: byt-stretch 0.45s cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+.byt-thumb.moving[data-dir="left"]::before {
+  transform-origin: right center;
+  animation: byt-stretch 0.45s cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+/* Buttons give a little when pressed and spring back. */
+.byt-badge button,
+.byt-menu-item,
+#byt-mypage,
+.byt-home-tab,
+.byt-home-goal,
+.byt-home-chip,
+#byt-status[data-clickable] {
+  transition-property: transform, background-color, border-color, color, box-shadow, opacity;
+  transition-duration: 0.4s, 0.2s, 0.2s, 0.2s, 0.2s, 0.2s;
+  transition-timing-function: var(--byt-spring), ease, ease, ease, ease, ease;
+}
+.byt-badge button:active,
+#byt-mypage:active,
+.byt-home-tab:active,
+.byt-home-goal:active,
+.byt-home-chip:active,
+#byt-status[data-clickable]:active {
+  transform: scale(0.9);
+  transition-duration: 0.08s;
+}
+.byt-menu-item:active {
+  transform: scale(0.97);
+  transition-duration: 0.08s;
+}
+
+@keyframes byt-pop {
+  from { opacity: 0; transform: scale(0.85); }
+}
+/* Not scored yet: a small dark pill with only a spinner, at the badge's
+   left edge, which opens out to the right into the finished badge. */
+html.byt-show-scores [data-byt-verdict] > .byt-badge[data-loading="1"] {
+  background: rgba(20, 20, 20, 0.72);
+  cursor: progress;
+}
+.byt-badge[data-loading="1"] .byt-badge-score {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+}
+.byt-badge[data-loading="1"] .byt-badge-score::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: byt-spin 0.8s linear infinite;
+}
+.byt-badge[data-loading="1"] .byt-badge-votes {
+  display: none !important;
+}
+@keyframes byt-spin {
+  to { transform: rotate(360deg); }
+}
 .byt-badge-score {
-  padding: 0 8px;
+  padding: 0 8px 0 5px;
   white-space: nowrap;
 }
-/* Quick guesses: same colour, but hollow, until the AI confirms. */
-html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"] {
-  background: rgba(20, 20, 20, 0.78) !important;
-  box-shadow: inset 0 0 0 2px var(--byt-neutral), 0 1px 3px rgba(0, 0, 0, 0.35);
+
+/* The round chip with the category's line icon. On a badge it's white
+   with the icon in the score's colour; in menus and filters it takes the
+   category's own colour. */
+.byt-badge-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-left: 3px;
+  border-radius: 50%;
+  background: var(--byt-icon-bg, var(--byt-neutral));
+  color: #fff;
+  transition: background-color 0.35s ease, box-shadow 0.35s ease;
 }
-html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"][data-band="good"] { box-shadow: inset 0 0 0 2px var(--byt-good); }
-html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"][data-band="junk"] { box-shadow: inset 0 0 0 2px var(--byt-junk); }
+.byt-badge-icon svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+[data-icon="deep"] { --byt-icon-bg: var(--byt-k-deep); }
+[data-icon="learn"] { --byt-icon-bg: var(--byt-k-learn); }
+[data-icon="news"] { --byt-icon-bg: var(--byt-k-news); }
+[data-icon="light"] { --byt-icon-bg: var(--byt-k-light); }
+[data-icon="gaming"] { --byt-icon-bg: var(--byt-k-gaming); }
+[data-icon="music"] { --byt-icon-bg: var(--byt-k-music); }
+[data-icon="junk"] { --byt-icon-bg: var(--byt-k-junk); }
+[data-icon="hidden"] { --byt-icon-bg: var(--byt-k-hidden); }
+[data-icon="worth"] { --byt-icon-bg: var(--byt-k-learn); }
+.byt-badge > .byt-badge-icon {
+  background: #fff;
+  color: var(--byt-tone, var(--byt-neutral));
+}
+/* A plain score with no category: a small white dot. */
+.byt-badge[data-icon=""] .byt-badge-icon {
+  width: 8px;
+  height: 8px;
+  margin-left: 7px;
+}
+.byt-badge[data-loading="1"] .byt-badge-icon {
+  display: none;
+}
+/* Which AI scored it: Scout = a plain check, Sage = a check on a white seal. */
+.byt-badge-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin: 0 6px 0 -3px;
+}
+.byt-badge-mark:empty {
+  display: none;
+}
+.byt-badge-mark svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.byt-badge-mark[data-mark="scout"] svg {
+  opacity: 0.85;
+}
+.byt-badge-mark[data-mark="sage"] svg {
+  width: 15px;
+  height: 15px;
+  stroke: var(--byt-tone, var(--byt-neutral));
+  stroke-width: 3;
+}
+.byt-badge-mark .seal {
+  fill: #fff;
+  stroke: none;
+}
+.byt-badge[data-loading="1"] .byt-badge-mark {
+  display: none;
+}
+
+/* Quick guesses: a dark pill ringed in the score's colour, with a
+   hollow chip, until the AI confirms. */
+html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"] {
+  background: rgba(20, 20, 20, 0.82);
+  box-shadow: inset 0 0 0 2px var(--byt-tone, var(--byt-neutral)), 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+html.byt-show-scores [data-byt-verdict] > .byt-badge[data-quick="1"] > .byt-badge-icon {
+  background: transparent;
+  color: #fff;
+  box-shadow: inset 0 0 0 1.5px #fff;
+}
 
 /* A full check (page, transcript, thumbnail) is running: soft pulse. */
 html.byt-show-scores [data-byt-verdict] > .byt-badge[data-checking="1"] .byt-badge-score {
   animation: byt-pulse 1.6s ease-in-out infinite;
 }
 
-/* 👍/👎 only show when you point at the video. */
+/* − + ⋯ only show when you point at the video (or its menu is open). */
 .byt-badge-votes {
   display: none;
   align-items: center;
+  gap: 1px;
   height: 100%;
-  padding-right: 3px;
-  border-left: 1px solid rgba(255, 255, 255, 0.3);
+  padding: 0 3px 0 2px;
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
 }
 [data-byt-verdict]:hover > .byt-badge .byt-badge-votes,
+[data-byt-verdict]:has(> .byt-menu) > .byt-badge .byt-badge-votes,
 .byt-badge:focus-within .byt-badge-votes {
   display: flex;
 }
 .byt-badge button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
   border: 0;
+  border-radius: 9px;
   background: transparent;
+  color: #fff;
+  font: 600 1.4rem/1 "Roboto", "Arial", sans-serif;
   cursor: pointer;
-  font-size: 1.3rem;
-  line-height: 1;
-  padding: 2px 4px;
-  border-radius: 8px;
   opacity: 0.85;
 }
-.byt-badge button:hover {
-  opacity: 1;
-  background: rgba(255, 255, 255, 0.2);
-}
-.byt-badge[data-user] button[data-vote] { opacity: 0.5; }
-.byt-badge[data-user="good"] button[data-vote="good"],
-.byt-badge[data-user="junk"] button[data-vote="junk"] {
+.byt-badge button:hover,
+.byt-badge button:focus-visible {
   opacity: 1;
   background: rgba(255, 255, 255, 0.25);
+  outline: none;
+}
+/* You set this one: a thin white ring. */
+html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-user="down"], [data-user="kind"], [data-user="good"]) {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9), 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+/* ⋯ menu under the badge. */
+.byt-menu {
+  position: absolute;
+  top: 36px;
+  left: 8px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  max-width: 280px;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(28, 30, 33, 0.97);
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  font: 400 1.3rem/1.4 "Roboto", "Arial", sans-serif;
+  transform-origin: top left;
+  animation: byt-menu-in 0.4s var(--byt-spring) both;
+  cursor: default;
+}
+@keyframes byt-menu-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.9); }
+  40% { opacity: 1; }
+}
+.byt-menu-item {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.byt-menu-item:hover,
+.byt-menu-item:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+}
+.byt-menu-item.quiet {
+  margin-top: 4px;
+  color: rgba(255, 255, 255, 0.65);
+}
+.byt-menu-head {
+  margin: 6px 10px 4px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 1.2rem;
+  color: rgba(255, 255, 255, 0.6);
+}
+.byt-menu-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 4px 2px;
+}
+.byt-menu-kinds .byt-menu-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  padding: 3px 9px 3px 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 1.2rem;
+}
+.byt-menu-kinds .byt-menu-item.on {
+  box-shadow: inset 0 0 0 1.5px var(--byt-icon-bg);
+}
+.byt-menu-kinds .byt-badge-icon {
+  margin: 0;
+}
+
+/* Toast: what a click did, with Undo. */
+#byt-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 10px 10px 16px;
+  border-radius: 10px;
+  background: rgba(28, 30, 33, 0.96);
+  color: #fff;
+  font: 400 1.4rem/1.4 "Roboto", "Arial", sans-serif;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  transform: translate(-50%, 20px);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.5s var(--byt-spring), opacity 0.2s ease;
+}
+#byt-toast.on {
+  transform: translate(-50%, 0);
+  opacity: 1;
+  pointer-events: auto;
+}
+#byt-toast button {
+  all: unset;
+  flex: none;
+  padding: 6px 12px;
+  border-radius: 16px;
+  color: #6fd3a2;
+  font-weight: 500;
+  cursor: pointer;
+}
+#byt-toast button:hover {
+  background: rgba(255, 255, 255, 0.1);
 }
 
 /* ---------- Status chip ---------- */
@@ -272,7 +666,7 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-checking="1"] .byt-bad
 #byt-status[data-stale="1"] {
   cursor: pointer;
 }
-#byt-status[data-mode="hide"] {
+#byt-status[data-clickable="1"] {
   cursor: pointer;
 }
 #byt-status[data-peek="1"] {
@@ -282,10 +676,14 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-checking="1"] .byt-bad
 .byt-status-main {
   white-space: nowrap;
 }
+.byt-status-main {
+  display: block;
+}
 .byt-status-more {
   display: none;
   font-weight: 400;
-  opacity: 0.8;
+  font-size: 1.2rem;
+  opacity: 0.75;
 }
 #byt-status:hover,
 #byt-status:focus-visible {
@@ -293,9 +691,57 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-checking="1"] .byt-bad
 }
 #byt-status:hover .byt-status-more,
 #byt-status:focus-visible .byt-status-more,
-#byt-status[data-state="error"] .byt-status-more {
-  display: inline;
+#byt-status[data-state="error"] .byt-status-more,
+#byt-status[data-state="busy"] .byt-status-more {
+  display: block;
+}
+.byt-status-review {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 400;
+  font-size: 1.2rem;
+  color: #8fd9b3;
+}
+.byt-status-review[hidden] {
+  display: none;
+}
+.byt-status-review::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: byt-pulse 1.6s ease-in-out infinite;
+}
+/* Two lines on hover: what's going on, then what a click does. */
+.byt-status-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 @keyframes byt-pulse {
   50% { opacity: 0.3; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .byt-badge,
+  .byt-badge .byt-badge-score::before,
+  [data-byt-verdict]::after {
+    animation-duration: 0.01s !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* Full-screen video: Sprout's floating pill and notices step out of the
+   way, and come back when you leave full screen. */
+html:fullscreen #byt-status,
+html:fullscreen #byt-toast,
+html:has(:fullscreen) #byt-status,
+html:has(:fullscreen) #byt-toast,
+html:has(ytd-watch-flexy[fullscreen]) #byt-status,
+html:has(ytd-watch-flexy[fullscreen]) #byt-toast,
+html:has(ytd-app[fullscreen]) #byt-status,
+html:has(ytd-app[fullscreen]) #byt-toast {
+  display: none !important;
 }

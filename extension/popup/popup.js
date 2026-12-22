@@ -8,9 +8,9 @@ function save(key, value) {
 // Short names and plain explanations for the strictness levels. The
 // thresholds themselves live in filter.js.
 const STRICTNESS_TEXT = {
-  lenient: { name: "Relaxed", hint: (t) => `Only obvious junk goes: rage-bait, pranks, drama (scores under ${t}).` },
-  balanced: { name: "Balanced", hint: (t) => `Junk and empty time-fillers go. Fun stuff stays (scores under ${t}).` },
-  strict: { name: "Growth only", hint: (t) => `Only videos that teach or deepen something stay (scores ${t} and up).` },
+  lenient: { name: "Relaxed", hint: () => "Only clear junk goes: rage-bait, drama, clickbait, pranks." },
+  balanced: { name: "Balanced", hint: () => "Junk goes, and so do low-effort fun, games and news. Good ones stay." },
+  strict: { name: "Growth only", hint: () => "Only learning and deep dives stay. Fun, games and news are filtered too. Music has its own switch on YouTube, next to the search bar." },
 };
 const MODE_HINT = {
   hide: "Gone from the page. Click the counter in the corner to peek at them.",
@@ -19,7 +19,7 @@ const MODE_HINT = {
 
 const PROBLEMS = {
   offline: () => ({
-    text: "Ollama isn't running, so only the fast rules are filtering. Open the Ollama app on your Mac, then reopen this panel.",
+    text: "Ollama isn't running, so only the fast rules are filtering. Open the Ollama app on your Mac and Sprout picks it up by itself.",
   }),
   ollama: () => ({ text: "Ollama answered with an error. Quit and reopen the Ollama app." }),
   origin: () => ({
@@ -54,7 +54,7 @@ async function showStatus(settings) {
   try {
     const s = await browser.runtime.sendMessage({ type: "status" });
     if (s.ok) {
-      setStatus("ok", `Filtering with ${s.model}, on your Mac`);
+      setStatus("ok", "Scout is sorting videos, on your Mac");
       showProblem(null);
     } else {
       setStatus("bad", "AI not connected, rules only");
@@ -66,19 +66,47 @@ async function showStatus(settings) {
   }
 }
 
+// The chosen option's background slides over with a soft spring and
+// stretches the way it travels (the same feel as the music switch).
+function slideThumb(container, animate) {
+  let thumb = container.querySelector(":scope > .thumb");
+  if (!thumb) {
+    thumb = document.createElement("span");
+    thumb.className = "thumb";
+    thumb.setAttribute("aria-hidden", "true");
+    container.prepend(thumb);
+  }
+  const on = container.querySelector(":scope > .on");
+  if (!on) return;
+  const from = parseFloat(thumb.dataset.x);
+  thumb.classList.toggle("still", !animate);
+  if (animate && from !== on.offsetLeft) {
+    thumb.dataset.dir = on.offsetLeft > from ? "right" : "left";
+    thumb.classList.remove("moving");
+    void thumb.offsetWidth;
+    thumb.classList.add("moving");
+  }
+  thumb.dataset.x = String(on.offsetLeft);
+  thumb.style.transform = `translateX(${on.offsetLeft}px)`;
+  thumb.style.width = `${on.offsetWidth}px`;
+  thumb.style.top = `${on.offsetTop}px`;
+  thumb.style.height = `${on.offsetHeight}px`;
+}
+
 function segmented(container, value, onPick) {
   const buttons = [...container.querySelectorAll("button")];
-  const select = (v) => {
+  const select = (v, animate) => {
     for (const b of buttons) {
       const on = b.dataset.value === v;
       b.setAttribute("aria-checked", String(on));
       b.classList.toggle("on", on);
     }
+    slideThumb(container, animate);
   };
   select(value);
   for (const b of buttons) {
     b.addEventListener("click", () => {
-      select(b.dataset.value);
+      select(b.dataset.value, true);
       onPick(b.dataset.value);
     });
   }
@@ -107,6 +135,9 @@ browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
     await save("aiFilter", settings.aiFilter);
     showStatus(settings);
   });
+
+  $("myHome").checked = settings.myHome;
+  $("myHome").addEventListener("change", (e) => save("myHome", e.target.checked));
 
   $("showScores").checked = settings.showScores;
   $("showScores").addEventListener("change", (e) => save("showScores", e.target.checked));
@@ -139,11 +170,23 @@ browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
   $("filterModeHint").textContent = MODE_HINT[settings.filterMode];
 
   $("model").value = settings.model;
-  $("model").addEventListener("change", async (e) => {
-    settings.model = e.target.value.trim() || BYT.AI_DEFAULTS.model;
+  // Saved while typing too: "change" only fires when the box loses focus,
+  // and closing the panel by clicking away often skipped it, so the model
+  // you typed was lost.
+  let modelTimer = null;
+  const saveModel = async () => {
+    clearTimeout(modelTimer);
+    const model = $("model").value.trim() || BYT.AI_DEFAULTS.model;
+    if (model === settings.model) return;
+    settings.model = model;
     await save("model", settings.model);
     showStatus(settings);
+  };
+  $("model").addEventListener("input", () => {
+    clearTimeout(modelTimer);
+    modelTimer = setTimeout(saveModel, 400);
   });
+  $("model").addEventListener("change", saveModel);
 
   $("clearCache").addEventListener("click", async () => {
     await browser.runtime.sendMessage({ type: "clearCache" });
@@ -173,5 +216,110 @@ browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
     $("features").append(li);
   }
 
+  // Second look: a slower, better model re-checks videos when the fast
+  // one is idle, best scores first.
+  $("reviewOn").checked = settings.reviewOn !== false;
+  $("reviewOn").addEventListener("change", async (e) => {
+    settings.reviewOn = e.target.checked;
+    await save("reviewOn", settings.reviewOn);
+    showReview();
+  });
+  $("reviewModel").value = settings.reviewModel || BYT.AI_DEFAULTS.reviewModel || "";
+  let reviewTimer = null;
+  const saveReviewModel = async () => {
+    clearTimeout(reviewTimer);
+    const model = $("reviewModel").value.trim() || BYT.AI_DEFAULTS.reviewModel;
+    if (model === settings.reviewModel) return;
+    settings.reviewModel = model;
+    await save("reviewModel", model);
+    showReview();
+  };
+  $("reviewModel").addEventListener("input", () => {
+    clearTimeout(reviewTimer);
+    reviewTimer = setTimeout(saveReviewModel, 400);
+  });
+  $("reviewModel").addEventListener("change", saveReviewModel);
+  $("copyReview").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("reviewCode").textContent);
+      $("copyReview").textContent = "Copied";
+    } catch (e) {
+      $("copyReview").textContent = "Select and copy";
+    }
+  });
+
+  $("backupNow").addEventListener("click", async () => {
+    $("backupNow").disabled = true;
+    $("backupNow").textContent = "Backing up…";
+    let r = null;
+    try {
+      r = await browser.runtime.sendMessage({ type: "backup" });
+    } catch (e) {
+      r = null;
+    }
+    $("backupNow").disabled = false;
+    $("backupNow").textContent = r && r.ok ? "Backed up" : "Didn't work";
+    if (r && r.ok) $("backupInfo").textContent = `Just now: ${r.videos} videos and ${r.marks} of your marks.`;
+  });
+
   showStatus(settings);
+  showReview();
+  showInstall();
 });
+
+// When the backup last ran, and a warning if this copy is temporary.
+async function showInstall() {
+  let info = null;
+  try {
+    info = await browser.runtime.sendMessage({ type: "install" });
+  } catch (e) {
+    info = null;
+  }
+  if (!info) return;
+  $("temporary").hidden = !info.temporary;
+  if (info.lastBackup) {
+    $("backupInfo").textContent = `Last saved ${ago(info.lastBackup)} to Downloads/better-youtube.`;
+  }
+}
+function ago(t) {
+  const min = Math.round((Date.now() - t) / 60000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} h ago`;
+  return new Date(t).toLocaleDateString();
+}
+
+async function showReview() {
+  const line = $("reviewStatus");
+  const cmd = $("reviewCommand");
+  cmd.hidden = true;
+  let r = null;
+  try {
+    r = await browser.runtime.sendMessage({ type: "reviewStatus" });
+  } catch (e) {
+    r = null;
+  }
+  if (!r) {
+    line.textContent = "";
+    return;
+  }
+  if (!r.on) {
+    line.textContent = "Off. Only Scout sorts videos.";
+    return;
+  }
+  if (!r.installed && r.problem) {
+    line.textContent = "Can't reach Ollama right now, so Sage can't start. Is Ollama running?";
+    return;
+  }
+  if (!r.installed) {
+    line.textContent = `Sage's model isn't downloaded yet. Paste this in Terminal:`;
+    $("reviewCode").textContent = `ollama pull ${r.model}`;
+    cmd.hidden = false;
+    return;
+  }
+  const parts = [`${r.done} checked by Sage`];
+  if (r.left) parts.push(`${r.left} to go`);
+  parts.push(r.running ? "working now" : r.left ? "waits until Scout is idle" : "all caught up");
+  line.textContent = parts.join(" · ");
+}
