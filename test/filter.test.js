@@ -46,7 +46,7 @@ test("goals are read per video, and unknown ones are dropped", () => {
 test("parseResponse reads pairs out of messy answers", () => {
   const fenced = { message: { content: '```json\n{"v0": "deep:high",\n "v1": "junk:low"\n```' } };
   assert.deepStrictEqual(F.parseResponse(videos, fenced), {
-    aaa111: { score: 9, kind: "deep", quality: "high" },
+    aaa111: { score: 8, kind: "learn", quality: "high" }, // "deep" from an older prompt reads as learn
     bbb222: { score: 0, kind: "junk", quality: "low" },
   });
 });
@@ -208,18 +208,38 @@ test("goals match without case", () => {
   assert.deepStrictEqual(out.x.goals, ["crafts & DIY"]);
 });
 
-test("10 is rare: Sage and Scout both said top deep dive; otherwise deep is 7/8/9, saved scores too", () => {
+test("learn, make and think score 6/7/8; 9 and 10 need Scout and Sage both", () => {
   const F = require("../extension/src/filter.js");
-  const sage = { kind: "deep", quality: "high", refined: "m", pv: F.PROMPT_VERSION };
-  assert.strictEqual(F.capScore({ ...sage, score: 10, fast: "deep", fastQuality: "high" }).score, 10);
-  assert.strictEqual(F.capScore({ ...sage, score: 10, fast: "deep", fastScore: 10 }).score, 10); // saved before fastQuality
-  assert.strictEqual(F.capScore({ ...sage, score: 10, fast: "deep", fastScore: 8 }).score, 9); // Scout thought less of it
-  assert.strictEqual(F.capScore({ ...sage, score: 10, pv: 1, fast: "deep", fastScore: 10 }).score, 9); // older Sage rules
-  assert.strictEqual(F.capScore({ score: 10, kind: "deep", quality: "high" }).score, 9); // Scout alone
-  assert.strictEqual(F.capScore({ score: 9, kind: "deep", quality: "mid" }).score, 8);
-  assert.strictEqual(F.capScore({ score: 8, kind: "deep", quality: "low" }).score, 7);
-  assert.strictEqual(F.capScore({ score: 10, kind: "deep" }).score, 9);
+  const v = (quality, extra = {}) => F.capScore({ kind: "make", quality, score: 0, pv: F.PROMPT_VERSION, ...extra });
+  assert.strictEqual(v("low").score, 6);
+  assert.strictEqual(v("mid").score, 7);
+  assert.strictEqual(v("top").score, 8); // Scout alone: 8 at most
+  const sage = { refined: "m", fast: "learn", fastPv: F.PROMPT_VERSION };
+  assert.strictEqual(v("high", { ...sage, fastQuality: "mid" }).score, 8);
+  assert.strictEqual(v("top", { ...sage, fast: "junk", fastQuality: "top" }).score, 8); // Scout didn't call it growth
+  assert.strictEqual(v("high", { ...sage, fast: "light", fastQuality: "high" }).score, 8);
+  assert.strictEqual(v("high", { ...sage, fastQuality: "high" }).score, 9);
+  assert.strictEqual(v("top", { ...sage, fastQuality: "top" }).score, 10);
+  assert.strictEqual(v("top", { ...sage, fastQuality: "top", fastPv: 2 }).score, 8); // Scout's vote from older rules
+  assert.strictEqual(F.capScore({ kind: "light", quality: "top", score: 0, pv: F.PROMPT_VERSION }).score, 5);
   assert.strictEqual(F.capScore({ score: 10, user: "up" }).score, 10); // yours stays
+});
+
+test("scores from before the new categories keep what they showed, under the new names", () => {
+  const F = require("../extension/src/filter.js");
+  const sage = { kind: "deep", quality: "high", refined: "m", pv: 2 };
+  const ten = F.capScore({ ...sage, score: 10, fast: "deep", fastScore: 10, goals: ["science"] });
+  assert.strictEqual(ten.score, 10);
+  assert.strictEqual(ten.kind, "learn");
+  assert.strictEqual(F.capScore({ ...sage, score: 10, fast: "deep", fastScore: 8, goals: ["philosophy"] }).kind, "think");
+  assert.strictEqual(F.capScore({ ...sage, score: 10, fast: "deep", fastScore: 8 }).score, 9);
+  assert.strictEqual(F.capScore({ score: 9, kind: "deep", quality: "mid" }).score, 8);
+  const game = F.capScore({ score: 4, kind: "gaming", quality: "mid" });
+  assert.strictEqual(game.kind, "light");
+  assert.strictEqual(game.goals[0], "games");
+  const mine = F.capScore({ score: 9, kind: "deep", user: "kind", goals: ["psychology"] });
+  assert.strictEqual(mine.kind, "think");
+  assert.strictEqual(mine.score, 9);
   assert.strictEqual(F.forModel({ score: 10, kind: "deep", quality: "high", model: F.DEFAULT_MODEL }, F.DEFAULT_MODEL).score, 9);
 });
 
@@ -231,7 +251,7 @@ test("plain-line answers are read, with markdown, colons, brackets and odd case"
   assert.strictEqual(r.a.goals[0], "history");
   assert.strictEqual(r.b.goals[0], "games");
   assert.ok(r.c.music);
-  assert.strictEqual(r.d.kind, "deep");
+  assert.strictEqual(r.d.kind, "learn");
   assert.strictEqual(r.d.goals[0], "crafts & DIY");
   assert.strictEqual(r.e.kind, "learn");
   assert.strictEqual(r.e.goals, undefined);
@@ -255,13 +275,15 @@ test("words that aren't kinds are not taken for one", () => {
   assert.strictEqual(F.parseResponse([{ id: "a" }], { message: { content: "v0 toString history\nv0 is great" } }).a, undefined);
 });
 
-test("a deep dive about fiction counts as entertainment; science and making-of don't", () => {
+test("learn or think about fiction counts as fun; science and making stay", () => {
   const F = require("../extension/src/filter.js");
-  const deep = (themes, goals) => F.capScore({ kind: "deep", quality: "mid", score: 8, themes, goals });
-  assert.strictEqual(deep(["science fiction", "physics"]).kind, "light");
-  assert.strictEqual(deep(["science fiction", "physics"]).score, 4);
-  assert.strictEqual(deep([], ["games"]).kind, "light");
-  assert.strictEqual(deep(["string theory", "extra dimensions"], ["science"]).kind, "deep");
-  assert.strictEqual(deep(["filmmaking", "visual effects"]).kind, "deep");
-  assert.strictEqual(F.capScore({ kind: "deep", quality: "high", score: 10, themes: ["movies"], user: "up" }).score, 10);
+  const pv = F.PROMPT_VERSION;
+  const seen = (kind, themes, goals) => F.capScore({ kind, quality: "mid", score: 7, themes, goals, pv });
+  assert.strictEqual(seen("learn", ["science fiction", "physics"]).kind, "light");
+  assert.strictEqual(seen("think", ["science fiction", "physics"]).score, 4);
+  assert.strictEqual(seen("learn", [], ["games"]).kind, "light");
+  assert.strictEqual(seen("learn", ["string theory"], ["science"]).kind, "learn");
+  assert.strictEqual(seen("make", ["game development"], ["games"]).kind, "make"); // making a game is making
+  assert.strictEqual(F.capScore({ kind: "deep", quality: "mid", score: 8, themes: ["movies"] }).kind, "light"); // old deep dives too
+  assert.strictEqual(F.capScore({ kind: "learn", quality: "high", score: 10, themes: ["movies"], user: "up" }).score, 10);
 });

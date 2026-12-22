@@ -1,11 +1,17 @@
 // What the server accepts. Anything it doesn't know is dropped, so an old
 // or broken Sprout can't store more than the fields listed here.
 
-// Only good videos are shared: 6 and up, which only these two kinds reach.
+// Only good videos are shared: 6 and up, which only these kinds reach.
 export const KINDS = {
-  learn: [6, 8],
-  deep: [7, 10],
+  learn: [6, 10],
+  make: [6, 10],
+  think: [6, 10],
+  deep: [7, 10], // from Sprouts before 0.28, stored as think or learn
 };
+// Where an old "deep dive" belongs now. The extension's filter.js sorts its
+// own saved ones by the same goals.
+export const THINK_GOALS = ["philosophy", "psychology", "self-improvement", "politics & society"];
+const modernKind = (kind, goal) => (kind !== "deep" ? kind : THINK_GOALS.includes(goal) ? "think" : "learn");
 export const GOALS = [
   "history", "science", "space", "nature", "technology", "programming", "engineering", "maths",
   "health & fitness", "psychology", "philosophy", "self-improvement", "business", "money",
@@ -15,7 +21,7 @@ export const GOALS = [
 export const MAX_BATCH = 100;
 // The newest version of the scoring rules (PROMPT_VERSION in the extension's
 // filter.js; raise both). A Sprout can't claim newer ones to win every time.
-export const RULES = 2;
+export const RULES = 3;
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const TOKEN = /^[a-f0-9]{64}$/;
@@ -48,6 +54,7 @@ export function cleanVideo(v, now = Date.now()) {
   if (!title || !range) return null;
   const score = whole(v.score, range[0], range[1]);
   if (score === null) return null;
+  const goal = GOALS.includes(v.goal) ? v.goal : null;
   const themes = (Array.isArray(v.themes) ? v.themes : []).map((t) => text(t, 40)).filter(Boolean).slice(0, 3);
   return {
     id: v.id,
@@ -56,9 +63,9 @@ export function cleanVideo(v, now = Date.now()) {
     seconds: whole(v.seconds, 1, 1e6),
     uploaded: whole(v.uploaded, 1.1e12, now + 864e5),
     score,
-    kind: v.kind,
-    quality: ["low", "mid", "high"].includes(v.quality) ? v.quality : null,
-    goal: GOALS.includes(v.goal) ? v.goal : null,
+    kind: modernKind(v.kind, goal),
+    quality: ["low", "mid", "high", "top"].includes(v.quality) ? v.quality : null,
+    goal,
     themes: JSON.stringify(themes),
     model: text(v.model, 60),
     level,

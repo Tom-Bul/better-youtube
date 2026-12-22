@@ -152,7 +152,7 @@ test("number scores from before kinds show at once, then get a kind", async () =
   const looked = await app.send("lookup", video("old"));
   assert.strictEqual(looked.quick.old.score, 6);
   const { verdicts } = await app.send("classify", video("old"));
-  assert.strictEqual(verdicts.old.kind, "gaming");
+  assert.strictEqual(verdicts.old.kind, "light"); // "gaming" is fun now
   assert.strictEqual(verdicts.old.score, 4);
 });
 
@@ -180,8 +180,8 @@ test("the library remembers what was seen and watched", async () => {
   assert.strictEqual(app.local["watch:a"].done, true);
   assert.strictEqual(app.local["lib:z"].lastWhere, "direct");
   assert.strictEqual(all.total, 2);
-  assert.strictEqual(all.items[0].id, "a"); // scored deep, so first
-  assert.strictEqual(all.items[0].verdict.kind, "deep");
+  assert.strictEqual(all.items[0].id, "a"); // scored high, so first
+  assert.strictEqual(all.items[0].verdict.kind, "learn"); // an answer "deep" is read as learn
   const unwatched = await app.listener({ type: "library", unwatchedOnly: true }, {});
   assert.strictEqual(unwatched.items.map((v) => v.id).join(), "z");
 });
@@ -255,13 +255,13 @@ test("adjust: nudge, kind, hide, hide a channel, reset and undo", async () => {
 
 test("the review model re-checks the best scores first once the fast one is idle", async () => {
   const local = {
-    "s6:low": { score: 5, kind: "light", model: "gemma4:e2b-it-qat", t: 1 },
-    "s6:junk": { score: 4, kind: "light", model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:low": { score: 5, kind: "light", pv: 3, model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:junk": { score: 4, kind: "light", pv: 3, model: "gemma4:e2b-it-qat", t: 1 },
     "s6:song": { score: 5, kind: "music", music: true, model: "gemma4:e2b-it-qat", t: 1 },
     "lib:junk": { id: "junk", title: "Junk" },
     "lib:song": { id: "song", title: "Song" },
-    "s6:top": { score: 9, kind: "deep", model: "gemma4:e2b-it-qat", t: 1 },
-    "s6:mid": { score: 7, kind: "learn", model: "gemma4:e2b-it-qat", deep: true, t: 1 },
+    "s6:top": { score: 8, kind: "learn", quality: "high", pv: 3, model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:mid": { score: 7, kind: "learn", pv: 3, model: "gemma4:e2b-it-qat", deep: true, t: 1 },
     "lib:low": { id: "low", title: "Low" },
     "lib:top": { id: "top", title: "Top" },
     "lib:mid": { id: "mid", title: "Mid" },
@@ -270,7 +270,7 @@ test("the review model re-checks the best scores first once the fast one is idle
   await until(() => ["top", "mid", "low"].every((id) => app.local[`s6:${id}`].refined));
   assert.strictEqual(app.local["s6:top"].refined, "gemma4:e4b-it-qat");
   assert.strictEqual(app.local["s6:top"].kind, "learn");
-  assert.strictEqual(app.local["s6:top"].fast, "deep");
+  assert.strictEqual(app.local["s6:top"].fast, "learn");
   const order = app.reviewOrder.slice(0, 3);
   assert.strictEqual(order.join(), "top,mid,low");
   // A reviewed score stays put when looked up with the fast model.
@@ -285,9 +285,9 @@ test("the review model re-checks the best scores first once the fast one is idle
 
 test("videos scored before goals existed get one when the fast model is idle", async () => {
   const local = {
-    "s6:old": { score: 7, kind: "learn", model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:old": { score: 7, kind: "learn", pv: 3, model: "gemma4:e2b-it-qat", t: 1 },
     "lib:old": { id: "old", title: "How Rome fell" },
-    "s6:nolib": { score: 7, kind: "learn", model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:nolib": { score: 7, kind: "learn", pv: 3, model: "gemma4:e2b-it-qat", t: 1 },
   };
   const app = start({ local, kind: "junk:low" });
   await until(() => app.local["s6:old"].goals);
@@ -379,22 +379,22 @@ test("a backup brings back scores, marks, library and watch history", async () =
   assert.strictEqual((await fresh.listener({ type: "importBackup", file: { nope: 1 } }, {})).ok, false);
 });
 
-test("Sage looks again at its older deep dives once, not at its newer ones", async () => {
+test("Sage looks again at its verdicts from before the new categories once, not at its newer ones", async () => {
   const local = {
-    "s6:old": { score: 10, kind: "deep", quality: "high", refined: "gemma4:12b", model: "gemma4:12b", t: 1 },
-    "s6:new": { score: 10, kind: "deep", quality: "high", refined: "gemma4:e4b-it-qat", pv: 2, model: "gemma4:e4b-it-qat", t: 1 },
+    "s6:old": { score: 10, kind: "deep", quality: "high", refined: "gemma4:12b", model: "gemma4:12b", pv: 2, t: 1 },
+    "s6:new": { score: 8, kind: "think", quality: "high", refined: "gemma4:e4b-it-qat", pv: 3, model: "gemma4:e4b-it-qat", t: 1 },
     "s6:mine": { score: 10, kind: "deep", user: "kind", refined: undefined, t: 1 },
     "lib:old": { id: "old", title: "Old" },
     "lib:new": { id: "new", title: "New" },
     "lib:mine": { id: "mine", title: "Mine" },
   };
   const app = start({ local, kind: "light:high", tags: [{ name: "gemma4:e4b-it-qat" }] });
-  await until(() => app.local["s6:old"].pv === 2);
+  await until(() => app.local["s6:old"].pv === 3);
   assert.strictEqual(app.local["s6:old"].kind, "light");
   await sleep(100);
   assert.strictEqual(app.reviewOrder.join(), "old");
-  assert.strictEqual(app.local["s6:new"].score, 10);
-  assert.strictEqual(app.local["s6:mine"].kind, "deep");
+  assert.strictEqual(app.local["s6:new"].score, 8);
+  assert.strictEqual(app.local["s6:mine"].kind, "deep"); // storage is never rewritten; it reads as think or learn
 });
 
 test("models answer in short lines; one that can't is asked in JSON, and keeps JSON after two misses", async () => {
@@ -463,4 +463,45 @@ test("past the day's limit of video pages, full checks run without opening the p
   await app.send("classify", video("p1"));
   await until(() => app.calls.includes("model"));
   assert.ok(!app.calls.includes("page"), app.calls.join());
+});
+
+test("old scores are sorted into the new categories by Scout when idle, best first; marks and Sage's stay", async () => {
+  const local = {
+    "s6:d": { score: 9, kind: "deep", quality: "high", model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:g": { score: 4, kind: "gaming", model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:f": { score: 4, kind: "light", model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:u": { score: 9, kind: "deep", user: "kind", t: 1 },
+    "lib:d": { id: "d", title: "D" },
+    "lib:g": { id: "g", title: "G" },
+    "lib:f": { id: "f", title: "F" },
+    "lib:u": { id: "u", title: "U" },
+  };
+  const app = start({ local, kind: "make:mid" });
+  await until(() => app.local["s6:d"].pv === 3 && app.local["s6:g"].pv === 3);
+  assert.strictEqual(app.local["s6:d"].kind, "make");
+  assert.strictEqual(app.local["s6:d"].score, 7);
+  assert.strictEqual(app.local["s6:f"].pv, undefined); // old fun waits until it's seen again
+  assert.strictEqual(app.local["s6:u"].kind, "deep");
+  await app.send("lookup", video("f"));
+  await until(() => app.local["s6:f"].pv === 3);
+});
+
+test("Scout votes again on what Sage rates high under the new rules; your marks aren't asked", async () => {
+  const sage = { kind: "deep", quality: "high", refined: "gemma4:e4b-it-qat", model: "gemma4:e4b-it-qat", fast: "deep", fastScore: 10, goals: ["science"], t: 1 };
+  const local = {
+    "s6:both": { ...sage, kind: "learn", pv: 3, fastPv: undefined },
+    "s6:mine": { ...sage, kind: "learn", pv: 3, user: "up", score: 9 },
+    "lib:both": { id: "both", title: "Both" },
+    "lib:mine": { id: "mine", title: "Mine" },
+  };
+  const app = start({ local, kind: "learn:high" });
+  await until(() => app.local["s6:both"].fastPv === 3);
+  assert.strictEqual(app.local["s6:both"].fastQuality, "high");
+  assert.strictEqual(app.local["s6:both"].score, 9);
+  assert.strictEqual(app.local["s6:both"].kind, "learn"); // Sage's own answer stays
+  assert.strictEqual(app.local["s6:mine"].fastPv, undefined);
+
+  const mid = start({ local: { "s6:x": { ...sage, kind: "learn", pv: 3, score: 8 }, "lib:x": { id: "x", title: "X" } }, kind: "learn:mid" });
+  await until(() => mid.local["s6:x"].fastPv === 3);
+  assert.strictEqual(mid.local["s6:x"].score, 8);
 });

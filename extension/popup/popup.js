@@ -9,7 +9,7 @@ function save(key, value) {
 // thresholds themselves live in filter.js.
 const STRICTNESS_TEXT = {
   lenient: { name: "Relaxed", hint: () => "Only clear junk goes: rage-bait, drama, clickbait, pranks." },
-  balanced: { name: "Balanced", hint: () => "Junk goes, and so do low-effort fun, games and news. Good ones stay." },
+  balanced: { name: "Balanced", hint: () => "Junk goes, and so do low-effort fun and news. Good ones stay." },
   strict: { name: "Growth only", hint: () => "Only learn, make and think stay. Fun, games and news are filtered too. Music has its own switch on YouTube, next to the search bar." },
 };
 const MODE_HINT = {
