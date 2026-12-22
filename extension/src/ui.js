@@ -529,6 +529,7 @@
   // to a tab, so we ask the background now and then).
   // Sage's line in the pill: what it's doing, in plain words.
   let sageLine = "";
+  let scoutWasBusy = false;
   let reviewTimer = null;
   function sageText(r) {
     if (!r || !r.on) return "";
@@ -638,7 +639,7 @@
       more.textContent = "No junk on this page so far";
     }
     if (sorting || busy) {
-      const what = sorting ? `Sorting ${videos(sorting)}…` : "Sorting new videos…";
+      const what = sorting ? `${SCOUT} is sorting ${videos(sorting)}…` : `${SCOUT} is sorting new videos…`;
       if (n) more.textContent = wait > 10 ? `${what} Your AI is busy.` : what;
       else {
         main.textContent = what;
@@ -652,8 +653,17 @@
       review.className = "byt-status-review";
       chip.querySelector(".byt-status-text").append(review);
     }
+    // Scout goes first: while it sorts new videos, Sage pauses, so its
+    // line steps aside. When Scout is done, ask straight away whether
+    // Sage is back at work, rather than waiting for the next check.
+    const scoutBusy = !!(busy || sorting);
+    if (scoutBusy !== scoutWasBusy) {
+      scoutWasBusy = scoutBusy;
+      clearTimeout(reviewTimer);
+      reviewTimer = setTimeout(pollReview, scoutBusy ? 0 : 1500);
+    }
     review.textContent = sageLine;
-    review.hidden = !sageLine;
+    review.hidden = !sageLine || scoutBusy;
     chip.dataset.peek = peeking ? "1" : "";
   }
 
