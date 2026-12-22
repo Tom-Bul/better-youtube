@@ -1,0 +1,124 @@
+import { DurableObject } from "cloudflare:workers";
+
+// The database. `scores` has one row per video and Sprout; `videos` has the
+// one answer everybody sees for each video, worked out from those rows.
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS sprouts (id TEXT PRIMARY KEY, joined INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS scores (
+  id TEXT NOT NULL, sprout TEXT NOT NULL,
+  title TEXT NOT NULL, channel TEXT NOT NULL, seconds INTEGER, uploaded INTEGER,
+  score INTEGER NOT NULL, kind TEXT NOT NULL, quality TEXT, goal TEXT, themes TEXT NOT NULL,
+  model TEXT NOT NULL, level INTEGER NOT NULL, rules INTEGER NOT NULL,
+  PRIMARY KEY (id, sprout)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS scores_by_sprout ON scores (sprout, id);
+CREATE TABLE IF NOT EXISTS videos (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL, channel TEXT NOT NULL, seconds INTEGER, uploaded INTEGER,
+  score INTEGER NOT NULL, kind TEXT NOT NULL, quality TEXT, goal TEXT, themes TEXT NOT NULL,
+  level INTEGER NOT NULL, sprouts INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS videos_best ON videos (score DESC, id);
+`;
+const FIELDS = ["title", "channel", "seconds", "uploaded", "score", "kind", "quality", "goal", "themes", "model", "level", "rules"];
+const COLUMNS = ["id", "sprout", ...FIELDS];
+
+// Most rows one Sprout can have. Tom's library, the biggest, keeps 30,000.
+const MAX_PER_SPROUT = 40000;
+
+export class Store extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(SCHEMA);
+  }
+
+  join(sprout) {
+    this.sql.exec("INSERT OR IGNORE INTO sprouts (id, joined) VALUES (?, ?)", sprout, Date.now());
+  }
+
+  known(sprout) {
+    return this.sql.exec("SELECT 1 FROM sprouts WHERE id = ?", sprout).toArray().length > 0;
+  }
+
+  // Returns the ids saved, or null when this Sprout hasn't joined.
+  save(sprout, rows) {
+    if (!this.known(sprout)) return null;
+    let mine = this.count("SELECT COUNT(*) AS n FROM scores WHERE sprout = ?", sprout);
+    const saved = [];
+    this.ctx.storage.transactionSync(() => {
+      for (const row of rows) {
+        if (row.gone) {
+          this.sql.exec("DELETE FROM scores WHERE id = ? AND sprout = ?", row.id, sprout);
+          this.settle(row.id);
+          saved.push(row.id);
+          continue;
+        }
+        const exists = this.count("SELECT COUNT(*) AS n FROM scores WHERE id = ? AND sprout = ?", row.id, sprout) > 0;
+        if (!exists && mine >= MAX_PER_SPROUT) continue;
+        this.sql.exec(
+          `INSERT INTO scores (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map(() => "?").join(", ")})
+           ON CONFLICT (id, sprout) DO UPDATE SET ${FIELDS.map((f) => `${f} = excluded.${f}`).join(", ")}`,
+          row.id, sprout, ...FIELDS.map((f) => row[f])
+        );
+        if (!exists) mine++;
+        this.settle(row.id);
+        saved.push(row.id);
+      }
+    });
+    return saved;
+  }
+
+  // The answer everybody sees: the most thorough check wins, then the
+  // newest rules. Between equals the lower score wins, so one generous
+  // Sprout can't lift a video above what the others found.
+  settle(id) {
+    const rows = this.sql
+      .exec("SELECT * FROM scores WHERE id = ? ORDER BY level DESC, rules DESC, score ASC, sprout", id)
+      .toArray();
+    if (!rows.length) {
+      this.sql.exec("DELETE FROM videos WHERE id = ?", id);
+      return;
+    }
+    const b = rows[0];
+    this.sql.exec(
+      `INSERT OR REPLACE INTO videos (id, title, channel, seconds, uploaded, score, kind, quality, goal, themes, level, sprouts)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, b.title, b.channel, b.seconds, b.uploaded, b.score, b.kind, b.quality, b.goal, b.themes, b.level, rows.length
+    );
+  }
+
+  // Everything a Sprout sent, and the Sprout itself.
+  forget(sprout) {
+    let removed = 0;
+    this.ctx.storage.transactionSync(() => {
+      const ids = this.sql.exec("SELECT id FROM scores WHERE sprout = ?", sprout).toArray();
+      this.sql.exec("DELETE FROM scores WHERE sprout = ?", sprout);
+      for (const { id } of ids) this.settle(id);
+      this.sql.exec("DELETE FROM sprouts WHERE id = ?", sprout);
+      removed = ids.length;
+    });
+    return removed;
+  }
+
+  // Best first, a page at a time. `after` is the last video of the page before.
+  best({ limit, after }) {
+    const rows = after
+      ? this.sql.exec(
+          "SELECT * FROM videos WHERE score < ? OR (score = ? AND id > ?) ORDER BY score DESC, id LIMIT ?",
+          after.score, after.score, after.id, limit + 1
+        ).toArray()
+      : this.sql.exec("SELECT * FROM videos ORDER BY score DESC, id LIMIT ?", limit + 1).toArray();
+    const more = rows.length > limit;
+    const videos = rows.slice(0, limit).map((r) => ({ ...r, themes: JSON.parse(r.themes) }));
+    return { videos, more, people: this.people() };
+  }
+
+  people() {
+    return this.count("SELECT COUNT(*) AS n FROM sprouts s WHERE EXISTS (SELECT 1 FROM scores WHERE sprout = s.id)");
+  }
+
+  count(query, ...args) {
+    return this.sql.exec(query, ...args).one().n;
+  }
+}
