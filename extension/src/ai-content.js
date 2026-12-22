@@ -123,8 +123,11 @@
     // re-scored something above you): it fades into a placeholder that
     // keeps its space. Only videos still below the screen are removed.
     // The same goes for music that the music switch hides.
+    // Music only counts as going out while the switch hides it; when you
+    // flip the switch yourself, music goes cleanly (musicSwitched below).
+    const musicOut = music && settings.musicMode === "hide";
     const wasOut = card.dataset.bytVerdict === "junk" || card.dataset.bytMusic === "1";
-    if ((junk || music) && !wasOut) {
+    if ((junk || musicOut) && !wasOut) {
       if (seenOrAbove(card)) card.dataset.bytSoft = "1";
       else delete card.dataset.bytSoft;
     }
@@ -356,6 +359,54 @@
     });
   }
 
+  // Flipping the music switch removes music at once (no placeholders),
+  // and the page is scrolled so the video you were looking at stays put.
+  // Where things were is noted on each scroll, before the switch changes
+  // the page.
+  let anchors = [];
+  function noteAnchors() {
+    anchors = [];
+    for (const card of document.querySelectorAll("[data-byt-id]")) {
+      const r = card.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      if (r.bottom <= 0) continue;
+      if (r.top >= window.innerHeight) break;
+      anchors.push({ card, top: r.top });
+      if (anchors.length >= 24) break;
+    }
+  }
+  let anchorTimer = null;
+  window.addEventListener(
+    "scroll",
+    () => {
+      clearTimeout(anchorTimer);
+      anchorTimer = setTimeout(noteAnchors, 120);
+    },
+    { passive: true }
+  );
+  const musicState = () =>
+    ["byt-music-hide", "byt-music-only"].filter((c) => document.documentElement.classList.contains(c)).join();
+  let musicClasses = musicState();
+  new MutationObserver(() => {
+    const now = musicState();
+    if (now === musicClasses) return;
+    musicClasses = now;
+    musicSwitched();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  function musicSwitched() {
+    for (const card of document.querySelectorAll('[data-byt-music="1"][data-byt-soft="1"]')) delete card.dataset.bytSoft;
+    const still = anchors.find(({ card }) => {
+      if (!card.isConnected) return false;
+      const r = card.getBoundingClientRect();
+      return !!(r.width || r.height);
+    });
+    if (still) {
+      const moved = still.card.getBoundingClientRect().top - still.top;
+      if (Math.abs(moved) > 1) window.scrollBy(0, moved);
+    }
+    noteAnchors();
+  }
+
   function refresh() {
     for (const card of document.querySelectorAll("[data-byt-id]")) {
       apply(card, card.dataset.bytId);
@@ -364,6 +415,7 @@
     stats.hidden = document.querySelectorAll('[data-byt-verdict="junk"]').length;
     stats.quick = document.querySelectorAll('.byt-badge[data-quick="1"]').length;
     renderStatus();
+    noteAnchors();
   }
 
   function applyMode() {
