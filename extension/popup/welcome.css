@@ -225,3 +225,22 @@ a.button {
 .note.ok { color: var(--accent); }
 .note.bad, .warn { color: #d9534f; }
 .warn { font-size: 14px; }
+
+.join {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.join input {
+  padding: 8px 10px;
+  border: 1px solid var(--line, #ccc);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  min-width: 200px;
+}
+.join .note {
+  flex-basis: 100%;
+}

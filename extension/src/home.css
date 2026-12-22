@@ -988,3 +988,8 @@ html.byt-myhome .byt-home-who b {
   width: 22px;
   height: 22px;
 }
+
+/* Keep "Show all" clear of the corner pill's dot. */
+html.byt-myhome #byt-home .byt-home-shelf > header {
+  padding-right: 40px;
+}
