@@ -55,6 +55,7 @@ function start({ local = {}, neutral = () => "learn:mid", consent = ["websiteCon
         list.clear();
         return answer({ ok: true, removed });
       }
+      if (where === "videos" && (init.method !== "POST" || !/^[a-f0-9]{64}$/.test(body.token) || net.unknown)) return answer({ error: "not joined" }, 403);
       return answer({ videos: [...list.values()].map((v) => ({ ...v, sprouts: 1 })), people: 1, next: null });
     }
     if (net.aiDown && url.includes("localhost:11434")) throw new TypeError("NetworkError when attempting to fetch resource.");
@@ -240,8 +241,29 @@ test("sharing starts even when Firefox's prompt closed the panel", async () => {
   assert.strictEqual((await app.send("shareStatus")).on, false);
 });
 
+test("everyone's videos need joining, and joining doesn't share yours", async () => {
+  const app = start({ consent: [], local: { "lib:a": lib("a"), "s6:a": { ...learn, refined: "x" } } });
+  app.list.set("x", { id: "x", title: "X", channel: "C", score: 8, kind: "learn" });
+  const before = await app.send("sharedVideos");
+  assert.deepStrictEqual([before.ok, before.error, before.items.length, app.requests.length], [false, "not joined", 0, 0]);
+  assert.strictEqual((await app.send("shareJoin", { code: "nope" })).error, "wrong code");
+  assert.strictEqual((await app.send("shareStatus")).joined, false);
+  assert.strictEqual((await app.send("shareJoin", { code: "right code" })).ok, true);
+  const s = await app.send("shareStatus");
+  assert.deepStrictEqual([s.joined, s.on], [true, false]);
+  assert.deepStrictEqual((await app.send("sharedVideos")).items.map((i) => i.id), ["x"]);
+  await app.context.BYT_SHARE_IDLE();
+  await app.context.BYT_SHARE_SEND();
+  assert.ok(!app.requests.some((r) => r.where === "scores") && !("nt:a" in app.local));
+  // Taken off the list by whoever runs it: no list, no sharing.
+  app.net.unknown = true;
+  const after = await app.send("sharedVideos", { force: true });
+  assert.deepStrictEqual([after.ok, after.error, after.items.length, "shared" in app.local], [false, "not joined", 0, false]);
+  assert.strictEqual((await app.send("shareStatus")).joined, false);
+});
+
 test("offline, the last list is still shown", async () => {
-  const app = start();
+  const app = start({ local: { share: { joined: true, token: "f".repeat(64) } } });
   app.list.set("x", { id: "x", title: "X", channel: "C", score: 8, kind: "learn", goal: "science", seconds: 3700, level: 2 });
   app.list.set("y", { id: "y", title: "Y", channel: "Blocked", score: 8, kind: "learn" });
   app.local["block:blocked"] = { channel: "Blocked" };
@@ -333,7 +355,7 @@ test("the first videos go out as soon as they have a neutral score", async () =>
 
 test("an empty list is asked for again after a minute, a full one after an hour", async () => {
   const reads = async (shared) => {
-    const app = start({ local: { shared } });
+    const app = start({ local: { shared, share: { joined: true, token: "f".repeat(64) } } });
     await app.send("sharedVideos");
     return app.requests.filter((r) => r.where === "videos").length;
   };

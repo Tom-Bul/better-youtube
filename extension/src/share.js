@@ -182,10 +182,8 @@
   }
 
   async function consented() {
-    if (!browser.permissions || !browser.permissions.getAll) return true;
-    const all = await browser.permissions.getAll();
-    if (!Array.isArray(all.data_collection)) return true; // older Firefox: the switch itself is the consent
-    return CONSENT.every((c) => all.data_collection.includes(c));
+    const { data_collection: given = [] } = await browser.permissions.getAll();
+    return CONSENT.every((c) => given.includes(c));
   }
 
   // unasked: videos that still need a neutral score. out: what's shared now.
@@ -386,7 +384,14 @@
       return { ok: true };
     }
     if (!(await consented())) return { ok: false, error: "no permission" };
-    const result = await inTurn(async () => {
+    const result = await join(code, { on: true });
+    if (result.ok) sendIfDue(true);
+    return result;
+  }
+
+  // Joining lets you see everyone's videos. Sharing yours is a separate choice.
+  const join = (code, more) =>
+    inTurn(async () => {
       const share = await getShare();
       const token = share.token || [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
       if (!share.joined) {
@@ -396,12 +401,9 @@
           return { ok: false, error: String(e.message || e) };
         }
       }
-      await setShare({ on: true, joined: true, token, error: null });
+      await setShare({ ...more, joined: true, token, error: null });
       return { ok: true };
     });
-    if (result.ok) sendIfDue(true);
-    return result;
-  }
 
   async function shareDelete() {
     await setShare({ on: false });
@@ -464,6 +466,8 @@
   }
   let reading = null;
   async function readShared(force) {
+    const share = await getShare();
+    if (!share.joined || !share.token) return { shared: null, error: "not joined" };
     const { shared } = await browser.storage.local.get({ shared: null });
     const keep = shared && shared.videos.length ? READ_EVERY_MS : READ_EMPTY_MS;
     if (!force && shared && !shared.stale && Date.now() - shared.at < keep) return { shared, error: null };
@@ -472,7 +476,7 @@
       let next = null;
       let people = 0;
       do {
-        const page = await request(`videos${next ? `?after=${encodeURIComponent(next)}` : ""}`);
+        const page = await request("videos", { token: share.token, ...(next ? { after: next } : {}) });
         videos.push(...page.videos);
         people = page.people;
         next = page.next;
@@ -482,7 +486,14 @@
       if (shared) inTurn(() => sayAgain(shared.videos, fresh.videos));
       return { shared: fresh, error: null };
     } catch (e) {
-      return { shared, error: String(e.message || e) };
+      const error = String(e.message || e);
+      if (error === "not joined") {
+        // The server doesn't know this Sprout (any more).
+        await setShare({ joined: false, on: false, error });
+        await browser.storage.local.remove("shared");
+        return { shared: null, error };
+      }
+      return { shared, error };
     }
   }
 
@@ -509,6 +520,7 @@
     if (msg.type === "shareStatus") return shareStatus();
     if (msg.type === "sharePreview") return sharePreview();
     if (msg.type === "shareSet") return shareSet(msg);
+    if (msg.type === "shareJoin") return join(msg.code);
     if (msg.type === "shareDelete") return shareDelete();
     if (msg.type === "sharedVideos") return sharedVideos(msg);
     return undefined;

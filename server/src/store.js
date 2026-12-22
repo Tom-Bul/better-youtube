@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS videos (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS videos_best ON videos (score DESC, id);
 CREATE TABLE IF NOT EXISTS removed_videos (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS removed_channels (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS removed_sprouts (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
 `;
 // Removed by hand on the admin page. Their scores stay stored but count for
@@ -101,7 +102,7 @@ export class Store extends DurableObject {
     const b = closest[Math.floor((closest.length - 1) / 2)];
     const good = rows.filter((r) => r.score > 0).length;
     if (!good) this.sql.exec("DELETE FROM scores WHERE id = ? AND score = 0", id);
-    if (!good || b.score === 0 || this.has("removed_videos", id)) {
+    if (!good || b.score === 0 || this.has("removed_videos", id) || this.has("removed_channels", b.channel)) {
       this.sql.exec("DELETE FROM videos WHERE id = ?", id);
       return;
     }
@@ -151,6 +152,15 @@ export class Store extends DurableObject {
     });
   }
 
+  // Known by its name, the only thing about it that's stored.
+  removeChannel(name, removed) {
+    this.ctx.storage.transactionSync(() => {
+      if (removed) this.sql.exec("INSERT OR IGNORE INTO removed_channels (id, at) VALUES (?, ?)", name, Date.now());
+      else this.sql.exec("DELETE FROM removed_channels WHERE id = ?", name);
+      for (const { id } of this.sql.exec("SELECT DISTINCT id FROM scores WHERE channel = ?", name).toArray()) this.settle(id);
+    });
+  }
+
   removeSprout(sprout, removed) {
     this.ctx.storage.transactionSync(() => {
       if (removed) this.sql.exec("INSERT OR IGNORE INTO removed_sprouts (id, at) VALUES (?, ?)", sprout, Date.now());
@@ -172,7 +182,8 @@ export class Store extends DurableObject {
       `SELECT r.id AS id, r.at AS removed, (SELECT title FROM scores WHERE id = r.id AND score > 0 LIMIT 1) AS title
        FROM removed_videos r ORDER BY r.at DESC LIMIT 500`
     ).toArray();
-    return { sprouts, removedVideos };
+    const removedChannels = this.sql.exec("SELECT id, at AS removed FROM removed_channels ORDER BY at DESC LIMIT 500").toArray();
+    return { sprouts, removedVideos, removedChannels };
   }
 
   // Which Sprouts scored each of these videos.

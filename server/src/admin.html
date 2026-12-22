@@ -45,16 +45,16 @@
 <p id="say" role="status"></p>
 <main id="list" hidden>
   <h2>Sprouts</h2>
-  <p>Removing a Sprout takes off everything only it shared, and it can't share again. Someone who knows the join code could start over with a new Sprout, so change JOIN_CODE in Cloudflare too.</p>
+  <p>Removing a Sprout takes off everything only it shared, and it can't see the list or share again. Someone who knows the join code could start over with a new Sprout, so change JOIN_CODE in Cloudflare too.</p>
   <ul id="sprouts"></ul>
   <h2 id="videosTitle">Videos</h2>
-  <p>A removed video stays off, even when a Sprout shares it again.</p>
+  <p>A removed video or channel stays off, even when a Sprout shares it again.</p>
   <input id="search" type="search" placeholder="Search by title or channel, or paste a YouTube link" aria-label="Search videos">
   <p id="filter" hidden></p>
   <ul id="videos"></ul>
   <button id="more" hidden>Show more</button>
   <section id="removedPart" hidden>
-    <h2>Removed videos</h2>
+    <h2>Removed videos and channels</h2>
     <ul id="removed"></ul>
   </section>
 </main>
@@ -63,7 +63,7 @@
   const $ = (id) => document.getElementById(id);
   const STEP = 100;
   let code = ""; // only kept while this page is open
-  let data = null; // { videos, sprouts, removedVideos }
+  let data = null; // { videos, sprouts, removedVideos, removedChannels }
   let only = ""; // show one Sprout's videos
   let shown = STEP;
 
@@ -94,7 +94,7 @@
       videos.push(...page.videos);
       next = page.next;
     }
-    data = { videos, sprouts: first.sprouts, removedVideos: first.removedVideos };
+    data = { videos, sprouts: first.sprouts, removedVideos: first.removedVideos, removedChannels: first.removedChannels };
     render();
   }
 
@@ -183,7 +183,7 @@
             data.videos = data.videos.filter((x) => x.id !== v.id);
             data.removedVideos.unshift({ id: v.id, title: v.title, removed: Date.now() });
             render();
-          })],
+          }), ...(v.channel ? [act("Remove channel", "Whole channel?", "channel", { id: v.channel, removed: true }, `Everything from ${v.channel} was removed.`)] : [])],
           picture(v.id)
         )
       )
@@ -191,8 +191,11 @@
     if (!found.length) $("videos").append(el("li", typed || only ? "No video matches." : "The list is empty."));
     $("more").hidden = found.length <= shown;
 
-    $("removedPart").hidden = !data.removedVideos.length;
+    $("removedPart").hidden = !data.removedVideos.length && !data.removedChannels.length;
     $("removed").replaceChildren(
+      ...data.removedChannels.map((c) =>
+        row(c.id, `whole channel · removed ${day(c.removed)}`, [act("Put back", null, "channel", { id: c.id, removed: false }, `${c.id} can be on the list again.`)])
+      ),
       ...data.removedVideos.map((v) =>
         row(videoLink(v.id, v.title || v.id), `removed ${day(v.removed)}`, [act("Put back", null, "video", { id: v.id, removed: false }, "The video can be on the list again.")], picture(v.id))
       )
