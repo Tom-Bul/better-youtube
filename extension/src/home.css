@@ -923,3 +923,68 @@ html.byt-myhome #byt-home .byt-home-picks-side .byt-home-title {
 .byt-home-subgoals .byt-home-link {
   margin-left: 0;
 }
+
+/* Mine | Everyone */
+.byt-home-switches {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+#byt-home .byt-home-source .byt-home-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.byt-home-source svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.byt-home-who b {
+  color: var(--byt-accent, #2e9e5b);
+  font-weight: 600;
+}
+html.byt-myhome .byt-home-who b {
+  color: #6ee7a0;
+}
+.byt-home-early {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  border: 1px dashed rgba(110, 231, 160, 0.35);
+  border-radius: 14px;
+  background: rgba(110, 231, 160, 0.05);
+  font-size: 1.4rem;
+  line-height: 1.45;
+}
+.byt-home-early > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  opacity: 0.85;
+}
+.byt-home-early b {
+  font-size: 1.5rem;
+  opacity: 1;
+}
+.byt-home-early-ic {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #1d4a36;
+  color: #6ee7a0;
+}
+.byt-home-early-ic svg {
+  width: 22px;
+  height: 22px;
+}

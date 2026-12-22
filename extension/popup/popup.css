@@ -375,3 +375,63 @@ button:disabled {
     animation: none;
   }
 }
+
+/* Sharing */
+.share-code {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 2px 0;
+}
+.share-code input {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.share-code small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.share-preview {
+  margin: 2px 2px 8px;
+  font-size: 12px;
+}
+.share-preview summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.share-preview-note {
+  margin: 6px 0 4px;
+  color: var(--muted);
+}
+.share-preview ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.share-preview li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.share-preview li span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-preview li span:last-child {
+  flex: none;
+  color: var(--muted);
+}
+#shareDelete {
+  margin: 0 2px;
+}
+.share-code[hidden] {
+  display: none;
+}
