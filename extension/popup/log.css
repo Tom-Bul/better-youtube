@@ -131,3 +131,62 @@ tr.error td,
 tr.unreadable td {
   color: var(--bad);
 }
+
+/* ---------- Benchmark ---------- */
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.bench-run { display: flex; gap: 8px; margin: 8px 0 16px; }
+.bench-run input { flex: 1; max-width: 520px; }
+.bench h3 { font-size: 13px; margin: 8px 0; color: var(--muted); font-weight: 600; }
+.bench-compare { margin-bottom: 18px; width: auto; }
+.bench-compare th, .bench-compare td { padding: 6px 14px; text-align: left; }
+.bench-compare td.best { color: var(--accent); font-weight: 700; }
+.bench-compare td.best::after { content: " ★"; }
+.bench-card {
+  margin: 0 0 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+.bench-card > header {
+  position: static;
+  margin: 0 0 12px;
+  padding: 0;
+  background: none;
+  backdrop-filter: none;
+  border: 0;
+  justify-content: flex-start;
+  gap: 10px;
+  font-size: 14px;
+}
+.bench-card.failed p { color: var(--bad); margin: 0; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 12px; }
+.stat { display: flex; flex-direction: column; gap: 3px; }
+.stat-value { font-size: 24px; font-weight: 700; line-height: 1.1; }
+.stat-label { color: var(--muted); font-size: 12px; }
+.stat.good .stat-value { color: var(--accent); }
+.stat.bad .stat-value { color: var(--bad); }
+.bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--muted); }
+.stat.good .bar > span { background: var(--accent); }
+.stat.ok .bar > span { background: #c99a2e; }
+.stat.bad .bar > span { background: var(--bad); }
+.kinds { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+.kind-chip { padding: 2px 8px; border-radius: 10px; background: var(--line); font-size: 12px; }
+.kind-chip.all { color: var(--accent); }
+.kind-chip.low { color: var(--bad); }
+.bench-card details { margin-top: 10px; }
+.bench-card summary, details.older > summary { cursor: pointer; color: var(--accent); font-weight: 500; }
+.bench-card h4 { margin: 10px 0 4px; font-size: 12px; color: var(--muted); }
+.misses { margin: 0; padding: 0; list-style: none; }
+.misses li { display: grid; grid-template-columns: 130px 140px 1fr; gap: 10px; padding: 4px 0; border-top: 1px solid var(--line); }
+.misses .said { color: var(--bad); }
+.misses .want { color: var(--accent); }
+details.older { margin-top: 6px; }
+
+/* ---------- Small vs big ---------- */
+.compare-line { font-size: 14px; }
+.compare-table tr.diff td:nth-child(2) { color: var(--bad); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--bad) 50%, transparent); }
+.compare-table tr.diff td:nth-child(3) { color: var(--accent); font-weight: 600; }
+.compare-table a { color: inherit; }

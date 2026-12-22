@@ -16,38 +16,188 @@ function td(text, cls) {
   return el;
 }
 
-function renderBench() {
-  const rows = $("benchRows");
-  rows.textContent = "";
-  for (const e of current.entries.filter((x) => x.type === "benchmark").reverse()) {
-    const tr = document.createElement("tr");
-    const kindLine = e.byKind
-      ? "Kinds right: " +
-        Object.entries(e.byKind)
-          .map(([k, v]) => `${k} ${v.right}/${v.total}`)
-          .join(", ")
-      : "";
-    const wrong = [
-      ...(e.misses || []).map(
-        (m) => `${m.score == null ? "?" : m.score}${m.kind ? ` ${m.kind}` : ""} (want ${m.label} ~${m.target})  ${m.title}`
-      ),
-      kindLine,
-      ...(e.kindMisses || []).map((m) => `kind ${m.got || "?"}, want ${m.want}:  ${m.title}`),
-    ]
-      .filter(Boolean)
-      .join("\n");
-    tr.append(
-      td(new Date(e.at).toLocaleTimeString()),
-      td(e.byRule ? `${e.model} (+ ${e.byRule} by rules)` : e.model),
-      td(e.error ? `failed: ${e.error}` : `${e.accuracy}%${e.kindAccuracy != null ? ` · kinds ${e.kindAccuracy}%` : ""}`),
-      td(e.junkCaught != null ? `${e.junkCaught}%` : ""),
-      td(e.keepKept != null ? `${e.keepKept}%` : ""),
-      td(e.averageError),
-      td(`${sec(e.msPerVideo)} per video`),
-      td(wrong, "details")
-    );
-    rows.append(tr);
+const KIND_NAME = { deep: "deep dive", learn: "learning", news: "news", light: "fun", gaming: "gaming", music: "music", junk: "junk" };
+const kindName = (k) => KIND_NAME[k] || k || "no answer";
+
+// Small element helper: el("div", { className: "x" }, child, "text").
+function el(tag, props, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "style") node.setAttribute("style", v);
+    else if (v != null) node[k] = v;
   }
+  for (const c of children.flat()) if (c != null && c !== false) node.append(c);
+  return node;
+}
+
+// The numbers that matter, best first, in plain words.
+const METRICS = [
+  { key: "kindAccuracy", label: "Right category", unit: "%", better: "high", show: (e) => e.kindAccuracy },
+  { key: "junkCaught", label: "Junk caught", unit: "%", better: "high", show: (e) => e.junkCaught },
+  { key: "keepKept", label: "Good videos kept", unit: "%", better: "high", show: (e) => e.keepKept },
+  { key: "msPerVideo", label: "Time per video", unit: " s", better: "low", show: (e) => (typeof e.msPerVideo === "number" ? Math.round(e.msPerVideo / 100) / 10 : null) },
+];
+
+function stat(m, value) {
+  const pct = m.unit === "%" ? value : null;
+  const tone = pct == null ? "" : pct >= 85 ? "good" : pct >= 70 ? "ok" : "bad";
+  return el(
+    "div",
+    { className: `stat ${tone}` },
+    el("span", { className: "stat-value" }, value == null ? "–" : `${value}${m.unit}`),
+    el("span", { className: "stat-label" }, m.label),
+    pct != null ? el("span", { className: "bar" }, el("span", { style: `width:${pct}%` })) : null
+  );
+}
+
+function benchCard(e) {
+  const when = new Date(e.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const head = el("header", null, el("strong", null, e.model), el("span", { className: "muted" }, when));
+  if (e.error) return el("article", { className: "bench-card failed" }, head, el("p", null, `Didn't finish: ${e.error}`));
+  const kinds = Object.entries(e.byKind || {}).map(([k, v]) =>
+    el(
+      "span",
+      { className: `kind-chip ${v.right === v.total ? "all" : v.right / v.total < 0.6 ? "low" : ""}` },
+      `${kindName(k)} ${v.right}/${v.total}`
+    )
+  );
+  const wrongKind = (e.kindMisses || []).map((m) =>
+    el("li", null, el("span", { className: "said" }, `said ${kindName(m.got)}`), el("span", { className: "want" }, `should be ${kindName(m.want)}`), el("span", { className: "title" }, m.title))
+  );
+  const wrongCall = (e.misses || []).map((m) =>
+    el(
+      "li",
+      null,
+      el("span", { className: "said" }, m.score == null ? "no answer" : m.label === "junk" ? `kept it (${m.score})` : `hid it (${m.score})`),
+      el("span", { className: "want" }, m.label === "junk" ? "it's junk" : "it's worth keeping"),
+      el("span", { className: "title" }, m.title)
+    )
+  );
+  const wrongTotal = wrongKind.length + wrongCall.length;
+  return el(
+    "article",
+    { className: "bench-card" },
+    head,
+    el("div", { className: "stats" }, METRICS.map((m) => stat(m, m.show(e)))),
+    kinds.length ? el("div", { className: "kinds" }, el("span", { className: "muted" }, "By category: "), kinds) : null,
+    e.byRule ? el("p", { className: "muted small" }, `${e.byRule} of ${e.videos} were settled by the quick rules before the AI saw them.`) : null,
+    wrongTotal
+      ? el(
+          "details",
+          null,
+          el("summary", null, `What it got wrong (${wrongTotal})`),
+          wrongKind.length ? [el("h4", null, "Wrong category"), el("ul", { className: "misses" }, wrongKind)] : null,
+          wrongCall.length ? [el("h4", null, "Wrong hide or keep"), el("ul", { className: "misses" }, wrongCall)] : null
+        )
+      : el("p", { className: "muted small" }, "Got everything right.")
+  );
+}
+
+// The latest finished run of each model, side by side, best marked.
+function benchCompare(runs) {
+  const latest = new Map();
+  for (const e of runs) if (!e.error && !latest.has(e.model)) latest.set(e.model, e);
+  const models = [...latest.values()];
+  if (models.length < 2) return null;
+  const best = {};
+  for (const m of METRICS) {
+    const vals = models.map((e) => m.show(e)).filter((v) => v != null);
+    if (vals.length) best[m.key] = m.better === "high" ? Math.max(...vals) : Math.min(...vals);
+  }
+  const table = el(
+    "table",
+    { className: "bench-compare" },
+    el("thead", null, el("tr", null, el("th", null, ""), models.map((e) => el("th", null, e.model)))),
+    el(
+      "tbody",
+      null,
+      METRICS.map((m) =>
+        el(
+          "tr",
+          null,
+          el("th", null, m.label),
+          models.map((e) => {
+            const v = m.show(e);
+            return el("td", { className: v != null && v === best[m.key] ? "best" : "" }, v == null ? "–" : `${v}${m.unit}`);
+          })
+        )
+      )
+    )
+  );
+  return el("div", null, el("h3", null, "Side by side (latest run of each)"), table);
+}
+
+let benchShown = "";
+function renderBench() {
+  const runs = current.entries.filter((x) => x.type === "benchmark").reverse();
+  const running = current.entries.filter((x) => x.type === "benchmark-start").length > runs.length;
+  // Redrawn only when a run finishes, so open "got wrong" lists stay open.
+  const key = `${runs.length}:${running}:${runs[0] ? runs[0].at : ""}`;
+  if (key === benchShown) return;
+  benchShown = key;
+  $("benchCompare").replaceChildren(benchCompare(runs) || "");
+  const cards = runs.slice(0, 4).map(benchCard);
+  const older = runs.slice(4);
+  $("benchCards").replaceChildren(
+    ...(cards.length ? cards : [el("p", { className: "muted" }, running ? "Running…" : "No benchmark yet.")]),
+    older.length ? el("details", { className: "older" }, el("summary", null, `Older runs (${older.length})`), older.map(benchCard)) : ""
+  );
+}
+
+// ---------- Small vs big model ----------
+function fastText(v) {
+  if (v.fast == null || v.fast === "") return "–";
+  return typeof v.fast === "number" ? String(v.fast) : kindName(v.fast);
+}
+function bigText(v) {
+  return `${kindName(v.music ? "music" : v.kind)}${typeof v.score === "number" ? ` · ${v.score}` : ""}`;
+}
+function disagrees(v) {
+  if (v.fast == null || v.fast === "") return false;
+  if (typeof v.fast === "number") return typeof v.score === "number" && Math.abs(v.fast - v.score) >= 2;
+  return v.fast !== (v.music ? "music" : v.kind);
+}
+const USER_TEXT = { up: "raised", down: "lowered", kind: "set category", hide: "hid", good: "liked", junk: "hid" };
+
+async function renderCompare() {
+  let answer = null;
+  try {
+    answer = await browser.runtime.sendMessage({ type: "library", limit: 5000 });
+  } catch (e) {
+    answer = null;
+  }
+  const items = ((answer && answer.items) || []).filter((it) => it.verdict && it.verdict.refined);
+  const rows = $("compareRows");
+  if (!items.length) {
+    $("compareSummary").replaceChildren(el("p", { className: "muted" }, "The bigger model hasn't checked any videos yet."));
+    rows.replaceChildren();
+    return;
+  }
+  const diff = items.filter((it) => disagrees(it.verdict));
+  $("compareSummary").replaceChildren(
+    el(
+      "p",
+      { className: "compare-line" },
+      el("strong", null, `${items.length - diff.length} of ${items.length}`),
+      " agree. ",
+      el("strong", null, String(diff.length)),
+      ` changed by the bigger model${items.length ? ` (${Math.round((diff.length / items.length) * 100)}%)` : ""}.`
+    )
+  );
+  const sorted = [...diff, ...items.filter((it) => !disagrees(it.verdict))].slice(0, 200);
+  rows.replaceChildren(
+    ...sorted.map((it) => {
+      const v = it.verdict;
+      return el(
+        "tr",
+        { className: disagrees(v) ? "diff" : "" },
+        el("td", null, el("a", { href: `https://www.youtube.com/watch?v=${encodeURIComponent(it.id)}`, target: "_blank" }, it.title || it.id), el("div", { className: "muted small" }, it.channel || "")),
+        el("td", null, fastText(v)),
+        el("td", null, bigText(v)),
+        el("td", null, v.user ? USER_TEXT[v.user] || v.user : "")
+      );
+    })
+  );
 }
 
 function details(e) {
@@ -120,7 +270,12 @@ function render() {
 async function load() {
   current = await browser.runtime.sendMessage({ type: "getLog" });
   render();
+  if (Date.now() - compareAt > 30000) {
+    compareAt = Date.now();
+    renderCompare();
+  }
 }
+let compareAt = 0;
 
 $("refresh").addEventListener("click", load);
 

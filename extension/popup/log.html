@@ -17,12 +17,21 @@
   <section id="summary"></section>
   <section class="bench">
     <h2>Benchmark</h2>
-    <p>Scores 65 hand-labelled videos with each model below (comma-separated) and reports how many it gets right and how fast it is. Takes a minute or two per model.</p>
-    <input type="text" id="benchModels" spellcheck="false">
-    <button id="runBench" type="button">Run benchmark</button>
-    <table>
-      <thead><tr><th>Time</th><th>Model</th><th>Right</th><th>Junk caught</th><th>Good kept</th><th>Avg. error</th><th>Speed</th><th>Got wrong</th></tr></thead>
-      <tbody id="benchRows"></tbody>
+    <p class="muted">Sorts 65 videos we labelled by hand with each model below (comma-separated) and shows how often it gets them right and how fast it is. Takes a minute or two per model.</p>
+    <div class="bench-run">
+      <input type="text" id="benchModels" spellcheck="false">
+      <button id="runBench" type="button">Run benchmark</button>
+    </div>
+    <div id="benchCompare"></div>
+    <div id="benchCards"></div>
+  </section>
+  <section class="compare">
+    <h2>Small vs big model</h2>
+    <p class="muted">Videos the bigger model checked again, next to what the quick model said first. Rows where they disagree come first.</p>
+    <div id="compareSummary"></div>
+    <table class="compare-table">
+      <thead><tr><th>Video</th><th>Quick model</th><th>Bigger model</th><th>You</th></tr></thead>
+      <tbody id="compareRows"></tbody>
     </table>
   </section>
   <h2>Requests</h2>

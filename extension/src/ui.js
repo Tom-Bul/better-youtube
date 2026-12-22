@@ -481,7 +481,29 @@
 
   // Status chip in the bottom-right corner. Small by default; hover for
   // details. In "Hide" mode a click peeks at what was filtered.
+  // Whether the bigger model is double-checking right now (it isn't tied
+  // to a tab, so we ask the background now and then).
+  let reviewing = false;
+  let reviewTimer = null;
+  async function pollReview() {
+    let now = false;
+    try {
+      const r = await browser.runtime.sendMessage({ type: "reviewStatus" });
+      now = !!(r && r.on && r.running);
+    } catch (e) {
+      now = false;
+    }
+    if (now !== reviewing) {
+      reviewing = now;
+      if (root.BYT_UI.lastStatus) renderStatus(root.BYT_UI.lastStatus);
+    }
+  }
+
   function renderStatus({ enabled, stats, waitingSince, busy, filterMode }) {
+    if (enabled && !reviewTimer && typeof browser !== "undefined") {
+      reviewTimer = setInterval(pollReview, 20000);
+      pollReview();
+    }
     let chip = document.getElementById("byt-status");
     if (!enabled) {
       if (chip) chip.remove();
@@ -564,6 +586,14 @@
       }
     }
     chip.title = "Better YouTube";
+    // A quiet second line while the bigger model works in the background.
+    const review = chip.querySelector(".byt-status-review") || document.createElement("span");
+    if (!review.parentNode) {
+      review.className = "byt-status-review";
+      review.textContent = "Bigger AI is double-checking videos";
+      chip.querySelector(".byt-status-text").append(review);
+    }
+    review.hidden = !reviewing;
     chip.dataset.peek = peeking ? "1" : "";
   }
 

@@ -554,6 +554,25 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-
 #byt-status[data-state="busy"] .byt-status-more {
   display: block;
 }
+.byt-status-review {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 400;
+  font-size: 1.2rem;
+  color: #8fd9b3;
+}
+.byt-status-review[hidden] {
+  display: none;
+}
+.byt-status-review::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: byt-pulse 1.6s ease-in-out infinite;
+}
 /* Two lines on hover: what's going on, then what a click does. */
 .byt-status-text {
   display: flex;
