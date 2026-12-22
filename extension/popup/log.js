@@ -36,6 +36,8 @@ const METRICS = [
   { key: "junkCaught", label: "Junk caught", unit: "%", better: "high", show: (e) => e.junkCaught },
   { key: "keepKept", label: "Good videos kept", unit: "%", better: "high", show: (e) => e.keepKept },
   { key: "msPerVideo", label: "Time per video", unit: " s", better: "low", show: (e) => (typeof e.msPerVideo === "number" ? Math.round(e.msPerVideo / 100) / 10 : null) },
+  { key: "soloMs", label: "One closer look (Sage's job)", unit: " s", better: "low", show: (e) => (typeof e.soloMs === "number" ? Math.round(e.soloMs / 100) / 10 : null) },
+  { key: "memoryMB", label: "Memory used", unit: " GB", better: "low", show: (e) => (typeof e.memoryMB === "number" ? Math.round(e.memoryMB / 102.4) / 10 : null) },
 ];
 
 function stat(m, value) {
@@ -219,7 +221,7 @@ async function load() {
 $("refresh").addEventListener("click", load);
 
 browser.storage.sync.get({ model: "gemma4:e2b-it-qat" }).then(({ model }) => {
-  const others = ["gemma4:e2b-it-qat", "gemma4:12b", "gemma3:4b"].filter((m) => m !== model);
+  const others = ["gemma4:e4b-it-qat", "gemma3:4b", "qwen3:8b"].filter((m) => m !== model);
   $("benchModels").value = [model, ...others].join(", ");
 });
 $("runBench").addEventListener("click", async () => {

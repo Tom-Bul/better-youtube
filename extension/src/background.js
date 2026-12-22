@@ -983,8 +983,34 @@ async function benchmark(models, strictness) {
           break;
         }
       }
+      // Sage's real job is one video at a time: time 3 of those, and see
+      // how much memory the model takes, so a model easy on the laptop
+      // can be picked, not only an accurate one.
+      const solo = [];
+      if (!failure) {
+        for (const v of forAI.slice(0, 3)) {
+          const t0 = Date.now();
+          try {
+            await enqueue(() => askOllama([v], model, { kind: "full-check", deep: true }));
+            solo.push(Date.now() - t0);
+          } catch (e) {
+            break;
+          }
+        }
+      }
+      let memoryMB = null;
+      try {
+        const ps = await (await fetch(`${F.OLLAMA_URL}/api/ps`)).json();
+        const m = (ps.models || []).find((x) => x.name === model || x.name === `${model}:latest` || x.model === model);
+        if (m) memoryMB = Math.round((m.size || 0) / 1048576);
+      } catch (e) {
+        memoryMB = null;
+      }
       const summary = F.summarizeBenchmark(videos, scores, strictness, kinds);
       const entry = {
+        soloMs: solo.length ? Math.round(solo.reduce((a, b) => a + b, 0) / solo.length) : null,
+        soloFirstMs: solo.length ? solo[0] : null, // includes loading the model
+        memoryMB,
         type: "benchmark",
         model,
         strictness,
@@ -997,6 +1023,12 @@ async function benchmark(models, strictness) {
       };
       log(entry);
       results.push(entry);
+      // Let the fanless laptop cool down so the next model isn't slowed by
+      // the last one's heat.
+      if (model !== models[models.length - 1] && !globalThis.BYT_REVIEW_TIMING) {
+        log({ type: "benchmark-cooldown", seconds: 30 });
+        await new Promise((r) => setTimeout(r, 30000));
+      }
     }
     return { results };
   } finally {
