@@ -11,7 +11,14 @@
   // database to create or connect.
   "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }],
-  "ratelimits": [{ "name": "LIMIT", "namespace_id": "7301", "simple": { "limit": 60, "period": 60 } }]
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "7301", "simple": { "limit": 60, "period": 60 } }],
+  // Cloudflare also builds a trial copy for every pull request. It gets its own
+  // empty database and no JOIN_CODE, so it never touches the real list.
+  "previews": {
+    "observability": { "enabled": false },
+    "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }] },
+    "ratelimits": [{ "name": "LIMIT", "namespace_id": "7302", "simple": { "limit": 60, "period": 60 } }]
+  }
   // Secret, set in the Cloudflare dashboard and never in this file:
   //   JOIN_CODE  what a Sprout must know to share videos (12+ characters)
 }
