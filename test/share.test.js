@@ -326,4 +326,12 @@ test("your AI's no counts only for videos already on the list, and says nothing 
   const sent = app.requests.filter((r) => r.where === "scores");
   assert.deepStrictEqual(sent.map((r) => r.body.videos), [[{ id: "listed", low: true, level: 2, rules: 2 }]]);
   assert.strictEqual((await app.send("shareStatus")).sent, 0);
+
+  // Gone from the list, then listed again by someone else: told again.
+  await app.send("sharedVideos", { force: true });
+  app.list.set("listed", { id: "listed", title: "T", channel: "C", score: 7, kind: "learn", level: 1 });
+  await app.send("sharedVideos", { force: true });
+  await app.context.BYT_SHARE_SEND();
+  await app.context.BYT_SHARE_SEND();
+  assert.strictEqual(app.requests.filter((r) => r.where === "scores").length, 2);
 });

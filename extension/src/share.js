@@ -417,6 +417,16 @@
 
   // The whole list is read at once and filtered on this computer, so the
   // server never learns which goals or videos you look for.
+  // The server keeps a "not good" only while someone else lists the video.
+  // For one that's newly listed, yours is told again.
+  async function sayAgain(before, now) {
+    const old = new Set(before.map((v) => v.id));
+    const { shareSent: sent = {} } = await browser.storage.local.get({ shareSent: {} });
+    const again = now.filter((v) => !old.has(v.id) && sent[v.id] === LOW);
+    if (!again.length) return;
+    for (const v of again) delete sent[v.id];
+    await browser.storage.local.set({ shareSent: sent });
+  }
   let reading = null;
   async function readShared(force) {
     const { shared } = await browser.storage.local.get({ shared: null });
@@ -433,6 +443,7 @@
       } while (next && videos.length < MAX_VIDEOS);
       const fresh = { at: Date.now(), people, videos: videos.slice(0, MAX_VIDEOS) };
       await browser.storage.local.set({ shared: fresh });
+      if (shared) inTurn(() => sayAgain(shared.videos, fresh.videos));
       return { shared: fresh, error: null };
     } catch (e) {
       return { shared, error: String(e.message || e) };
