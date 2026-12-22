@@ -306,25 +306,40 @@ html.byt-myhome #byt-calm-home {
   display: none !important;
 }
 
-/* "My page" button next to the YouTube logo. */
+/* "My page" button next to the YouTube logo: the sprout mark in a ring;
+   filled green while you're on your page. */
 #byt-mypage {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
   margin-left: 12px;
-  padding: 6px 14px;
-  border: 1px solid var(--byt-line);
-  border-radius: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
   background: transparent;
-  color: var(--byt-text);
-  font: 500 1.4rem/2rem "Roboto", "Arial", sans-serif;
-  white-space: nowrap;
+  box-shadow: inset 0 0 0 1.5px var(--byt-line);
+  color: var(--byt-accent);
   cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+#byt-mypage svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.2;
+  stroke-linecap: round;
 }
 #byt-mypage:hover {
   background: var(--byt-chip);
 }
 #byt-mypage.on {
-  border-color: var(--byt-accent);
-  background: color-mix(in srgb, var(--byt-accent) 15%, transparent);
-  color: var(--byt-accent);
+  background: #2e7d5b;
+  box-shadow: none;
+  color: #fff;
+}
+#byt-mypage.on:hover {
+  background: #2a7051;
 }
 
 /* ---------- Your goals ---------- */
@@ -391,4 +406,16 @@ html.byt-myhome #byt-calm-home {
 }
 .byt-home-goals .byt-home-link {
   margin-left: 0;
+}
+.byt-home-subgoals {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 0 86px;
+}
+.byt-home-goal.small {
+  height: 28px;
+  padding: 0 5px 0 12px;
+  font-size: 1.3rem;
 }

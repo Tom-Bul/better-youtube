@@ -48,7 +48,7 @@
   let loading = null;
   // View state lives for the tab, so going to a video and back keeps it.
   const state = Object.assign(
-    { view: "home", filter: "all", goal: "", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
+    { view: "home", filter: "all", goal: "", sub: "", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
     JSON.parse(sessionStorage.getItem("byt-home") || "{}")
   );
   const saveState = () => sessionStorage.setItem("byt-home", JSON.stringify({ ...state, shown: PAGE, feedOnly: false }));
@@ -56,7 +56,18 @@
   const kind = (it) => (it.verdict && it.verdict.kind) || null;
   const score = (it) => (it.verdict && typeof it.verdict.score === "number" ? it.verdict.score : -1);
   const themesOf = (it) => (it.verdict && Array.isArray(it.verdict.themes) ? it.verdict.themes : []);
-  const onGoal = (it) => !state.goal || themesOf(it).includes(state.goal);
+  // A video's broad goals (verdict.goals, e.g. "history") and specific
+  // themes ("roman history"). Older data only has themes.
+  const goalsOf = (it) => (it.verdict && Array.isArray(it.verdict.goals) ? it.verdict.goals : []);
+  const goalByName = (name) => goals.find((g) => g.theme === name);
+  const subOf = (g) => (g && Array.isArray(g.sub) ? g.sub.filter((x) => x && x.theme) : []);
+  function onGoal(it) {
+    if (!state.goal) return true;
+    const themes = themesOf(it);
+    if (state.sub) return themes.includes(state.sub);
+    if (goalsOf(it).includes(state.goal) || themes.includes(state.goal)) return true;
+    return subOf(goalByName(state.goal)).some((x) => themes.includes(x.theme));
+  }
   const seconds = (it) => it.durationSec || (it.watch && it.watch.durationSec) || 0;
 
   function watchedShare(it) {
@@ -97,7 +108,7 @@
         items = (answer && (answer.items || answer.videos)) || [];
         total = (answer && answer.total) || items.length;
         goals = (themes && Array.isArray(themes.themes) ? themes.themes : []).filter((g) => g && g.theme);
-        if (state.goal && !goals.some((g) => g.theme === state.goal)) state.goal = "";
+        if (state.goal && !goals.some((g) => g.theme === state.goal)) Object.assign(state, { goal: "", sub: "" });
         loadedAt = Date.now();
       })
       .catch(() => {
@@ -196,13 +207,23 @@
     if (state.goal) {
       return {
         key: "goal",
-        title: cap(state.goal),
+        title: cap(state.sub || state.goal),
         note: "Everything you've saved on this goal",
         test: (it) => kind(it) !== "junk",
       };
     }
-    const top = new Map(goals.slice(0, 5).map((g) => [g.theme, g.weight]));
-    const pull = (it) => themesOf(it).reduce((sum, t) => sum + (top.get(t) || 0), 0);
+    // How strongly a video belongs to your top goals: a broad goal and
+    // every specific theme under it count with that goal's weight.
+    const top = new Map();
+    for (const g of goals.slice(0, 5)) {
+      top.set(g.theme, g.weight);
+      for (const x of subOf(g)) if (!top.has(x.theme)) top.set(x.theme, g.weight);
+    }
+    const pull = (it) => {
+      let best = 0;
+      for (const t of [...goalsOf(it), ...themesOf(it)]) best = Math.max(best, top.get(t) || 0);
+      return best;
+    };
     return {
       key: "goals",
       title: "For your goals",
@@ -227,10 +248,37 @@
       );
     }
     const pick = (theme) => {
-      Object.assign(state, { goal: state.goal === theme ? "" : theme, shown: PAGE });
+      Object.assign(state, { goal: state.goal === theme ? "" : theme, sub: "", shown: PAGE });
       saveState();
       render();
     };
+    const pickSub = (theme) => {
+      Object.assign(state, { sub: state.sub === theme ? "" : theme, shown: PAGE });
+      saveState();
+      render();
+    };
+    // The goal you picked opens a second row: its specific themes.
+    const subs = subOf(goalByName(state.goal));
+    const subRow =
+      state.goal && subs.length > 1
+        ? h(
+            "div",
+            { className: "byt-home-subgoals", role: "group", "aria-label": `Narrow ${state.goal}` },
+            subs.slice(0, 16).map((x) =>
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: `byt-home-goal small${state.sub === x.theme ? " on" : ""}`,
+                  "aria-pressed": state.sub === x.theme ? "true" : "false",
+                  onclick: () => pickSub(x.theme),
+                },
+                cap(x.theme),
+                h("span", { className: "byt-home-goal-n" }, String(x.videos))
+              )
+            )
+          )
+        : null;
     const SHOW = 8;
     const shown = allGoals ? goals : goals.slice(0, SHOW);
     if (state.goal && !shown.some((g) => g.theme === state.goal)) shown.push(goals.find((g) => g.theme === state.goal));
@@ -266,7 +314,8 @@
             allGoals ? "Fewer" : `${goals.length - SHOW} more`
           )
         : null,
-      state.goal ? h("button", { type: "button", className: "byt-home-link", onclick: () => pick(state.goal) }, "Clear") : null
+      state.goal ? h("button", { type: "button", className: "byt-home-link", onclick: () => pick(state.goal) }, "Clear") : null,
+      subRow
     );
   }
 
@@ -378,7 +427,7 @@
           " Hide watched"
         )
       ),
-      h("p", { className: "byt-home-count" }, `${list.length} of ${total} saved videos${state.goal ? ` on ${state.goal}` : ""}`),
+      h("p", { className: "byt-home-count" }, `${list.length} of ${total} saved videos${state.goal ? ` on ${state.sub || state.goal}` : ""}`),
       list.length
         ? h("div", { className: "byt-home-grid" }, list.slice(0, state.shown).map(card))
         : h("div", { className: "byt-home-empty" }, h("p", null, "Nothing matches. Try another kind or length.")),
@@ -501,6 +550,25 @@
   // A "My page" button next to the YouTube logo, on every page, so the
   // page is one click away (and switches the feature on if it's off).
   const BUTTON_ID = "byt-mypage";
+  // The Better YouTube mark: a stem with two leaves.
+  function sprout() {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    for (const [d, filled] of [
+      ["M12 21v-8.5", false],
+      ["M12 12.5C12 8 15 5 20.5 4.5 20.5 9.5 17 12.5 12 12.5z", true],
+      ["M12 15c0-3.6-2.6-6-7.5-6.2C4.5 12.6 7.2 15 12 15z", true],
+    ]) {
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("d", d);
+      path.setAttribute("fill", filled ? "currentColor" : "none");
+      path.setAttribute("stroke", filled ? "none" : "currentColor");
+      svg.append(path);
+    }
+    return svg;
+  }
   function ensureButton() {
     const start = document.querySelector("ytd-masthead #start");
     if (!start) return;
@@ -534,16 +602,17 @@
             }
           },
         },
-        "My page"
+        sprout()
       );
+      b.setAttribute("aria-label", "My page");
       start.append(b);
     }
     const on = !!document.getElementById(ROOT_ID);
     b.classList.toggle("on", on);
     b.setAttribute("aria-pressed", on ? "true" : "false");
     b.title = on
-      ? "You're on your page. Click to go back to YouTube's own home."
-      : "Your Better YouTube page: the best videos you've been shown";
+      ? "Back to YouTube's home"
+      : "Your page: the best videos you've been shown";
   }
 
   // The home container and the masthead appear late, and YouTube
