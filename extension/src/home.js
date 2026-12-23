@@ -1390,12 +1390,29 @@
     return location.pathname === "/" && settings.myHome;
   }
 
+  // Both of Sprout's pages are dark. With YouTube's light theme its own text
+  // and icons there would stay black on dark green, so YouTube's dark theme
+  // is on for as long as you're on one of them.
+  let madeDark = false;
+  function darkText() {
+    const root = document.documentElement;
+    const ours = root.classList.contains("byt-myhome") || root.classList.contains("byt-watch");
+    if (ours && !root.hasAttribute("dark")) {
+      root.setAttribute("dark", "");
+      madeDark = true;
+    } else if (!ours && madeDark) {
+      root.removeAttribute("dark");
+      madeDark = false;
+    }
+  }
+
   function render() {
     watchPage();
     const browse = document.querySelector('ytd-browse[page-subtype="home"]');
     let root = document.getElementById(ROOT_ID);
     const active = onHome() && !state.feedOnly && browse;
     document.documentElement.classList.toggle("byt-myhome", !!active);
+    darkText();
     if (!active) {
       if (root) root.remove();
       ensureButton();
@@ -1558,6 +1575,7 @@
   async function watchPage() {
     const on = onWatch();
     document.documentElement.classList.toggle("byt-watch", on);
+    darkText();
     if (!on) {
       for (const id of [WATCH_BADGE, NEXT_CHIPS, NEXT_LIB]) document.getElementById(id)?.remove();
       setNext("");

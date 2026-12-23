@@ -1494,6 +1494,20 @@ html.byt-watch ytd-watch-flexy[default-layout] #player-container-outer #containe
   border-radius: 16px !important;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
 }
+/* Theatre mode: the player starts right under YouTube's own bar, 56px down,
+   so the island stays inside that and throws no shadow on the picture. */
+html.byt-watch:has(ytd-watch-flexy:is([theater], [full-bleed-player])) ytd-masthead #container {
+  height: 48px !important;
+  margin-top: 6px !important;
+  border-radius: 24px;
+  box-shadow: 0 0 0 1px rgba(140, 240, 190, 0.16);
+}
+/* Full screen: YouTube slides its bar up by its own height, but the island
+   is taller and would stick out over the picture. */
+html.byt-watch:has(ytd-watch-flexy[fullscreen]) #masthead-container,
+html.byt-watch ytd-app[masthead-hidden] #masthead-container {
+  visibility: hidden !important;
+}
 /* Title and the row under it: buttons as glass pills. */
 html.byt-watch ytd-watch-metadata h1 {
   letter-spacing: -0.01em;
