@@ -964,17 +964,11 @@
     if (nav) BYT_UI.springThumb(nav, "island");
   });
 
-  // Scrolling down tucks the island in a little, scrolling up brings
-  // it back (home.css). Only a real move counts, not a twitch.
-  let lastY = 0;
+  // Away from the top of the page the island is tucked in a little; it
+  // grows back only at the top (home.css).
   window.addEventListener(
     "scroll",
-    () => {
-      const y = window.scrollY;
-      if (Math.abs(y - lastY) < 12) return;
-      document.documentElement.classList.toggle("byt-island-small", y > 80 && y > lastY);
-      lastY = y;
-    },
+    () => document.documentElement.classList.toggle("byt-island-small", window.scrollY > 40),
     { passive: true }
   );
 
