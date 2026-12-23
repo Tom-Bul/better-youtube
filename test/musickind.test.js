@@ -15,6 +15,7 @@ const cases = [
   ["Bach: Cello Suites, BWV 1007", "Museum Melodies", "classical"],
   ["Spokojna muzyka klasyczna do nauki", "Polskie Radio", "classical"],
   ["lofi hip hop radio - beats to relax/study to", "Lofi Girl", "lofi"],
+  ["jazzhop café: lo-fi beats", "Chill Corner", "lofi"],
   ["gloomy days | quiet rainy ambience", "The Void Room", "ambient"],
   ["8 hours of rain and piano for deep sleep", "Calm Waves", "ambient"],
   ["Deep focus music for programming", "Lounge Focus", "focus"],
@@ -40,6 +41,11 @@ test("kinds have names, other has one too", () => {
 test("words match whole words, not inside others", () => {
   assert.strictEqual(M.musicKind("Strapped", "Trapeze Artists"), "other"); // not "rap"/"trap"
   assert.strictEqual(M.musicKind("Rocky road", "Bakers"), "other"); // not "rock"
+  assert.strictEqual(M.musicKind("Ostatni raz", "Zespół"), "other"); // not "ost"
+  assert.strictEqual(M.musicKind("Bachata mix", "Latino"), "other"); // not "bach"
+  assert.strictEqual(M.musicKind("Swingers", "Band"), "other"); // not "swing"
+  assert.strictEqual(M.musicKind("Symphonic metal night", "X"), "classical"); // a stem
+  assert.strictEqual(M.musicKind("Movie soundtracks to relax", "X"), "soundtracks"); // plural
 });
 
 test("a vague title takes its channel's kind", () => {
