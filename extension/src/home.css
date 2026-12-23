@@ -755,7 +755,7 @@ html.byt-myhome #byt-mypage {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  ytd-masthead #container {
+  html ytd-masthead #container {
     transition: none;
   }
 }
