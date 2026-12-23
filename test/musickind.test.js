@@ -25,6 +25,7 @@ const cases = [
   ["Mac Miller - Good News", "Mac Miller - Topic", "hiphop"],
   ["Shoegaze mix: walls of sound", "Fuzz Radio", "rock"],
   ["Some song", "Some Artist", "other"],
+  ["My Mix", "Hans Zimmer, Some Band and more", "other"],
   ["Stay", "Arsen Petrosyan", "other"],
 ];
 

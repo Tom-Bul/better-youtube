@@ -5,11 +5,11 @@
 (function (root) {
   "use strict";
   const KINDS = [
-    { key: "soundtracks", name: "Soundtracks", words: ["soundtrack", "o\\.?s\\.?t", "original score", "film score", "movie music", "game music", "video game", "theme from", "main theme", "hans zimmer", "john williams", "ennio morricone", "joe hisaishi", "howard shore", "ramin djawadi", "ludwig g[oö]ransson", "toshiki soejima", "ghibli", "muzyka filmowa"] },
+    { key: "soundtracks", name: "Soundtracks", words: ["soundtrack", "o\\.?s\\.?t", "original score", "film score", "movie music", "game music", "video game", "theme from", "main theme", "hans zimmer", "john williams", "ennio morricone", "joe hisaishi", "howard shore", "ramin djawadi", "ludwig g[oö]ransson", "ghibli", "muzyka filmowa"] },
     { key: "live", name: "Live sessions", words: ["live at", "live from", "live session", "live in", "\\(live\\)", "\\[live\\]", "tiny desk", "kexp", "colors show", "a colors", "audiotree", "boiler room", "sofar", "live lounge", "unplugged", "in concert", "full concert", "full performance", "na żywo", "koncert"] },
     { key: "lofi", name: "Lo-fi and chill", words: ["lo-?fi", "chillhop", "chill ?hop", "chill beats", "chill mix", "chillwave", "beats to", "jazzy beats", "vaporwave", "city pop"] },
     { key: "jazz", name: "Jazz", words: ["jazz", "bossa", "swing", "bebop", "smooth sax", "saxophone", "coltrane", "miles davis", "bill evans", "thelonious", "chet baker", "jazzhop"] },
-    { key: "classical", name: "Classical", words: ["classical", "symphon*", "concerto", "sonata", "nocturne", "prelude", "etude", "étude", "requiem", "orchestra", "philharmon*", "string quartet", "opus", "op\\. ?\\d+", "bwv", "k\\. ?\\d{3}", "bach", "mozart", "beethoven", "chopin", "debussy", "satie", "vivaldi", "tchaikovsky", "rachmaninoff", "brahms", "schubert", "liszt", "haydn", "violin", "cello", "harpsichord", "baroque", "muzyka klasyczna", "fortepian"] },
+    { key: "classical", name: "Classical", words: ["classical", "symphon*", "concerto", "sonata", "nocturne", "prelude", "etude", "étude", "requiem", "orchestra", "philharmon*", "string quartet", "op\\. ?\\d+", "bwv", "k\\. ?\\d{3}", "bach", "mozart", "beethoven", "chopin", "debussy", "satie", "vivaldi", "tchaikovsky", "rachmaninoff", "brahms", "schubert", "liszt", "haydn", "violin", "cello", "harpsichord", "baroque", "muzyka klasyczna", "fortepian"] },
     { key: "ambient", name: "Ambient", words: ["ambient", "ambience", "ambiance", "soundscape", "atmospher*", "drone", "rain sounds", "rain and", "thunder", "ocean waves", "nature sounds", "white noise", "brown noise", "432 ?hz", "528 ?hz", "meditation", "sleep music", "deep sleep", "relaxing music", "healing", "space music", "dark academia", "liminal", "dreamy", "ethereal"] },
     { key: "focus", name: "Focus and study", words: ["focus", "study", "studying", "concentrat*", "deep work", "productiv*", "work music", "music for work", "coding", "programming", "reading music", "do nauki", "do pracy"] },
     { key: "electronic", name: "Electronic", words: ["techno", "house mix", "deep house", "tech house", "trance", "edm", "drum and bass", "drum & bass", "dnb", "dubstep", "synthwave", "retrowave", "darkwave", "electronic", "electronica", "idm", "breakbeat", "downtempo", "trip.?hop"] },
@@ -25,6 +25,8 @@
 
   // title, channel: strings. Returns a key from KINDS, or "other".
   function musicKind(title, channel) {
+    // YouTube's own mixes list several artists, "X, Y and more": no help.
+    if (/\band more$/i.test(String(channel || "").trim())) channel = "";
     const text = `${title || ""} \u2016 ${channel || ""}`;
     for (const k of tests) if (k.re.test(text)) return k.key;
     return "other";
