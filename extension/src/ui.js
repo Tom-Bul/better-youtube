@@ -1,4 +1,4 @@
-/* global BYT_ACCOUNT, browser */
+/* global BYT_ACCOUNT, BYT_MUSICKIND, browser */
 // What Better YouTube draws on YouTube itself: the score badge on each
 // video, the "why it was filtered" text, and the small status chip.
 // Scoring lives elsewhere (ai-content.js, background.js); this file only
@@ -403,7 +403,11 @@
       down: `Lowered to ${v.score}. Similar videos will rank a little lower.`,
       hide: "Hidden. Only this video; nothing else changes.",
       hideChannel: `Hiding everything from ${who}. Other channels aren't affected.`,
-      kind: `Moved to ${kindWord(v.kind || extra.kind)}. Similar videos will be sorted better.`,
+      kind: extra.musicKind
+        ? extra.musicKind === "other"
+          ? "Moved to other music."
+          : `Moved to ${globalThis.BYT_MUSICKIND ? BYT_MUSICKIND.nameOf(extra.musicKind) : extra.musicKind}. Other songs from this channel follow.`
+        : `Moved to ${kindWord(v.kind || extra.kind)}. Similar videos will be sorted better.`,
       reset: "Back to the AI's score.",
     }[action === "nudge" ? (extra.delta > 0 ? "up" : "down") : action];
     toast(text, () => undo(card, video, action, before, extra));
@@ -458,6 +462,21 @@
       kinds.append(b);
     }
     menu.append(kinds);
+    // Music: which kind of music (musickind.js). The other songs from the
+    // channel that the rules can't place follow your pick (home.js).
+    const MK = globalThis.BYT_MUSICKIND;
+    if (MK && kindOf(v) === "music") {
+      const now = v.user && v.musicKind ? v.musicKind : MK.musicKind(video.title, video.channel);
+      const mhead = document.createElement("div");
+      mhead.className = "byt-menu-head";
+      mhead.textContent = "Kind of music:";
+      const list = document.createElement("div");
+      list.className = "byt-menu-kinds byt-menu-music";
+      for (const k of [...MK.KINDS.map((x) => x.key), "other"]) {
+        list.append(item(k === "other" ? "Other" : MK.nameOf(k), "kind", { kind: "music", musicKind: k }, now === k ? "on" : ""));
+      }
+      menu.append(mhead, list);
+    }
     if (v.user) menu.append(item("Back to the AI's score", "reset", {}, "quiet"));
     card.append(menu);
     openMenu = menu;
