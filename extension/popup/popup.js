@@ -25,6 +25,12 @@ const PROBLEMS = {
     text: "Ollama isn't running, so only the fast rules are filtering. Open the Ollama app and Sprout picks it up by itself.",
   }),
   ollama: () => ({ text: "Ollama answered with an error. Quit and reopen the Ollama app." }),
+  memory: () => ({
+    text: "Scout doesn't fit in this computer's free memory right now, so only the fast rules are filtering. Close some apps or tabs, then reload YouTube.",
+  }),
+  failing: (s) => ({
+    text: `Scout's last answer was an error, so only the fast rules are filtering. Quit and reopen the Ollama app, then reload YouTube. (${s.detail})`,
+  }),
   origin: () => ({
     text: `Ollama is blocking the extension. Paste this in ${SHELL}, then quit Ollama${WINDOWS ? " from the taskbar" : ""} and open it again:`,
     command: WINDOWS ? 'setx OLLAMA_ORIGINS "moz-extension://*"' : 'launchctl setenv OLLAMA_ORIGINS "moz-extension://*"',
@@ -505,9 +511,13 @@ async function showReview() {
     return;
   }
   if (!r.installed) {
-    line.textContent = `Sage's model isn't downloaded yet. Paste this in Terminal:`;
+    line.textContent = `Sage is optional: a 6 GB download, for computers with 16 GB of memory or more. To add it, paste this in ${SHELL}:`;
     $("reviewCode").textContent = `ollama pull ${r.model}`;
     cmd.hidden = false;
+    return;
+  }
+  if (r.noRoom) {
+    line.textContent = "Sage doesn't fit in this computer's free memory, so it's resting and tries again in half an hour. If this keeps happening, turn it off: Scout is enough.";
     return;
   }
   const parts = [`${r.done} checked by Sage`];

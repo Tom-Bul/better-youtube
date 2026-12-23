@@ -1,3 +1,6 @@
+/* Before everything else: a display rule below must never show something
+   that's marked hidden. */
+[hidden] { display: none !important; }
 :root {
   color-scheme: light dark;
   /* One soft spring for everything you click (the music switch's feel). */

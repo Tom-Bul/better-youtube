@@ -33,7 +33,7 @@ function area(store) {
 }
 
 // slow: which step of the full check takes long ("page", "transcript", "model").
-function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null } = {}) {
+function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, refuse = null } = {}) {
   const calls = [];
   const formats = [];
   const reviewOrder = [];
@@ -48,6 +48,11 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
     if (url.includes("/api/version")) return { ok: true, json: async () => ({ version: "test" }) };
     if (url.includes("/api/chat")) {
       const body = JSON.parse(init.body);
+      const refused = refuse && refuse[body.model];
+      if (refused) {
+        calls.push(`refused:${body.model}`);
+        return { ok: false, status: 500, text: async () => JSON.stringify({ error: refused }) };
+      }
       const deep = /full check of one video/.test(body.messages[0].content);
       if (body.model === "gemma4:e4b-it-qat") reviewOrder.push(body.messages[1].content.match(/v0: "([^"]*)"/)[1].toLowerCase());
       await step(deep ? "model" : `card:${body.model}`);
@@ -398,6 +403,46 @@ test("Sage looks again at its verdicts from before the new categories once, not 
   assert.strictEqual([...new Set(app.reviewOrder)].join(), "old");
   assert.strictEqual(app.local["s6:new"].score, 8);
   assert.strictEqual(app.local["s6:mine"].kind, "deep"); // storage is never rewritten; it reads as think or learn
+});
+
+const FULL = "model requires more system memory (5.6 GiB) than is available (3.1 GiB)";
+
+test("the panel says why Scout can't answer, and stops saying it once it can", async () => {
+  const refuse = { "gemma4:e2b-it-qat": FULL };
+  const app = start({ refuse, tags: [{ name: "gemma4:e2b-it-qat" }] });
+  assert.strictEqual((await app.listener({ type: "status" }, {})).ok, true);
+  assert.match((await app.send("classify", video("a"))).error, /more system memory/);
+  assert.strictEqual((await app.listener({ type: "status" }, {})).problem, "memory");
+  refuse["gemma4:e2b-it-qat"] = "unexpected end of file";
+  await app.send("classify", video("b"));
+  const failing = await app.listener({ type: "status" }, {});
+  assert.strictEqual(failing.problem, "failing");
+  assert.match(failing.detail, /unexpected end of file/);
+  // Not downloaded yet isn't a fault to explain here: that has its own step.
+  refuse["gemma4:e2b-it-qat"] = "model 'gemma4:e2b-it-qat' not found";
+  await app.send("classify", video("c"));
+  assert.strictEqual((await app.listener({ type: "status" }, {})).ok, true);
+  delete refuse["gemma4:e2b-it-qat"];
+  await app.send("classify", video("d"));
+  assert.strictEqual((await app.listener({ type: "status" }, {})).problem, null);
+});
+
+test("when only Sage doesn't fit in memory, it rests instead of trying again and again", async () => {
+  const local = Object.fromEntries(
+    ["x", "y", "z"].flatMap((id) => [
+      [`s6:${id}`, { score: 8, kind: "learn", quality: "high", pv: 3, model: "gemma4:e2b-it-qat", deep: true, t: 1 }],
+      [`lib:${id}`, { id, title: id }],
+    ])
+  );
+  const app = start({ local, kind: "learn:mid", refuse: { "gemma4:e4b-it-qat": FULL }, tags: [{ name: "gemma4:e2b-it-qat" }, { name: "gemma4:e4b-it-qat" }] });
+  const tries = () => app.calls.filter((c) => c === "refused:gemma4:e4b-it-qat").length;
+  await until(() => tries() > 0);
+  await sleep(150);
+  assert.strictEqual(tries(), 1);
+  assert.strictEqual((await app.listener({ type: "reviewStatus" }, {})).noRoom, true);
+  // Scout isn't affected.
+  assert.strictEqual((await app.send("classify", video("a"))).verdicts.a.score, 7);
+  assert.strictEqual((await app.listener({ type: "status" }, {})).ok, true);
 });
 
 test("models answer in short lines; one that can't is asked in JSON, and keeps JSON after two misses", async () => {

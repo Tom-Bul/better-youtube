@@ -359,6 +359,9 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge[data-loading="1"] {
   border-radius: 50%;
   animation: byt-spin 0.8s linear infinite;
 }
+html.byt-ai-off .byt-badge[data-loading="1"] {
+  display: none !important;
+}
 .byt-badge[data-loading="1"] .byt-badge-votes {
   display: none !important;
 }
