@@ -45,6 +45,11 @@
     { key: "light", title: "Fun", note: "Films, games and comedy, for a break", test: (it) => kind(it) === "light" },
     { key: "music", title: "Music", note: "Songs, albums, mixes", test: (it) => isMusic(it) },
   ];
+  // Music mode's shelves: by how long you'll listen.
+  const MUSIC_SHELVES = [
+    { key: "songs", title: "Songs", note: "Under 10 minutes", test: (it) => isMusic(it) && seconds(it) < 600, sort: (a, b) => (b.lastSeen || 0) - (a.lastSeen || 0) },
+    { key: "mixes", title: "Mixes and albums", note: "Long listens", test: (it) => isMusic(it) && seconds(it) >= 600, sort: (a, b) => (b.lastSeen || 0) - (a.lastSeen || 0) },
+  ];
   const FILTERS = [
     { key: "all", label: "All" },
     { key: "learn", label: "Learn", icon: "learn" },
@@ -88,7 +93,7 @@
   let loading = null;
   // View state lives for the tab, so going to a video and back keeps it.
   const state = Object.assign(
-    { view: "home", source: "mine", filter: "all", goal: "", sub: "", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
+    { view: "home", source: "mine", filter: "all", goal: "", sub: "", artist: "", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
     JSON.parse(sessionStorage.getItem("byt-home") || "{}")
   );
   // A filter from before the categories changed (deep dives, gaming).
@@ -98,6 +103,15 @@
   const isMusic = (it) => !!it.verdict && (it.verdict.music || it.verdict.kind === "music");
   // The music switch in the top bar decides whether music shows here too.
   const musicOk = (it) => (settings.musicMode === "hide" ? !isMusic(it) : settings.musicMode === "only" ? isMusic(it) : true);
+  // Music mode (the switch on "only"): music has no goals, categories or
+  // scores, so the page is laid out around artists instead, in purple.
+  const musicOnly = () => settings.musicMode === "only";
+  // "Hans Zimmer - Topic", "HansZimmerVEVO": the artist's name.
+  const artistOf = (it) =>
+    String(it.channel || "")
+      .replace(/\s*-\s*Topic$/i, "")
+      .replace(/VEVO$/, "")
+      .trim();
   const hiddenByYou = (it) => !!it.verdict && (it.verdict.user === "hide" || it.verdict.user === "junk");
   const kind = (it) => (it.verdict && it.verdict.kind) || null;
   const score = (it) => (it.verdict && typeof it.verdict.score === "number" ? it.verdict.score : -1);
@@ -111,6 +125,7 @@
   // ties in interest order. Picking a goal doesn't change the order.
   const byCount = (list) => list.map((x, i) => [x, i]).sort((a, b) => (b[0].videos || 0) - (a[0].videos || 0) || a[1] - b[1]).map(([x]) => x);
   function onGoal(it) {
+    if (musicOnly()) return !state.artist || artistOf(it) === state.artist;
     if (!state.goal) return true;
     const themes = themesOf(it);
     if (state.sub) return themes.includes(state.sub);
@@ -344,7 +359,7 @@
   // used: ids already shown higher up, so a video usually sits in one shelf.
   function shelf(def, used = new Set()) {
     const list = items
-      .filter((it) => !hiddenByYou(it) && musicOk(it) && def.test(it) && onGoal(it) && (!isWatched(it) || isAbandoned(it)))
+      .filter((it) => !hiddenByYou(it) && musicOk(it) && def.test(it) && onGoal(it) && (musicOnly() || !isWatched(it) || isAbandoned(it)))
       .sort(def.sort || byBest);
     if (!list.length) return null;
     // Prefer videos not shown higher up, but a shelf never disappears or
@@ -370,7 +385,7 @@
             type: "button",
             className: "byt-home-link",
             onclick: () => {
-              const filter = SHELVES.some((s) => s.key === def.key) ? def.key : "all";
+              const filter = musicOnly() ? "all" : SHELVES.some((s) => s.key === def.key) ? def.key : "all";
               Object.assign(state, { view: "library", filter, shown: PAGE });
               render();
             },
@@ -433,7 +448,63 @@
 
   // "Your goals": a row of theme chips. Picking one narrows every shelf
   // and the library to that goal; picking it again shows everything.
+  // In music mode the goal cards become your artists: the channels you've
+  // been shown the most music from (two songs or more).
+  function artistStrip() {
+    const count = new Map();
+    for (const it of items) if (isMusic(it) && !hiddenByYou(it) && artistOf(it)) count.set(artistOf(it), (count.get(artistOf(it)) || 0) + 1);
+    const all = [...count].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    if (!all.length) return null;
+    const SHOW = 6;
+    const shown = allGoals ? all : all.slice(0, SHOW);
+    if (state.artist && !shown.some(([a]) => a === state.artist)) {
+      const it = all.find(([a]) => a === state.artist);
+      if (it) shown.push(it);
+    }
+    const pick = (artist) => {
+      Object.assign(state, { artist: state.artist === artist ? "" : artist, shown: PAGE });
+      saveState();
+      render();
+    };
+    return h(
+      "div",
+      { className: "byt-home-goals music", role: "group", "aria-label": "Your artists" },
+      h("span", { className: "byt-home-goals-label", title: "The artists you've been shown the most music from." }, "Your artists"),
+      shown.map(([artist, n], i) =>
+        h(
+          "button",
+          {
+            type: "button",
+            className: `byt-home-goal${state.artist === artist ? " on" : ""}`,
+            "aria-pressed": state.artist === artist ? "true" : "false",
+            style: `--byt-goal:${MUSIC_COLORS[i % MUSIC_COLORS.length]}`,
+            onclick: () => pick(artist),
+          },
+          artist,
+          h("span", { className: "byt-home-goal-n" }, `${n} songs and mixes`)
+        )
+      ),
+      all.length > SHOW
+        ? h(
+            "button",
+            {
+              type: "button",
+              className: "byt-home-link",
+              onclick: () => {
+                allGoals = !allGoals;
+                render();
+              },
+            },
+            allGoals ? "Fewer" : `${all.length - SHOW} more`
+          )
+        : null,
+      state.artist ? h("button", { type: "button", className: "byt-home-link", onclick: () => pick(state.artist) }, "Clear") : null
+    );
+  }
+  const MUSIC_COLORS = ["#b48cff", "#ff8fc8", "#7fb2ff", "#c79bff", "#ffb38a", "#8fe3ff"];
+
   function goalStrip() {
+    if (musicOnly()) return everyoneOn() ? null : artistStrip();
     if (!goals.length) {
       // Everyone's side with nothing in it: the empty message below says it all.
       if (everyoneOn()) return null;
@@ -561,11 +632,19 @@
     return !v.quick && !v.rule && score(it) >= 8;
   };
   function drawPicks() {
-    const ok = (it) => !hiddenByYou(it) && musicOk(it) && onGoal(it) && kind(it) !== "junk" && !isWatched(it);
-    const key = `${state.source}|${state.goal}|${state.sub}|${settings.musicMode}`;
+    const ok = (it) => !hiddenByYou(it) && musicOk(it) && onGoal(it) && kind(it) !== "junk" && (musicOnly() || !isWatched(it));
+    const key = `${state.source}|${state.goal}|${state.sub}|${state.artist}|${settings.musicMode}`;
     if (drawn && drawn.key === key) {
       const kept = drawn.ids.map((id) => items.find((it) => it.id === id)).filter((it) => it && ok(it));
       if (kept.length >= Math.min(3, drawn.ids.length)) return kept;
+    }
+    // Music has no scores: five at random, a new set each visit.
+    if (musicOnly()) {
+      const pool = items.filter(ok);
+      const list = [];
+      while (list.length < 5 && pool.length) list.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+      drawn = { key, ids: list.map((it) => it.id) };
+      return list;
     }
     let pool = items.filter((it) => ok(it) && checked(it));
     // Too few top videos (early days, or a small goal): best first, as before.
@@ -644,10 +723,26 @@
     const first = goalShelf();
     const used = new Set();
     const top = picks(used);
-    const shelves = [first, ...SHELVES]
+    const shelves = (musicOnly() ? MUSIC_SHELVES : [first, ...SHELVES])
       .filter(Boolean)
       .map((def) => shelf(def, used))
       .filter(Boolean);
+    if (musicOnly() && everyoneOn()) {
+      return h(
+        "div",
+        { className: "byt-home-empty" },
+        h("h2", null, "Music isn't shared"),
+        h("p", null, "Only videos with a score go to everyone's list, and music never gets one. Your own music is under Mine.")
+      );
+    }
+    if (musicOnly() && !shelves.length) {
+      return h(
+        "div",
+        { className: "byt-home-empty" },
+        h("h2", null, state.artist ? "Nothing more from this artist" : "No music here yet"),
+        h("p", null, state.artist ? "Pick another artist, or clear it." : "Music YouTube shows you lands here. Play something, or search for an artist.")
+      );
+    }
     if (everyoneOn() && !shelves.length && !state.goal) {
       return h(
         "div",
@@ -729,7 +824,7 @@
   // videos, so there's no shelf for it).
   const RATED_UP = { key: "liked", test: (it) => it.verdict && (it.verdict.user === "good" || it.verdict.user === "up") };
   function filtered() {
-    const def = [...SHELVES, RATED_UP].find((s) => s.key === state.filter);
+    const def = musicOnly() && state.filter !== "liked" ? null : [...SHELVES, RATED_UP].find((s) => s.key === state.filter);
     const len = LENGTHS.find((l) => l.key === state.length) || LENGTHS[0];
     const q = state.search.trim().toLowerCase();
     const list = items.filter(
@@ -740,7 +835,7 @@
         (!def || def.test(it)) &&
         onGoal(it) &&
         len.test(seconds(it)) &&
-        (!state.hideWatched || !isWatched(it)) &&
+        (musicOnly() || !state.hideWatched || !isWatched(it)) &&
         (!q || `${it.title || ""} ${it.channel || ""}`.toLowerCase().includes(q))
     );
     const sorts = {
@@ -749,7 +844,7 @@
       long: (a, b) => seconds(b) - seconds(a),
       short: (a, b) => (seconds(a) || 1e9) - (seconds(b) || 1e9),
     };
-    return list.sort(sorts[state.sort] || byBest);
+    return list.sort((musicOnly() && state.sort === "score" ? sorts.seen : sorts[state.sort]) || byBest);
   }
 
   function select(options, value, onChange, label) {
@@ -790,12 +885,12 @@
       h(
         "div",
         { className: "byt-home-chips", role: "radiogroup", "aria-label": "Kind" },
-        FILTERS.map((f) =>
+        FILTERS.filter((f) => !musicOnly() || f.key === "all" || f.key === "liked").map((f) =>
           h(
             "button",
             {
               type: "button",
-              className: `byt-home-chip${state.filter === f.key ? " on" : ""}`,
+              className: `byt-home-chip${(musicOnly() && state.filter !== "liked" ? "all" : state.filter) === f.key ? " on" : ""}`,
               onclick: () => update({ filter: f.key }),
             },
             f.icon && BYT_UI.iconChip ? BYT_UI.iconChip(f.icon) : null,
@@ -808,15 +903,22 @@
         { className: "byt-home-tools" },
         search,
         select(LENGTHS, state.length, (v) => update({ length: v }), "Length"),
-        select(SORTS, state.sort, (v) => update({ sort: v }), "Sort"),
-        h(
-          "label",
-          { className: "byt-home-check" },
-          h("input", { type: "checkbox", checked: state.hideWatched, onchange: (e) => update({ hideWatched: e.target.checked }) }),
-          " Hide watched"
-        )
+        // Music has no scores, and you play songs again.
+        musicOnly()
+          ? select(SORTS.slice(1), state.sort === "score" ? "seen" : state.sort, (v) => update({ sort: v }), "Sort")
+          : select(SORTS, state.sort, (v) => update({ sort: v }), "Sort"),
+        musicOnly()
+          ? null
+          : h(
+              "label",
+              { className: "byt-home-check" },
+              h("input", { type: "checkbox", checked: state.hideWatched, onchange: (e) => update({ hideWatched: e.target.checked }) }),
+              " Hide watched"
+            )
       ),
-      h("p", { className: "byt-home-count" }, `${list.length} of ${total} ${everyoneOn() ? "shared" : "saved"} videos${state.goal ? ` on ${state.sub || state.goal}` : ""}`),
+      h("p", { className: "byt-home-count" }, musicOnly()
+          ? `${list.length} song${list.length === 1 ? "" : "s"} and mixes${state.artist ? ` by ${state.artist}` : ""}`
+          : `${list.length} of ${total} ${everyoneOn() ? "shared" : "saved"} videos${state.goal ? ` on ${state.sub || state.goal}` : ""}`),
       list.length
         ? h("div", { className: "byt-home-grid" }, list.slice(0, state.shown).map(card))
         : h("div", { className: "byt-home-empty" }, h("p", null, "Nothing matches. Try another kind or length.")),
@@ -844,7 +946,14 @@
   }
 
   function topBar() {
-    const hello = !everyoneOn()
+    const music = musicOnly() ? items.filter((it) => isMusic(it) && !hiddenByYou(it)).length : 0;
+    const hello = musicOnly()
+      ? everyoneOn()
+        ? "Music stays on your own page."
+        : music
+          ? `Your music: ${music} song${music === 1 ? "" : "s"} and mixes you've come across.`
+          : "Your music shows up here as you come across it."
+      : !everyoneOn()
       ? goals.length
         ? `You've grown most in ${cap(goals[0].theme)} lately. Here's where to go next.`
         : "What do you want to grow in today?"
@@ -861,7 +970,7 @@
       "div",
       { className: "byt-home-top" },
       state.view === "library"
-        ? h("div", { className: "byt-home-hello" }, h("h1", null, everyoneOn() ? "Everyone's library" : "Your library"))
+        ? h("div", { className: "byt-home-hello" }, h("h1", null, musicOnly() ? (everyoneOn() ? "Everyone's music" : "Your music") : everyoneOn() ? "Everyone's library" : "Your library"))
         : h("div", { className: "byt-home-hello" }, h("h1", null, greeting()), h("p", null, hello)),
       // Mine / Everyone / Library live in the floating top bar now
       // (islandNav); the library still lets you pick whose library.
