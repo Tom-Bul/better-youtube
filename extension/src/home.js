@@ -1,4 +1,4 @@
-/* global BYT_ACCOUNT, BYT, BYT_LIBRARY, BYT_UI, browser */
+/* global BYT_ACCOUNT, BYT, BYT_FILTER, BYT_LIBRARY, BYT_UI, browser */
 // "Your home page": when switched on (settings.myHome), youtube.com's home
 // shows shelves of the best videos the extension has already scored, plus
 // a sortable library. YouTube's own feed stays underneath, filtered as
@@ -447,6 +447,10 @@
   // −/+ and the ⋯ menu (ui.js) changed a verdict: keep our copy current.
   document.addEventListener("byt-verdict", (e) => {
     const { id, verdict } = e.detail || {};
+    if (id && verdict && now.id === id && now.item) {
+      now.item = { ...now.item, verdict };
+      if (onWatch()) nextChips(); // its kind may be another one now
+    }
     const it = items.find((x) => x.id === id);
     if (!it || !verdict) return;
     it.verdict = verdict;
@@ -1516,9 +1520,35 @@
   const WATCH_BADGE = "byt-watch-badge";
   const NEXT_CHIPS = "byt-next-chips";
   const NEXT_LIB = "byt-next-library";
-  const next = { mode: "", id: "", timer: 0 }; // mode: "" (YouTube's), "kind" or "library"
+  const next = { mode: "", id: "", timer: 0, limit: 0 }; // mode: "" (YouTube's), "kind" or "library"
   let watchBusy = false;
-  const watchItem = () => mine.items.find((it) => it.id === watchId()) || null;
+  // This video's own record, read by itself: the whole library is only
+  // needed for "Your library", and reading it every half minute while a
+  // video plays would keep the computer busy. Not known yet (opened from a
+  // link, or not scored): looked up again now and then.
+  const now = { id: "", at: 0, item: null };
+  const WATCH_AGAIN = 15000;
+  async function readWatch() {
+    const id = watchId();
+    if (now.id === id && ((now.item && now.item.verdict) || Date.now() - now.at < WATCH_AGAIN)) return;
+    if (now.id !== id) now.item = null;
+    Object.assign(now, { id, at: Date.now() });
+    const keys = [BYT_LIBRARY.libKey(id), BYT_FILTER.scoreKey(id)];
+    const got = await BYT_ACCOUNT.read(keys);
+    if (now.id === id) now.item = got[keys[0]] ? { ...got[keys[0]], verdict: BYT_FILTER.capScore(got[keys[1]] || null) } : null;
+  }
+  // The island shows "Everyone" only when there is a shared list.
+  let shareAsked = false;
+  async function askShare() {
+    if (shareAsked || loadedAt) return;
+    shareAsked = true;
+    const status = await BYT_ACCOUNT.send({ type: "shareStatus" }).catch(() => null);
+    if (!(status && status.available)) return;
+    shareOk = true;
+    everyone.status = status;
+    islandNav();
+  }
+  const watchItem = () => (now.id === watchId() ? now.item : null);
   const watchKind = () => {
     const it = watchItem();
     const k = it && it.verdict && BYT_UI.kindOf(it.verdict);
@@ -1541,10 +1571,13 @@
     if (watchBusy) return;
     watchBusy = true;
     try {
-      await load(false);
+      await Promise.all([readWatch(), askShare()]);
+    } catch (e) {
+      return; // the background is restarting: tried again soon
     } finally {
       watchBusy = false;
     }
+    if (!onWatch()) return;
     watchBadge();
     nextChips();
   }
@@ -1627,8 +1660,12 @@
     }
   }
 
-  function setNext(mode) {
+  async function setNext(mode) {
     next.mode = mode;
+    if (mode === "library") {
+      await load(false);
+      if (next.mode !== mode) return; // another chip meanwhile
+    }
     const html = document.documentElement;
     html.classList.toggle("byt-next-own", !!mode);
     html.classList.toggle("byt-next-kind", mode === "kind");
@@ -1636,9 +1673,13 @@
     clearInterval(next.timer);
     // Up next keeps growing and getting sorted: look again every second.
     if (mode === "kind") {
+      next.limit = document.querySelectorAll(NEXT_CARDS).length + NEXT_STEP;
       markKind();
       next.timer = setInterval(markKind, 1000);
-    } else for (const c of document.querySelectorAll("[data-byt-next-off]")) c.removeAttribute("data-byt-next-off");
+    } else {
+      for (const c of document.querySelectorAll("[data-byt-next-off]")) c.removeAttribute("data-byt-next-off");
+      holdNext(false);
+    }
     nextLibrary();
     const row = document.getElementById(NEXT_CHIPS);
     if (row) {
@@ -1648,16 +1689,49 @@
   }
 
   // "Learn" (or Make, Think…): YouTube's Up next, only the same kind.
-  // Cards Sprout hasn't sorted yet wait out of sight until it has.
+  // Cards Sprout hasn't sorted yet are "wait": out of sight but still with
+  // a place on the page, or Scout would never come to them (ai-content.js).
+  const NEXT_CARDS = "ytd-watch-flexy #secondary [data-byt-id]";
   function markKind() {
     const k = watchKind();
-    for (const card of document.querySelectorAll("ytd-watch-flexy #secondary [data-byt-verdict]")) {
+    const cards = document.querySelectorAll(NEXT_CARDS);
+    for (const card of cards) {
       const badge = card.querySelector(":scope > .byt-badge");
       const v = badge && badge.bytVerdict;
-      const off = !(v && BYT_UI.kindOf(v) === k);
-      if (off) card.setAttribute("data-byt-next-off", "");
-      else card.removeAttribute("data-byt-next-off");
+      const off = !v || v.quick ? "wait" : BYT_UI.kindOf(v) === k ? null : "off";
+      if (off === null) card.removeAttribute("data-byt-next-off");
+      else if (card.getAttribute("data-byt-next-off") !== off) card.setAttribute("data-byt-next-off", off);
     }
+    holdNext(cards.length >= next.limit);
+  }
+
+  // With most cards hidden YouTube would load Up next without end (as with
+  // the feed, see holdFeed): after NEXT_STEP more it waits for the button.
+  const NEXT_STEP = 60;
+  const NEXT_MORE = "byt-next-more";
+  function holdNext(stop) {
+    document.documentElement.classList.toggle("byt-next-stop", stop);
+    let more = document.getElementById(NEXT_MORE);
+    const related = document.querySelector("ytd-watch-flexy #secondary #related");
+    if (!stop || !related) {
+      if (more) more.remove();
+      return;
+    }
+    if (!more) {
+      more = h(
+        "button",
+        {
+          id: NEXT_MORE,
+          type: "button",
+          onclick: () => {
+            next.limit = document.querySelectorAll(NEXT_CARDS).length + NEXT_STEP;
+            markKind();
+          },
+        },
+        "Look for more"
+      );
+    }
+    if (more !== related.lastElementChild) related.append(more);
   }
 
   // "Your library": your best unwatched videos instead of YouTube's list,

@@ -1585,8 +1585,32 @@ html.byt-next-own ytd-watch-flexy #secondary chip-shape :is(.ytChipShapeActive) 
   color: var(--yt-spec-text-primary) !important;
 }
 /* Same kind: the rest of Up next steps aside. */
-html.byt-next-kind ytd-watch-flexy #secondary [data-byt-next-off] {
+html.byt-next-kind ytd-watch-flexy #secondary [data-byt-next-off="off"],
+html.byt-next-stop ytd-watch-flexy #secondary ytd-continuation-item-renderer {
   display: none !important;
+}
+html.byt-next-kind ytd-watch-flexy #secondary [data-byt-next-off="wait"] {
+  height: 1px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  visibility: hidden !important;
+}
+#byt-next-more {
+  display: block;
+  margin: 16px auto;
+  padding: 0 16px;
+  height: 36px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 18px;
+  background: transparent;
+  color: #e8f5ee;
+  font: 500 1.4rem/34px "Roboto", "Arial", sans-serif;
+  cursor: pointer;
+}
+#byt-next-more:hover {
+  background: rgba(255, 255, 255, 0.08);
 }
 /* Your library: YouTube's list steps aside for yours. */
 html.byt-next-lib ytd-watch-flexy #secondary #related :is(ytd-compact-video-renderer, yt-lockup-view-model, ytd-compact-radio-renderer, ytd-compact-playlist-renderer, ytd-reel-shelf-renderer, ytd-continuation-item-renderer, ytd-compact-movie-renderer) {
