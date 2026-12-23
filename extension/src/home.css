@@ -665,9 +665,10 @@ html.byt-myhome ytd-masthead #container {
   box-shadow: 0 0 0 1px rgba(140, 240, 190, 0.16), 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   backdrop-filter: blur(16px) saturate(140%);
 }
-/* Scrolling down it tucks in a little; scrolling up or pointing at it
-   brings it back. It's fixed, so nothing on the page moves. */
-html.byt-myhome.byt-island-small ytd-masthead #container:not(:hover):not(:focus-within) {
+/* Once you scroll down it tucks in a little, and only grows back at the
+   top of the page (Tom, 2026-12-23). It's fixed, so nothing on the page
+   moves. */
+html.byt-myhome.byt-island-small ytd-masthead #container {
   width: calc(100% - 160px) !important;
   height: 50px !important;
   margin: 6px 80px 0 !important;
@@ -744,7 +745,7 @@ html.byt-myhome #byt-mypage {
   }
 }
 @media (max-width: 700px) {
-  html.byt-myhome.byt-island-small ytd-masthead #container:not(:hover):not(:focus-within),
+  html.byt-myhome.byt-island-small ytd-masthead #container,
   html.byt-myhome ytd-masthead #container {
     width: calc(100% - 16px) !important;
     margin: 8px 8px 0 !important;

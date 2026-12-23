@@ -957,17 +957,18 @@
     requestAnimationFrame(() => BYT_UI.springThumb(nav, "island"));
   }
 
-  // Scrolling down tucks the island in a little, scrolling up brings
-  // it back (home.css). Only a real move counts, not a twitch.
-  let lastY = 0;
+  // The words come and go with the window's width (home.css): fit the
+  // highlight to its button again.
+  window.matchMedia("(max-width: 1180px)").addEventListener("change", () => {
+    const nav = document.getElementById(ISLAND_ID);
+    if (nav) BYT_UI.springThumb(nav, "island");
+  });
+
+  // Away from the top of the page the island is tucked in a little; it
+  // grows back only at the top (home.css).
   window.addEventListener(
     "scroll",
-    () => {
-      const y = window.scrollY;
-      if (Math.abs(y - lastY) < 12) return;
-      document.documentElement.classList.toggle("byt-island-small", y > 80 && y > lastY);
-      lastY = y;
-    },
+    () => document.documentElement.classList.toggle("byt-island-small", window.scrollY > 40),
     { passive: true }
   );
 
@@ -978,7 +979,9 @@
       .map((b) => b.getBoundingClientRect())
       .filter((r) => r.height > 0 && r.top <= 1);
     if (!bars.length) return;
-    const coverBottom = Math.max(...bars.map((r) => r.bottom));
+    // The island is still growing out of YouTube's bar when we first draw, so
+    // take where it ends up (10 + 60 px, home.css), or the title moves later.
+    const coverBottom = Math.max(70, ...bars.map((r) => r.bottom));
     const top = el.getBoundingClientRect().top + window.scrollY; // where we start on the page
     el.style.paddingTop = `${Math.max(24, Math.round(coverBottom - top + 26))}px`;
   }

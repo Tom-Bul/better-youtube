@@ -973,6 +973,87 @@ html[dark] .byt-swap {
 html[dark] .byt-swap-meta {
   color: #aaa;
 }
+/* Peek: while the corner is peeled back, the text turns into the hidden
+   video's, and its badge sits on the peeled half (grid) or its category
+   and score lead the text (side list). Same space, so nothing moves. */
+.byt-swap-text {
+  position: relative;
+}
+.byt-swap-peek {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding-right: 8px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s ease, visibility 0s 0.2s;
+}
+.byt-swap:has(.byt-swap-corner:hover) .byt-swap-text > :not(.byt-swap-peek) {
+  opacity: 0;
+}
+.byt-swap:has(.byt-swap-corner:hover) .byt-swap-peek {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.2s ease 0.1s;
+}
+.byt-swap-text > :not(.byt-swap-peek) {
+  transition: opacity 0.2s ease;
+}
+.byt-swap-kicker {
+  font: 600 1.1rem/1.5rem "Roboto", "Arial", sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #c4473c;
+}
+html[dark] .byt-swap-kicker {
+  color: #ef8f80;
+}
+html[dark] .byt-swap-peek .byt-swap-title {
+  color: #ffd6cf;
+}
+.byt-swap-reason {
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: 3px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(176, 65, 62, 0.4);
+  background: rgba(176, 65, 62, 0.14);
+  color: #9e3028;
+  font: 400 1.2rem/1.8rem "Roboto", "Arial", sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-sizing: border-box;
+}
+html[dark] .byt-swap-reason {
+  color: #f3b4a8;
+}
+.byt-swap[data-layout="row"] .byt-swap-kicker {
+  font-size: 1rem;
+  line-height: 1.4rem;
+}
+/* The hidden video's own badge moves onto the peeled half. */
+[data-byt-swapped="1"]:has(> .byt-swap[data-layout="grid"] .byt-swap-corner:hover) > .byt-badge {
+  display: flex !important;
+  visibility: visible !important;
+  left: auto !important;
+  right: 10px;
+  top: 46px !important;
+  z-index: 30 !important;
+  pointer-events: none;
+}
+[data-byt-swapped="1"]:has(> .byt-swap[data-layout="grid"] .byt-swap-corner:hover) > .byt-badge .byt-badge-votes {
+  display: none !important;
+}
+[data-byt-swapped="1"]:has(> .byt-swap[data-layout="row"] .byt-swap-corner:hover) > .byt-badge {
+  visibility: hidden !important;
+}
 @media (prefers-reduced-motion: reduce) {
   .byt-swap,
   .byt-swap-pic,

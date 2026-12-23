@@ -76,6 +76,22 @@
     if (card) uncut(card);
   }
 
+  // The hidden video, as its card knows it: "Filtered · Junk (2/10)",
+  // then the reason, in data-byt-reason (ui.js filteredText).
+  function fillPeek(peek, card, row) {
+    const [head, reason] = (card.dataset.bytReason || "").split("\n");
+    const kind = (head || "").replace(/^Filtered · /, "");
+    const music = !kind && card.dataset.bytMusic === "1";
+    const kicker = row ? ["Hidden", music ? "Music" : kind].filter(Boolean).join(" · ") : "Hidden by Sprout";
+    const why = music ? "Your music switch hides music" : (reason || "").replace(/\.$/, "");
+    peek.replaceChildren(
+      el("span", "byt-swap-kicker", kicker),
+      el("span", "byt-swap-title", card.dataset.bytTitle || "A filtered video"),
+      el("span", "byt-swap-meta", row ? [card.dataset.bytChannel, why].filter(Boolean).join(" · ") : card.dataset.bytChannel || "")
+    );
+    if (!row && why) peek.append(el("span", "byt-swap-reason", why));
+  }
+
   function build(card, it) {
     const r = card.getBoundingClientRect();
     // The list next to a video has wide, short cards: picture on the left.
@@ -94,6 +110,12 @@
     const text = el("span", "byt-swap-text");
     text.append(el("span", "byt-swap-title", it.title));
     text.append(el("span", "byt-swap-meta", [it.channel, "from your library"].filter(Boolean).join(" · ")));
+    // While the corner is peeled back, this text turns into the hidden
+    // video's own, so you can decide whether to bring it back (Tom picked
+    // "Peek", 2026-12-23). Filled in when you point, as scores change.
+    const peek = el("span", "byt-swap-peek");
+    peek.setAttribute("aria-hidden", "true");
+    text.append(peek);
     const why = (card.dataset.bytReason || "").split("\n")[0];
     // The good video lies over the filtered one like a page with its
     // top-right corner folded over in green: the sign that Sprout put it
@@ -121,13 +143,16 @@
     // How far the page peels: its whole height, so the right half of the
     // picture shows what's underneath. Measured here, as cards change size.
     corner.addEventListener("pointerenter", () => {
+      fillPeek(peek, card, row);
       const b = box.getBoundingClientRect();
       const size = Math.round(b.height);
       a.style.setProperty("--byt-fold-peel", `${size}px`);
       // Only the peeled corner of the filtered card shows, whatever its
       // parts are: each is cut to that corner, measured from its own box.
       for (const part of card.children) {
-        if (part === a) continue;
+        // The hidden video's badge isn't cut: it moves onto the peeled
+        // half instead (hide.css).
+        if (part === a || part.classList.contains("byt-badge")) continue;
         const r = part.getBoundingClientRect();
         const x = Math.round(b.right - r.left);
         const y = Math.round(b.top - r.top);
