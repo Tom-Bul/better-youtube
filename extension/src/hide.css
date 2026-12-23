@@ -268,6 +268,11 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge {
   transition: background-color 0.35s ease, box-shadow 0.35s ease;
   animation: byt-pop 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+/* YouTube's own tag in the picture's top-left corner ("New", "Live"…):
+   the badge steps down below it instead of covering it (Tester, 2026-12-23). */
+html.byt-show-scores [data-byt-verdict]:has(yt-thumbnail-overlay-badge-view-model[class*="TopStart"] badge-shape) > .byt-badge {
+  top: 30px;
+}
 /* ---------- Motion ----------
    One soft spring for everything you click (the music switch's feel):
    a small overshoot, then it settles. */

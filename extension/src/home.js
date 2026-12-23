@@ -1221,8 +1221,30 @@
     return hour < 5 ? "Good night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   }
 
+  // "You've grown most in X lately" only when it's true (Tester, 2026-12-23):
+  // X is the goal of the most good videos (6+) you watched at least half of
+  // in the last two weeks, and it takes two. goals[0] counts good videos in
+  // the library, watched or not, so a fresh account got "Maths" from nothing.
+  const GROWN_DAYS = 14;
+  function grownMost() {
+    const since = Date.now() - GROWN_DAYS * 86400000;
+    const count = new Map();
+    for (const it of items) {
+      const w = it.watch;
+      if (!w || score(it) < 6 || isMusic(it) || hiddenByYou(it)) continue;
+      if (!(isWatched(it) || watchedShare(it) >= 0.5)) continue;
+      if ((w.lastOpened || w.firstOpened || 0) < since) continue;
+      const goal = goalsOf(it)[0];
+      if (goal) count.set(goal, (count.get(goal) || 0) + 1);
+    }
+    let best = "", most = 1;
+    for (const [goal, n] of count) if (n > most) [best, most] = [goal, n];
+    return best;
+  }
+
   function topBar() {
     const music = musicOnly() ? items.filter((it) => isMusic(it) && !hiddenByYou(it)).length : 0;
+    const grown = !musicOnly() && !everyoneOn() ? grownMost() : "";
     const hello = BYT_ACCOUNT.isGuest() && !everyoneOn()
       ? "You're signed out of YouTube. Sign in to see your own library."
       : musicOnly()
@@ -1232,8 +1254,8 @@
           ? `Your music: ${music} song${music === 1 ? "" : "s"} and mixes you've come across.`
           : "Your music shows up here as you come across it."
       : !everyoneOn()
-      ? goals.length
-        ? `You've grown most in ${cap(goals[0].theme)} lately. Here's where to go next.`
+      ? grown
+        ? `You've grown most in ${cap(grown)} lately. Here's where to go next.`
         : "What do you want to grow in today?"
       : notJoined()
         ? "The good videos other Sprouts found."
