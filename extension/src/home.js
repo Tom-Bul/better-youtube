@@ -114,7 +114,7 @@
   let loading = null;
   // View state lives for the tab, so going to a video and back keeps it.
   const state = Object.assign(
-    { view: "home", source: "mine", filter: "all", goal: "", sub: "", artist: "", mkind: "", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
+    { view: "home", source: "mine", filter: "all", goal: "", sub: "", artist: "", mkind: "", since: "any", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
     JSON.parse(sessionStorage.getItem("byt-home") || "{}")
   );
   // A filter from before the categories changed (deep dives, gaming).
@@ -193,7 +193,45 @@
   // What the strip shows: most good videos first (the number you see),
   // ties in interest order. Picking a goal doesn't change the order.
   const byCount = (list) => list.map((x, i) => [x, i]).sort((a, b) => (b[0].videos || 0) - (a[0].videos || 0) || a[1] - b[1]).map(([x]) => x);
+  // When the video came out (Tom, 2026-12-23): Any time / Today / 12 h /
+  // 6 h. uploadedAt comes from YouTube's "5 hours ago", read when the video
+  // was seen, so it's as exact as YouTube says it.
+  const SINCE = [
+    { key: "any", label: "Any time", words: "any time" },
+    { key: "today", label: "Today", words: "today" },
+    { key: "12h", label: "12 h", words: "the last 12 hours" },
+    { key: "6h", label: "6 h", words: "the last 6 hours" },
+  ];
+  // "5 hours ago" was true when YouTube showed the video; count on from
+  // uploadedAt so a video seen yesterday doesn't still say "5 hours ago".
+  function agoText(it) {
+    if (typeof it.uploadedAt !== "number" || !it.ageText || /streamed|premiered/i.test(it.ageText)) return it.ageText;
+    const min = Math.max(1, Math.round((Date.now() - it.uploadedAt) / 60e3));
+    const say = (n, w) => `${n} ${w}${n === 1 ? "" : "s"} ago`;
+    if (min < 60) return say(min, "minute");
+    if (min < 24 * 60) return say(Math.floor(min / 60), "hour");
+    if (min < 7 * 24 * 60) return say(Math.floor(min / 1440), "day");
+    return it.ageText;
+  }
+  const sinceOk = () => SINCE.some((x) => x.key === state.since);
+  function sinceStart() {
+    if (state.since === "today") {
+      const d = new Date();
+      d.setHours(0, 0, 0, 0);
+      return d.getTime();
+    }
+    if (state.since === "12h") return Date.now() - 12 * 3600e3;
+    if (state.since === "6h") return Date.now() - 6 * 3600e3;
+    return 0;
+  }
+  function inTime(it) {
+    if (!sinceOk() || state.since === "any") return true;
+    return typeof it.uploadedAt === "number" && it.uploadedAt >= sinceStart();
+  }
   function onGoal(it) {
+    return inTime(it) && onPick(it);
+  }
+  function onPick(it) {
     if (musicOnly()) return (!state.mkind || mkOf(it) === state.mkind) && (!state.artist || artistKey(it) === state.artist);
     if (!state.goal) return true;
     const themes = themesOf(it);
@@ -327,7 +365,7 @@
       it.durationText ? h("span", { className: "byt-home-time" }, it.durationText) : null,
       share > 0.02 ? h("span", { className: "byt-home-progress", style: `width:${Math.round(share * 100)}%` }) : null
     );
-    const meta = [it.channel, it.viewsText, it.ageText].filter(Boolean).join(" · ");
+    const meta = [it.channel, it.viewsText, agoText(it)].filter(Boolean).join(" · ");
     const who = everyoneOn() ? sharedBy(it) : "";
     const el = h(
       "div",
@@ -523,7 +561,7 @@
   const MK_COLORS = { ambient: "#8fe3ff", jazz: "#ffb38a", soundtracks: "#b48cff", classical: "#ffd98a", live: "#ff8fc8", focus: "#9be8b0", lofi: "#c7b2ff", electronic: "#7fe0d0", hiphop: "#7fb2ff", rock: "#ff9a8a" };
   function musicStrip() {
     const MK = globalThis.BYT_MUSICKIND;
-    const music = items.filter((it) => isMusic(it) && !hiddenByYou(it));
+    const music = items.filter((it) => isMusic(it) && !hiddenByYou(it) && inTime(it));
     if (!music.length || !MK) return null;
     const kinds = new Map();
     const artists = new Map();
@@ -585,6 +623,48 @@
     );
   }
 
+
+  // The time switch, next to the goals' label.
+  function sinceSwitch() {
+    const now = sinceOk() ? state.since : "any";
+    requestAnimationFrame(() => {
+      const nav = document.querySelector(`#${ROOT_ID} .byt-home-since`);
+      if (nav) BYT_UI.springThumb(nav, "home-since");
+    });
+    return h(
+      "nav",
+      { className: "byt-home-since", "aria-label": "When the video came out" },
+      SINCE.map((x) =>
+        h(
+          "button",
+          {
+            type: "button",
+            className: `byt-home-tab${now === x.key ? " on" : ""}`,
+            "aria-pressed": String(now === x.key),
+            title: x.key === "any" ? "Videos from any time" : `Videos that came out ${x.key === "today" ? "today" : `in ${x.words}`}`,
+            onclick: () => {
+              if (now === x.key) return;
+              Object.assign(state, { since: x.key, shown: PAGE });
+              saveState();
+              render();
+            },
+          },
+          x.label
+        )
+      )
+    );
+  }
+  const sinceOf = () => SINCE.find((x) => x.key === state.since) || SINCE[0];
+  const timeWords = () => (state.since === "any" || !sinceOk() ? "" : state.since === "today" ? " from today" : ` from ${sinceOf().words}`);
+  // The next wider window, for "Show today instead".
+  const wider = () => SINCE[Math.max(0, SINCE.findIndex((x) => x.key === state.since) - 1)];
+  // With the switch on, a goal counts only its videos from that time.
+  function goalCount(g) {
+    if (!sinceOk() || state.since === "any") return g.videos;
+    return items.filter(
+      (it) => inTime(it) && !hiddenByYou(it) && musicOk(it) && kind(it) !== "junk" && score(it) >= 6 && (goalsOf(it).includes(g.theme) || themesOf(it).includes(g.theme))
+    ).length;
+  }
 
   function goalStrip() {
     if (musicOnly()) return everyoneOn() ? null : musicStrip();
@@ -658,14 +738,14 @@
       "div",
       { className: "byt-home-goals", role: "group", "aria-label": "Your goals" },
       h("span", { className: "byt-home-goals-label", title: everyoneOn() ? "What everyone's good videos are about." : "Themes shared by the videos you rated well, opened and watched. The more they share, the higher they rank." }, everyoneOn() ? "Goals" : "Your goals"),
-      shown.map((g) =>
+      shown.map((g) => ({ ...g, videos: goalCount(g) })).map((g) =>
         h(
           "button",
           {
             type: "button",
-            className: `byt-home-goal${state.goal === g.theme ? " on" : ""}`,
+            className: `byt-home-goal${state.goal === g.theme ? " on" : ""}${g.videos ? "" : " none"}`,
             "aria-pressed": state.goal === g.theme ? "true" : "false",
-            title: `${g.videos} good video${g.videos === 1 ? "" : "s"} on ${g.theme}`,
+            title: `${g.videos} good video${g.videos === 1 ? "" : "s"} on ${g.theme}${timeWords()}`,
             // Each goal keeps its own colour (Aurora look, home.css).
             style: `--byt-goal:${goalColor(g.theme)}`,
             onclick: () => pick(g.theme),
@@ -716,7 +796,7 @@
   };
   function drawPicks() {
     const ok = (it) => !hiddenByYou(it) && musicOk(it) && onGoal(it) && kind(it) !== "junk" && (musicOnly() || !isWatched(it));
-    const key = `${state.source}|${state.goal}|${state.sub}|${state.artist}|${state.mkind}|${settings.musicMode}`;
+    const key = `${state.source}|${state.goal}|${state.sub}|${state.artist}|${state.mkind}|${state.since}|${settings.musicMode}`;
     if (drawn && drawn.key === key) {
       const kept = drawn.ids.map((id) => items.find((it) => it.id === id)).filter((it) => it && ok(it));
       if (kept.length >= Math.min(3, drawn.ids.length)) return kept;
@@ -802,6 +882,33 @@
     );
   }
 
+  // A line above the shelves when the time switch leaves only a few videos.
+  function sinceNote(n) {
+    if (state.since === "any" || !sinceOk()) return null;
+    const w = wider();
+    const say = n ? `Only ${n} good video${n === 1 ? "" : "s"} ${state.since === "today" ? "from today" : `from ${sinceOf().words}`}.` : `Nothing good ${state.since === "today" ? "from today" : `from ${sinceOf().words}`} yet.`;
+    return h(
+      "div",
+      { className: "byt-home-since-note" },
+      h("span", null, say),
+      h(
+        "button",
+        {
+          type: "button",
+          onclick: () => {
+            Object.assign(state, { since: w.key, shown: PAGE });
+            saveState();
+            render();
+          },
+        },
+        w.key === "any" ? "Show any time" : `Show ${w.key === "today" ? "today" : w.words} instead`
+      )
+    );
+  }
+  function sinceCount() {
+    return items.filter((it) => inTime(it) && !hiddenByYou(it) && musicOk(it) && kind(it) !== "junk" && (isMusic(it) || score(it) >= 6) && onPick(it)).length;
+  }
+
   function homeView() {
     const first = goalShelf();
     const used = new Set();
@@ -818,6 +925,7 @@
         h("p", null, "Only videos with a score go to everyone's list, and music never gets one. Your own music is under Mine.")
       );
     }
+    if (!shelves.length && state.since !== "any" && sinceOk()) return sinceNote(0);
     if (musicOnly() && !shelves.length) {
       return h(
         "div",
@@ -878,7 +986,8 @@
             )
           )
         : null;
-    return h("div", null, early, top, shelves);
+    const few = state.since !== "any" && sinceOk() && state.since !== SINCE[0].key ? sinceCount() : 99;
+    return h("div", null, early, few < 8 ? sinceNote(few) : null, top, shelves);
   }
   const notJoined = () => everyone.error === "not joined";
   const onlyYou = () => everyone.people <= 1 && everyone.items.every((it) => it.sentByYou);
@@ -1002,10 +1111,12 @@
       ),
       h("p", { className: "byt-home-count" }, musicOnly()
           ? `${list.length} song${list.length === 1 ? "" : "s"} and mixes${state.mkind && globalThis.BYT_MUSICKIND ? ` · ${state.mkind === "other" ? "everything else" : BYT_MUSICKIND.nameOf(state.mkind)}` : ""}${state.artist ? ` by ${artistNames.get(state.artist) || state.artist}` : ""}`
-          : `${list.length} of ${total} ${everyoneOn() ? "shared" : "saved"} videos${state.goal ? ` on ${state.sub || state.goal}` : ""}`),
+          : `${list.length} of ${total} ${everyoneOn() ? "shared" : "saved"} videos${state.goal ? ` on ${state.sub || state.goal}` : ""}${timeWords()}`),
       list.length
         ? h("div", { className: "byt-home-grid" }, list.slice(0, state.shown).map(card))
-        : h("div", { className: "byt-home-empty" }, h("p", null, "Nothing matches. Try another kind or length.")),
+        : state.since !== "any" && sinceOk()
+          ? sinceNote(0)
+          : h("div", { className: "byt-home-empty" }, h("p", null, "Nothing matches. Try another kind or length.")),
       list.length > state.shown
         ? h(
             "button",
@@ -1062,7 +1173,7 @@
         : h("div", { className: "byt-home-hello" }, h("h1", null, greeting()), h("p", null, hello)),
       // Mine / Everyone / Library live in the floating top bar now
       // (islandNav); the library still lets you pick whose library.
-      state.view === "library" && shareOk ? h("div", { className: "byt-home-switches" }, sourceSwitch()) : null
+      h("div", { className: "byt-home-switches" }, state.view === "library" && shareOk ? sourceSwitch() : null, sinceSwitch())
     );
   }
 
@@ -1214,13 +1325,14 @@
         "div",
         { className: "byt-home-fresh" },
         h("h2", null, "Fresh from YouTube"),
-        h("span", { className: "byt-home-note" }, "Filtered as usual. Everything here is sorted into your shelves.")
+        h("span", { className: "byt-home-note" }, state.since !== "any" && sinceOk() ? `Filtered as usual, and only videos${timeWords()}.` : "Filtered as usual. Everything here is sorted into your shelves.")
       )
     );
     if (root) root.replaceWith(fresh);
     else browse.prepend(fresh);
     clearTopBar(fresh);
     window.scrollTo(0, scrollY);
+    timeFeedSoon();
     ensureButton();
   }
 
@@ -1405,10 +1517,36 @@
     syncMusic();
   }
 
+  // YouTube's feed under the Sprout page follows the time switch too
+  // (Tom: "the whole page showing videos from that period"). Cards say
+  // "5 hours ago"; older ones get data-byt-old and home.css hides them.
+  // Cards with no age (live now, Shorts shelves, ads) stay.
+  let feedTimer = 0;
+  function timeFeed() {
+    feedTimer = 0;
+    const on = onHome() && !state.feedOnly && state.since !== "any" && sinceOk();
+    const start = on ? sinceStart() : 0;
+    const parse = globalThis.BYT_LIBRARY && BYT_LIBRARY.parseAge;
+    for (const card of document.querySelectorAll('ytd-browse[page-subtype="home"] ytd-rich-item-renderer')) {
+      let old = false;
+      if (on && parse) {
+        const meta = card.querySelector("#metadata-line, yt-content-metadata-view-model");
+        const age = parse(meta ? meta.textContent : "");
+        old = !!(age && Date.now() - age.ms < start);
+      }
+      if (old) card.setAttribute("data-byt-old", "");
+      else if (card.hasAttribute("data-byt-old")) card.removeAttribute("data-byt-old");
+    }
+  }
+  const timeFeedSoon = () => {
+    if (!feedTimer) feedTimer = setTimeout(timeFeed, 300);
+  };
+
   // The home container and the masthead appear late, and YouTube
   // re-renders them.
   let pending = false;
   new MutationObserver(() => {
+    if (state.since !== "any" || document.querySelector("[data-byt-old]")) timeFeedSoon();
     if (pending) return;
     const needPage = onHome() && !state.feedOnly && !document.getElementById(ROOT_ID);
     const needButton =
