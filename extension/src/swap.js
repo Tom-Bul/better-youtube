@@ -94,6 +94,7 @@
       card.dataset.bytSwapped = "off";
       a.remove();
       if (card.dataset.bytVerdict === "junk") card.dataset.bytVerdict = "revealed";
+      else delete card.dataset.bytMusic; // music the switch hides: show this one
     });
     note.append(show);
     thumb.append(note);

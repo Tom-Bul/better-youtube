@@ -191,6 +191,7 @@
         card.dataset.bytChannel = info.channel;
         if (card.dataset.bytVerdict === "revealed") delete card.dataset.bytVerdict;
         delete card.dataset.bytSoft;
+        if (card.dataset.bytSwapped === "off") delete card.dataset.bytSwapped;
       }
       apply(card, info.id);
       if (!lookedUp.has(info.id)) {
@@ -400,11 +401,12 @@
   // for some counts (taking out a whole row's worth keeps every video in
   // its column), so a few counts are tried, measured, and put back if the
   // videos on screen would shift. All of it happens before the browser
-  // draws, so a try that's put back is never seen.
+  // draws, so a try that's put back is never seen. A placeholder with a
+  // good video swapped in (swap.js) is no gap: it stays where it is.
   function tidyAbove() {
     tidyTimer = null;
     if (document.hidden) return;
-    const above = [...document.querySelectorAll('[data-byt-soft="1"]')].filter((card) => {
+    const above = [...document.querySelectorAll('[data-byt-soft="1"]:not([data-byt-swapped="1"])')].filter((card) => {
       const r = card.getBoundingClientRect();
       return (r.width || r.height) && r.bottom < -40;
     });
@@ -412,7 +414,7 @@
     const seen = [];
     for (const card of document.querySelectorAll("[data-byt-id]")) {
       const r = card.getBoundingClientRect();
-      if ((!r.width && !r.height) || r.bottom <= 0 || card.dataset.bytSoft === "1") continue;
+      if ((!r.width && !r.height) || r.bottom <= 0 || (card.dataset.bytSoft === "1" && card.dataset.bytSwapped !== "1")) continue;
       if (r.top >= window.innerHeight) break;
       seen.push({ card, top: r.top, left: r.left });
       if (seen.length >= 30) break;
