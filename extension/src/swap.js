@@ -83,29 +83,55 @@
     text.append(el("span", "byt-swap-title", it.title));
     text.append(el("span", "byt-swap-meta", [it.channel, "from your library"].filter(Boolean).join(" · ")));
     const why = (card.dataset.bytReason || "").split("\n")[0];
-    const note = el("span", "byt-swap-note");
-    note.append(el("span", "byt-swap-why", why ? `Swapped in for: ${why.replace(/^Filtered · /, "")}` : "Swapped in for a filtered video"));
-    const show = el("button", "byt-swap-show", "Show it");
-    show.type = "button";
-    show.title = "Show the video that was filtered";
-    show.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      card.dataset.bytSwapped = "off";
-      a.remove();
-      if (card.dataset.bytVerdict === "junk") card.dataset.bytVerdict = "revealed";
-      else delete card.dataset.bytMusic; // music the switch hides: show this one
-    });
-    note.append(show);
-    thumb.append(note);
-    // The good video is laid over the filtered one like a page, from the
-    // bottom-left up, and ends with its top-right corner folded over in
-    // green: the sign that Sprout put it there (hide.css).
+    // The good video lies over the filtered one like a page with its
+    // top-right corner folded over in green: the sign that Sprout put it
+    // there. Pointing at the corner peels the page back to the filtered
+    // video underneath, with a button to bring it back (hide.css).
+    const box = el("span", "byt-swap-box");
     const pic = el("span", "byt-swap-pic");
     const fold = el("span", "byt-swap-fold");
     fold.append(el("span", "byt-swap-flap"));
     pic.append(thumb, fold);
-    a.append(pic, text);
+    const corner = el("span", "byt-swap-corner");
+    corner.title = why ? `Swapped in for: ${why.replace(/^Filtered · /, "")}` : "Swapped in for a filtered video";
+    const back = el("button", "byt-swap-back", "Bring it back");
+    back.type = "button";
+    back.title = "Show the filtered video instead";
+    back.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      card.dataset.bytSwapped = "off";
+      for (const part of card.children) part.style.removeProperty("clip-path");
+      a.remove();
+      if (card.dataset.bytVerdict === "junk") card.dataset.bytVerdict = "revealed";
+      else delete card.dataset.bytMusic; // music the switch hides: show this one
+    });
+    corner.append(back);
+    // How far the page peels: its whole height, so the right half of the
+    // picture shows what's underneath. Measured here, as cards change size.
+    corner.addEventListener("pointerenter", () => {
+      const b = box.getBoundingClientRect();
+      const size = Math.round(b.height);
+      a.style.setProperty("--byt-fold-peel", `${size}px`);
+      // Only the peeled corner of the filtered card shows, whatever its
+      // parts are: each is cut to that corner, measured from its own box.
+      for (const part of card.children) {
+        if (part === a) continue;
+        const r = part.getBoundingClientRect();
+        const x = Math.round(b.right - r.left);
+        const y = Math.round(b.top - r.top);
+        part.style.clipPath = `polygon(${x - size}px ${y}px, ${x}px ${y}px, ${x}px ${y + size}px)`;
+      }
+    });
+    corner.addEventListener("pointerleave", () => {
+      for (const part of card.children) if (part !== a) part.style.removeProperty("clip-path");
+    });
+    corner.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    box.append(pic, corner);
+    a.append(box, text);
     // The same badge as everywhere else, so you know why it's good.
     if (settings.showScores && globalThis.BYT_UI && BYT_UI.renderBadge) {
       Object.assign(thumb.dataset, { bytVerdict: "keep", bytHomeId: it.id, bytTitle: it.title, bytChannel: it.channel || "" });
@@ -115,7 +141,7 @@
         /* no badge then */
       }
     }
-    // Not in the capture phase: that would stop "Show it" from ever hearing its click.
+    // Not in the capture phase: that would stop "Bring it back" from ever hearing its click.
     a.addEventListener("click", (e) => e.stopPropagation());
     return a;
   }
