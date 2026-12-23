@@ -349,8 +349,12 @@
     if (!list.length) return null;
     // Prefer videos not shown higher up, but a shelf never disappears or
     // shrinks to a few cards because of that: then repeats are fine.
-    let row = list.filter((it) => !used.has(it.id)).slice(0, 8);
-    if (row.length < Math.min(4, list.length)) row = list.slice(0, 8);
+    // Everyone's side shows the shared videos themselves, each once, not
+    // just a row of examples: you came to see what's there.
+    const open = everyoneOn();
+    let row = list.filter((it) => !used.has(it.id)).slice(0, open ? PAGE : 8);
+    if (open && !row.length) return null;
+    if (!open && row.length < Math.min(4, list.length)) row = list.slice(0, 8);
     for (const it of row) used.add(it.id);
     return h(
       "section",
@@ -374,7 +378,7 @@
           `Show all ${list.length}`
         )
       ),
-      h("div", { className: "byt-home-row" }, row.map(card))
+      h("div", { className: open ? "byt-home-row open" : "byt-home-row" }, row.map(card))
     );
   }
 
@@ -868,8 +872,10 @@
         : everyone.error && !everyone.items.length
         ? "Couldn't reach everyone's videos right now. Your own are one click away."
         : everyone.people > 1
-          ? `Shared by ${everyone.people} Sprouts. Best scores first.`
-          : "Right now it's only you. Your scores are the first ones here.";
+          ? `${items.length} videos shared by ${everyone.people} Sprouts. Best scores first.`
+          : items.length > 1
+            ? `${items.length} videos here so far, all shared by you.`
+            : "Right now it's only you. Your scores are the first ones here.";
     return h(
       "div",
       { className: "byt-home-top" },
@@ -1184,10 +1190,10 @@
   });
 
   browser.storage.onChanged.addListener(async (changes, area) => {
-    // Your first videos just went out while you look at the empty list.
+    // Your videos just went out while you look at the list.
     const list = area === "local" && changes.shared && changes.shared.newValue;
     const joined = area === "local" && changes.share && changes.share.newValue && changes.share.newValue.joined && notJoined();
-    if (((list && list.stale) || joined) && everyoneOn() && !everyone.items.length && document.getElementById(ROOT_ID)) {
+    if (((list && list.stale) || joined) && everyoneOn() && document.getElementById(ROOT_ID)) {
       await loadShared(false);
       useSource();
       render();
