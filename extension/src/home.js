@@ -1600,6 +1600,8 @@
     darkText();
     if (!on) {
       for (const id of [WATCH_BADGE, NEXT_CHIPS, NEXT_LIB]) document.getElementById(id)?.remove();
+      likesSize.disconnect();
+      sized = [];
       setNext("");
       return;
     }
@@ -1651,8 +1653,21 @@
   // The badge takes its height and its middle from YouTube's like button
   // itself, so it lines up however YouTube spaces the row (signed in, it
   // sat a few pixels off either way: Tom, 2026-12-23).
+  // Measured again whenever the likes or their row change size: YouTube
+  // often fills them in late, and theatre mode or a narrower window moves them.
+  const likesSize = new ResizeObserver(() => {
+    const b = document.getElementById(WATCH_BADGE);
+    if (b) levelBadge(b, b.parentElement.querySelector("#top-level-buttons-computed"));
+  });
+  let sized = [];
   function levelBadge(b, likes) {
     const like = likes && likes.querySelector("like-button-view-model button, segmented-like-dislike-button-view-model button, button");
+    const parts = likes ? [b.parentElement, likes, like].filter(Boolean) : [];
+    if (parts.length !== sized.length || parts.some((el, i) => el !== sized[i])) {
+      likesSize.disconnect();
+      sized = parts;
+      for (const el of parts) likesSize.observe(el);
+    }
     if (!like) return;
     const l = like.getBoundingClientRect();
     if (!l.height) return;
@@ -1660,7 +1675,10 @@
     if (b.style.getPropertyValue("--byt-like-h") !== height) b.style.setProperty("--byt-like-h", height);
     const r = b.getBoundingClientRect();
     const now = parseFloat(b.style.getPropertyValue("--byt-like-y")) || 0;
-    const off = Math.round(now + (l.top + l.height / 2) - (r.top + r.height / 2));
+    let off = Math.round(now + (l.top + l.height / 2) - (r.top + r.height / 2));
+    // Far apart: the row wrapped and the badge has a line of its own, where
+    // it stays, or it would lie on the buttons.
+    if (Math.abs(off) > l.height / 2) off = 0;
     if (Math.abs(off - now) >= 1) b.style.setProperty("--byt-like-y", `${off}px`);
   }
 
