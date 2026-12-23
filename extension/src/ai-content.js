@@ -447,6 +447,13 @@
     musicClasses = now;
     musicSwitched();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  // Music the music switch hides counts too (Tom saw "Nothing hidden
+  // here" next to a swapped-in video), but by itself: a click on the pill
+  // shows junk, not music.
+  function countMusic() {
+    const noMusic = document.documentElement.classList.contains("byt-music-hide");
+    stats.music = noMusic ? document.querySelectorAll('[data-byt-music="1"]:not([data-byt-verdict="junk"])').length : 0;
+  }
   function musicSwitched() {
     for (const card of document.querySelectorAll('[data-byt-music="1"][data-byt-soft="1"]')) delete card.dataset.bytSoft;
     const still = anchors.find(({ card }) => {
@@ -459,6 +466,9 @@
       if (Math.abs(moved) > 1) window.scrollBy(0, moved);
     }
     noteAnchors();
+    // home.js sets the class after refresh() has run for the same setting.
+    countMusic();
+    renderStatus();
   }
 
   function refresh() {
@@ -467,11 +477,7 @@
     }
     stats.scored = document.querySelectorAll("[data-byt-score]").length;
     stats.hidden = document.querySelectorAll('[data-byt-verdict="junk"]').length;
-    // Music the music switch hides counts too (Tom saw "Nothing hidden
-    // here" next to a swapped-in video), but by itself: a click on the pill
-    // shows junk, not music.
-    const noMusic = document.documentElement.classList.contains("byt-music-hide");
-    stats.music = noMusic ? document.querySelectorAll('[data-byt-music="1"]:not([data-byt-verdict="junk"])').length : 0;
+    countMusic();
     stats.quick = document.querySelectorAll('.byt-badge[data-quick="1"]').length;
     renderStatus();
     noteAnchors();

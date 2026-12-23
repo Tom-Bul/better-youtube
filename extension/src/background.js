@@ -495,7 +495,9 @@ async function scoreNew(batch, model, opts, tabId) {
     notifyTab(tabId, { ...saved });
   });
   await save(all);
-  return saved;
+  // The sure ones were on the page during the second question: a mark you
+  // made meanwhile is what's saved now.
+  return Object.fromEntries(Object.keys(saved).map((id) => [id, memory.get(id) || saved[id]]));
 }
 
 async function askOllamaOnce(videos, model, opts = {}) {
