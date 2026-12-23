@@ -136,6 +136,22 @@
     const a = el("a", "byt-swap");
     a.href = `/watch?v=${encodeURIComponent(it.id)}`;
     a.dataset.layout = row ? "row" : "grid";
+    // In the side list the picture is as wide as YouTube's own next to it
+    // (Tom, 2026-12-23: it was smaller, so the titles didn't line up). As
+    // a share of the card, so it follows the window.
+    if (row) {
+      // The picture itself, not its link (that carries the gap too).
+      const pic = ["yt-thumbnail-view-model", "ytd-thumbnail", "a#thumbnail", "[class*='ContentImage']"].map((q) => card.querySelector(q)).find(Boolean);
+      const p = pic && pic.getBoundingClientRect();
+      if (p && p.width > 60 && r.width > 0) {
+        a.style.setProperty("--byt-swap-thumb-w", `${Math.min(70, (p.width / r.width) * 100).toFixed(2)}%`);
+        // And the same gap before the title.
+        const title = card.querySelector("h3, #video-title");
+        const gap = title ? Math.round(title.getBoundingClientRect().left - p.right) : 0;
+        if (gap > 0 && gap < 30) a.style.setProperty("--byt-swap-gap", `${gap}px`);
+        a.dataset.thumb = "1";
+      }
+    }
     a.dataset.bytSwapId = it.id;
     const thumb = el("span", "byt-swap-thumb");
     const img = el("img");
@@ -146,7 +162,12 @@
     if (it.durationText) thumb.append(el("span", "byt-swap-time", it.durationText));
     const text = el("span", "byt-swap-text");
     text.append(el("span", "byt-swap-title", it.title));
-    text.append(el("span", "byt-swap-meta", [it.channel, it.from === "shared" ? "from everyone's list" : "from your library"].filter(Boolean).join(" · ")));
+    const from = it.from === "shared" ? "from everyone's list" : "from your library";
+    // The side list is narrow: title and channel only (Tom, 2026-12-23).
+    // The folded corner already says Sprout put it there; where it's from
+    // is in its tooltip.
+    text.append(el("span", "byt-swap-meta", row ? it.channel || "" : [it.channel, from].filter(Boolean).join(" · ")));
+    if (row) a.title = `${it.title} · ${from}`;
     // While the corner is peeled back, this text turns into the hidden
     // video's own, so you can decide whether to bring it back (Tom picked
     // "Peek", 2026-12-23). Filled in when you point, as scores change.

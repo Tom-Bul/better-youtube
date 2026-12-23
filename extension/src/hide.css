@@ -829,6 +829,15 @@ html[dark] .byt-swap {
   height: 100%;
   max-width: 45%;
 }
+.byt-swap[data-layout="row"][data-thumb="1"] {
+  gap: var(--byt-swap-gap, 8px);
+}
+.byt-swap[data-layout="row"][data-thumb="1"] .byt-swap-box {
+  width: var(--byt-swap-thumb-w);
+  height: auto;
+  max-width: none;
+  align-self: flex-start;
+}
 .byt-swap-pic {
   position: absolute;
   inset: 0;
