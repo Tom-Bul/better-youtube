@@ -958,7 +958,6 @@ html[dark] .byt-swap {
 html[dark] .byt-swap-meta {
   color: #aaa;
 }
-/* What it replaced: a strip on the picture, only when you point at it. */
 @media (prefers-reduced-motion: reduce) {
   .byt-swap,
   .byt-swap-pic,
