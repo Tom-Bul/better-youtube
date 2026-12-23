@@ -149,6 +149,12 @@ html[dark] #byt-mypage {
   overflow: hidden;
 }
 
+.byt-home-row.open {
+  grid-auto-rows: auto;
+  row-gap: 24px;
+  overflow: visible;
+}
+
 /* Cards, shaped like YouTube's. */
 .byt-home-card {
   position: relative;
