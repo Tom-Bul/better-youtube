@@ -1430,3 +1430,27 @@ html.byt-music-only .byt-home-timeby-menu button.on {
     transition: none;
   }
 }
+/* "#byt-home button { font: inherit; color: inherit }" outranks the
+   class rules above, so the word and its menu say their size and colour
+   with the id too. */
+#byt-home .byt-home-timeby-word,
+#byt-home .byt-home-timeby-menu button {
+  font-size: 1.4rem;
+}
+#byt-home .byt-home-timeby-word {
+  font-weight: 600;
+  color: #8ff0c4;
+}
+#byt-home .byt-home-timeby-menu button {
+  color: #e8f2ec;
+}
+#byt-home .byt-home-timeby-menu button.on {
+  color: #8ff0c4;
+}
+#byt-home .byt-home-timeby-menu small {
+  font-size: 1.2rem;
+}
+html.byt-music-only #byt-home .byt-home-timeby-word,
+html.byt-music-only #byt-home .byt-home-timeby-menu button.on {
+  color: #c9a8ff;
+}
