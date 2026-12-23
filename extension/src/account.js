@@ -293,7 +293,13 @@
       for (let i = 0; i < 60; i++) {
         const record = await readRecord();
         const active = record.active || "";
-        if (key === undefined) return (mine = active); // as before accounts
+        if (key === undefined) {
+          // The page doesn't say whose it is: it goes with who's signed in
+          // when it opens. After a switch it's an old page like any other,
+          // so what's on it never follows into the next account.
+          if (mine !== null && mine !== active) return goQuiet();
+          return (mine = active);
+        }
         const space = spaceOf(record, key);
         if (record.owner && space === active) return (mine = space);
         let a = null;
@@ -367,7 +373,7 @@
     // button): it's reloaded as the account that's signed in now, except
     // while it plays a video, which is left alone.
     async function recheck(e) {
-      if (document.hidden || mine === null || key === undefined) return;
+      if (document.hidden || mine === null) return;
       if ((((await readRecord()).active || "") === mine) && !quiet) return;
       quiet = true;
       const video = document.querySelector("video");

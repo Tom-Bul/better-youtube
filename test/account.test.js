@@ -211,3 +211,51 @@ test("before anyone signs in, everything is as it was", async () => {
   await app.send("backup");
   assert.strictEqual(app.saved[0], "better-youtube/backup.json");
 });
+
+// A YouTube page: account.js there, with a pretend background that belongs
+// to whoever local.account says is active.
+function page(local, cfg) {
+  const got = [];
+  const context = vm.createContext({
+    console, setTimeout, clearTimeout, performance,
+    location: { hostname: "www.youtube.com", reload() {} },
+    document: { scripts: [], readyState: "complete", hidden: false, addEventListener() {}, querySelector: () => null },
+    addEventListener() {},
+    wrappedJSObject: { ytcfg: { get: (k) => cfg && cfg[k] } },
+    browser: {
+      storage: { local: area(local) },
+      runtime: {
+        id: "x",
+        sendMessage: async (msg) => {
+          const record = local.account || {};
+          if (msg.type === "account") {
+            const step = A.arrive(record, msg.key, msg.at);
+            if (step.stale) return { stale: true };
+            if (step.record) local.account = step.record;
+            return { ok: true };
+          }
+          if (msg.inSpace !== (record.active || "")) return { switching: true };
+          got.push([msg.inSpace, msg.type]);
+          return { fine: true };
+        },
+      },
+    },
+  });
+  context.window = context;
+  vm.runInContext(fs.readFileSync(path.join(SRC, "account.js"), "utf8"), context);
+  return { got, send: (type) => Promise.race([context.BYT_ACCOUNT.send({ type }), sleep(1500).then(() => "silence")]), quiet: () => context.BYT_ACCOUNT.isQuiet() };
+}
+
+test("what's on an old page never lands with the account that signed in after it", async () => {
+  for (const cfg of [{ LOGGED_IN: true, DATASYNC_ID: "222||" }, null]) {
+    const ann = A.hash("222");
+    const local = { account: { owner: A.hash("111"), active: ann, seen: [ann], at: 1 } };
+    const p = page(local, cfg); // null: a page that doesn't say whose it is
+    assert.strictEqual((await p.send("lookup")).fine, true);
+    assert.deepStrictEqual(p.got, [[ann, "lookup"]]);
+    local.account = { ...local.account, active: "", at: Date.now() + 1000 }; // Tom is back
+    assert.strictEqual(await p.send("lookup"), "silence");
+    assert.strictEqual(p.quiet(), true);
+    assert.strictEqual(p.got.length, 1);
+  }
+});

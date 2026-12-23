@@ -458,16 +458,85 @@ test("the first videos go out as soon as they have a neutral score", async () =>
   assert.strictEqual(app.list.size, 1);
 });
 
-test("an empty list is asked for again after a minute, a full one after an hour", async () => {
-  const reads = async (shared) => {
-    const app = start({ local: { shared, share: { joined: true, token: "f".repeat(64) } } });
-    await app.send("sharedVideos");
-    return app.requests.filter((r) => r.where === "videos").length;
+test("each look at Everyone asks whether the list changed, and only gets it again when it did", async () => {
+  const on = { joined: true, token: "f".repeat(64) };
+  const entry = (id, more) => ({ id, title: id, channel: "C", score: 7, kind: "learn", themes: [], level: 1, ...more });
+  const app = start({ local: { share: on, shareSent: { mine: "h", both: "h", no: "low" }, "lib:seen": lib("seen"), "lib:mine": lib("mine") } });
+  // The list as the server keeps it, with a number for each state of it.
+  const net = { version: 1000, videos: [entry("mine", { sprouts: 1 }), entry("both", { sprouts: 2 })], reads: [], wait: null };
+  const real = app.context.fetch;
+  app.context.fetch = async (url, init) => {
+    if (!String(url).endsWith("/videos")) return real(url, init);
+    const { have } = JSON.parse(init.body);
+    net.reads.push(have ?? "all");
+    if (net.wait) await net.wait;
+    const body = have === net.version ? { same: true, version: have } : { videos: net.videos, people: 2, version: net.version, next: null };
+    return { ok: true, status: 200, json: async () => structuredClone(body) };
   };
-  const video = { id: "a", title: "A", channel: "C", score: 7, kind: "learn", themes: [], level: 1, sprouts: 1 };
-  assert.strictEqual(await reads({ at: Date.now() - 2 * 60000, people: 0, videos: [] }), 1);
-  assert.strictEqual(await reads({ at: Date.now() - 10000, people: 0, videos: [] }), 0);
-  assert.strictEqual(await reads({ at: Date.now() - 2 * 60000, people: 1, videos: [video] }), 0);
+  const look = async () => (await app.send("sharedVideos")).items;
+  const later = () => {
+    app.local.shared.at -= 31000;
+    if (app.local.sharedAt) app.local.sharedAt -= 31000;
+  };
+  assert.deepStrictEqual((await look()).map((i) => [i.id, i.by, i.sentByYou]), [["mine", 1, true], ["both", 2, true]]);
+  await look(); // a moment later: not asked again
+  assert.deepStrictEqual(net.reads, ["all"]);
+  later();
+  const saved = structuredClone(app.local.shared);
+  assert.strictEqual((await look()).length, 2);
+  assert.deepStrictEqual([net.reads, app.local.shared], [["all", 1000], saved], "nothing new: the saved list isn't written again");
+  await look();
+  assert.strictEqual(net.reads.length, 2);
+
+  // Swaps on YouTube ask often: they get the saved list, and the server isn't asked.
+  later();
+  assert.strictEqual((await app.send("sharedVideos", { savedOnly: true })).items.length, 2);
+  assert.strictEqual(net.reads.length, 2);
+  // Six hours on, they do bring a new one.
+  app.local.shared.at -= 7 * 3600000;
+  app.local.sharedAt -= 7 * 3600000;
+  await app.send("sharedVideos", { savedOnly: true });
+  assert.strictEqual(net.reads.length, 3);
+
+  // Someone else shares two videos. One is in your library too, but it isn't yours.
+  net.videos.push(entry("seen", { sprouts: 1 }), entry("no", { sprouts: 3 }));
+  net.version = 1001;
+  later();
+  assert.deepStrictEqual((await look()).slice(2).map((i) => [i.id, i.mine, i.sentByYou]), [["seen", true, false], ["no", false, false]]);
+
+  // Your own videos went out: asked again at once.
+  app.local.shared.stale = true;
+  await look();
+  assert.deepStrictEqual([net.reads.at(-1), app.local.shared.stale], [1001, undefined]);
+
+  // A slow server doesn't hold up the page: the saved list, and the new one once it's there.
+  let go;
+  net.wait = new Promise((r) => (go = r));
+  net.videos.push(entry("late", { sprouts: 1 }));
+  net.version = 1002;
+  later();
+  assert.strictEqual((await look()).length, 4);
+  go();
+  await until(() => app.local.shared.videos.length === 5);
+  assert.strictEqual((await look()).length, 5);
+
+  // A list saved by an older Sprout has no number yet.
+  delete app.local.shared.version;
+  later();
+  await look();
+  assert.deepStrictEqual([net.reads.at(-1), app.local.shared.version], ["all", 1002]);
+});
+
+test("a restored backup still knows which shared videos are yours", async () => {
+  const data = { share: { on: true, joined: true, token: "f".repeat(64) }, shareSent: { a: "h" }, "lib:a": lib("a") };
+  const file = { app: "better-youtube", data };
+  const fresh = start();
+  assert.strictEqual((await fresh.send("importBackup", { file })).ok, true);
+  assert.deepStrictEqual(fresh.local.shareSent, { a: "h" });
+  // Joined again before restoring: the new place on the list has nothing yet.
+  const joined = start({ local: { share: { joined: true, token: "e".repeat(64) } } });
+  await joined.send("importBackup", { file });
+  assert.ok(!("shareSent" in joined.local));
 });
 
 test("a round that's due goes out on the alarm, and is planned again when offline", async () => {

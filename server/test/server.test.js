@@ -223,9 +223,43 @@ test("only Sprouts that joined can read the list", async () => {
   assert.strictEqual((await post("videos", { token: READER, after: "nonsense" })).status, 400);
   const mine = await post("videos", { token: READER });
   assert.ok(mine.status === 200 && mine.videos.length);
-  // Sprout 0.26 reads it like this, until everyone has the next version.
-  const old = await (await server.fetch("/v1/videos", { headers: from() })).json();
-  assert.deepStrictEqual(old.videos, mine.videos);
+  // Just opening the address, as Sprout 0.26 did, gives nothing.
+  const open = await server.fetch("/v1/videos", { headers: from() });
+  assert.deepStrictEqual([open.status, await open.json()], [404, { error: "not found" }]);
+});
+
+test("a Sprout can ask whether anything changed, without getting the whole list again", async () => {
+  const ask = (have) => post("videos", { token: READER, have });
+  await post("join", { token: token("e"), code: CODE });
+  await post("join", { token: token("6"), code: CODE });
+  const first = (await list()).version;
+  assert.deepStrictEqual(await ask(first), { status: 200, same: true, version: first });
+  // Someone shares a video: the next look gets it, with a new number.
+  await post("scores", { token: token("e"), videos: [video(950)] });
+  const next = await ask(first);
+  assert.ok(next.version > first && next.videos.some((v) => v.id === id(950)));
+  // The same video again, or a "no" to one nobody shared, changes nothing.
+  await post("scores", { token: token("e"), videos: [video(950), { id: id(951), low: true }] });
+  assert.strictEqual((await ask(next.version)).same, true);
+  // Another Sprout agreeing, a video taken off by hand, and someone leaving do.
+  let had = next.version;
+  const changes = [
+    () => post("scores", { token: token("6"), videos: [video(950)] }),
+    () => admin("video", { id: id(950), removed: true }),
+    () => admin("video", { id: id(950), removed: false }),
+    () => post("scores", { token: token("6"), videos: [{ id: id(950), low: true, level: 2, rules: 2 }] }),
+    () => post("forget", { token: token("6") }),
+    () => post("forget", { token: token("e") }),
+  ];
+  for (const [i, change] of changes.entries()) {
+    await change();
+    const { same, version, videos } = await ask(had);
+    assert.ok(!same && version > had && Array.isArray(videos), `change ${i}`);
+    had = version;
+  }
+  // Anything else than the right number gets the list, and only members may ask.
+  for (const have of [0, "x", null, String(had)]) assert.ok(Array.isArray((await ask(have)).videos));
+  assert.strictEqual((await post("videos", { token: token("7"), have: had })).error, "not joined");
 });
 
 test("a removed channel stays off, new videos too, until it's put back", async () => {

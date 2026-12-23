@@ -17,6 +17,7 @@
   // Fewer good videos than this: fill up, and look again every minute.
   const ENOUGH = 30;
   const SHORT_EVERY_MS = 60 * 1000;
+  const EMPTY_EVERY_MS = 5 * 1000; // nothing at all yet: the page changes many times a second
   let settings = BYT.withDefaults({});
   let pool = []; // good videos not watched yet, best first
   let poolAt = 0;
@@ -43,7 +44,7 @@
     const have = new Set(mine.map((it) => it.id));
     // Everyone's list: good videos other Sprouts found, not watched here.
     // (Not joined: it answers with nothing.)
-    const shared = await BYT_ACCOUNT.send({ type: "sharedVideos" }).catch(() => null);
+    const shared = await BYT_ACCOUNT.send({ type: "sharedVideos", savedOnly: true }).catch(() => null);
     const theirs =
       shared && shared.ok
         ? shared.items.filter((it) => fine(it) && scoreOf(it) >= 7 && !have.has(it.id) && !it.mine && !(it.watchedFraction >= 0.5)).map((it) => ({ ...it, from: "shared" }))
@@ -58,8 +59,8 @@
   }
   async function loadPool(force) {
     if (loading) return loading;
-    const every = pool.length < ENOUGH ? SHORT_EVERY_MS : POOL_EVERY_MS;
-    if (!force && pool.length && Date.now() - poolAt < every) return pool;
+    const every = !pool.length ? EMPTY_EVERY_MS : pool.length < ENOUGH ? SHORT_EVERY_MS : POOL_EVERY_MS;
+    if (!force && Date.now() - poolAt < every) return pool;
     loading = gather()
       .then((list) => {
         pool = list;
