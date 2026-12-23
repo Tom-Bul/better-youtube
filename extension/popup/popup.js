@@ -288,7 +288,7 @@ function showAccount(who) {
   $("accountName").disabled = who.guest;
   $("accountInfo").textContent = who.guest
     ? "Nobody is signed in to YouTube. Sign in to see your library."
-    : `Each YouTube account has its own library. This one's backup is backup-${who.label}.json.`;
+    : `Each YouTube account has its own library. This one's backup files have "${who.label}" in their name.`;
 }
 
 // ---------- Sharing ----------

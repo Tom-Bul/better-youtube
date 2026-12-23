@@ -112,8 +112,13 @@
       .slice(0, 40);
   function labelOf(record, space) {
     if (!record.owner) return ""; // nobody has signed in yet
-    const name = slug((record.names || {})[space]);
-    if (name) return name;
+    const names = record.names || {};
+    const name = slug(names[space]);
+    // Two accounts can have the same name, and one's backup must never go
+    // over the other's: the first account has the plain name, another one
+    // adds its number when it's the same (or the first has no name yet).
+    const twin = space && (!slug(names[""]) || Object.keys(names).some((s) => s !== space && slug(names[s]) === name));
+    if (name) return twin ? `${name}-${space.slice(0, 6)}` : name;
     return space === GUEST ? "signed-out" : `account-${(space || record.owner).slice(0, 6)}`;
   }
   const keyOf = (record, space) => (space === GUEST ? GUEST : space || record.owner || null);
@@ -219,7 +224,11 @@
   const arrived = (msg) =>
     inTurn(async () => {
       const mine = await bound;
-      const step = arrive(await readRecord(), msg.key, msg.at);
+      const record = await readRecord();
+      // From the future: the computer's clock was put back. Without this,
+      // every page would count as an old one until that time comes.
+      if (record.at > Date.now()) record.at = 0;
+      const step = arrive(record, msg.key, msg.at);
       if (step.stale) return { stale: true };
       if (step.record) await raw.set({ [RECORD]: step.record });
       if (step.space !== mine) {
@@ -239,7 +248,9 @@
 
   // ---------- On YouTube ----------
   function youtubePage() {
-    const loadedAt = Math.round(performance.timeOrigin);
+    // Not performance.timeOrigin: its clock can stand still while the
+    // computer sleeps, by a different amount in each of Firefox's processes.
+    const loadedAt = Math.round(Date.now() - performance.now());
     let key; // hash, null (signed out) or undefined (the page doesn't say)
     let mine = null; // our space, once known
     let quiet = false; // someone else is signed in by now
@@ -307,8 +318,13 @@
       quiet = true;
       return never;
     }
+    const say = (text) => root.BYT_UI && root.BYT_UI.toast && root.BYT_UI.toast(text);
+    // A click on a badge deserves an answer, even here.
+    function unheard(msg) {
+      if (msg.type === "adjust") say("Not saved: another YouTube account is signed in now. Reload this page to go on.");
+      return never;
+    }
     function greet({ first, hadLibrary }) {
-      const say = (text) => root.BYT_UI && root.BYT_UI.toast && root.BYT_UI.toast(text);
       if (first === "new") say("A new account for Sprout: it starts with its own, empty library.");
       else if (hadLibrary) say("Your Sprout library now belongs to this YouTube account.");
     }
@@ -333,11 +349,11 @@
         if ((record.active || "") !== mine) await enter();
         else await sleep(150);
       }
-      return never;
+      return unheard(msg);
     }
     api.send = (msg) => {
       // Straight away when we can: a page that's closing has no later.
-      return quiet ? never : send(msg);
+      return quiet ? unheard(msg) : send(msg);
     };
     api.read = async (keys) => {
       if (mine === null) await ready;

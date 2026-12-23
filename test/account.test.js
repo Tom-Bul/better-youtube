@@ -113,6 +113,13 @@ test("names for backup files", () => {
   assert.strictEqual(A.labelOf({ owner: "aabbccddeeff" }, ""), "account-aabbcc");
   assert.strictEqual(A.labelOf(r, "guest"), "signed-out");
   assert.strictEqual(A.labelOf({}, ""), "");
+  // Two accounts with one name never share a file.
+  const twins = { owner: "aabbccddeeff", names: { "": "Tom B.", c57146217909: "tom b", "0123456789ab": "Tom B" } };
+  assert.strictEqual(A.labelOf(twins, ""), "tom-b");
+  assert.strictEqual(A.labelOf(twins, "c57146217909"), "tom-b-c57146");
+  assert.strictEqual(A.labelOf(twins, "0123456789ab"), "tom-b-012345");
+  // The owner's name isn't known yet: it could turn out to be the same.
+  assert.strictEqual(A.labelOf({ owner: "aabbccddeeff", names: { c57146217909: "Tom B" } }, "c57146217909"), "tom-b-c57146");
 });
 
 test("a visitor signs in and out again: nothing is mixed, and late work goes home", async () => {
@@ -147,6 +154,14 @@ test("a visitor signs in and out again: nothing is mixed, and late work goes hom
   app = run(local);
   const items = (await app.send("library", { inSpace: "" })).items;
   assert.ok(items.some((i) => i.id === "t1" && i.verdict.user === "good") && !items.some((i) => i.id === "a1"));
+});
+
+test("a clock that's put back doesn't make every page an old one", async () => {
+  const local = { account: { owner: "tomkey", active: "", at: Date.now() + 1e9 } };
+  const app = run(local);
+  const now = Date.now() - 1000;
+  assert.strictEqual((await app.send("account", { key: "annkey", at: now })).switching, true);
+  assert.deepStrictEqual([local.account.active, local.account.at], ["annkey", now]);
 });
 
 test("backup files carry the account's name, and another account's isn't restored without asking", async () => {

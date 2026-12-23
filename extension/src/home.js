@@ -179,6 +179,8 @@
         await loadShared(force);
         useSource();
         if (state.goal && !goals.some((g) => g.theme === state.goal)) Object.assign(state, { goal: "", sub: "" });
+        // The same for an artist: picked in another account, in this tab.
+        if (state.artist && !items.some((it) => isMusic(it) && artistOf(it) === state.artist)) state.artist = "";
         loadedAt = Date.now();
       })
       .catch(() => {
