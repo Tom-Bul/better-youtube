@@ -5,12 +5,18 @@
 // good videos instead of grey boxes. Point at it to see what it replaced;
 // the ⋯ link shows the original once.
 //
-// Works on YouTube's home grid and the list next to a video. Uses only
-// your own library ({type:"library"}), so nothing is sent anywhere.
+// Works on YouTube's home grid and the list next to a video. Uses your
+// own library first ({type:"library"}). A new library has few good videos
+// yet, so it fills up from everyone's list, as saved on this computer
+// ({type:"sharedVideos"}, only once you've joined), and then from your
+// own 6s. Nothing about the page is sent anywhere.
 /* global BYT_ACCOUNT, browser, BYT, BYT_UI */
 (function () {
   if (globalThis.BYT_SWAP) return;
   const POOL_EVERY_MS = 5 * 60 * 1000;
+  // Fewer good videos than this: fill up, and look again every minute.
+  const ENOUGH = 30;
+  const SHORT_EVERY_MS = 60 * 1000;
   let settings = BYT.withDefaults({});
   let pool = []; // good videos not watched yet, best first
   let poolAt = 0;
@@ -24,14 +30,39 @@
     'html.byt-music-hide [data-byt-music="1"][data-byt-soft="1"]',
   ].join(", ");
 
+  const fine = (it) =>
+    it && it.id && it.title && it.verdict && !it.verdict.music && it.verdict.kind !== "music" && it.verdict.kind !== "junk" && !(it.verdict.user === "hide" || it.verdict.user === "junk");
+  const scoreOf = (it) => (it.verdict && it.verdict.score) || 0;
+  const ask = (msg) =>
+    BYT_ACCOUNT.send(msg)
+      .then((answer) => (answer && (answer.items || answer.videos)) || [])
+      .catch(() => []);
+  async function gather() {
+    const mine = (await ask({ type: "library", minScore: 7, unwatchedOnly: true, sort: "score", limit: 400 })).filter(fine);
+    if (mine.length >= ENOUGH) return mine;
+    const have = new Set(mine.map((it) => it.id));
+    // Everyone's list: good videos other Sprouts found, not watched here.
+    // (Not joined: it answers with nothing.)
+    const shared = await BYT_ACCOUNT.send({ type: "sharedVideos" }).catch(() => null);
+    const theirs =
+      shared && shared.ok
+        ? shared.items.filter((it) => fine(it) && scoreOf(it) >= 7 && !have.has(it.id) && !it.mine && !(it.watchedFraction >= 0.5)).map((it) => ({ ...it, from: "shared" }))
+        : [];
+    for (const it of theirs) have.add(it.id);
+    let sixes = [];
+    if (mine.length + theirs.length < ENOUGH) {
+      sixes = (await ask({ type: "library", minScore: 6, unwatchedOnly: true, sort: "score", limit: 200 })).filter((it) => fine(it) && !have.has(it.id));
+    }
+    // Best first; your own before everyone's at the same score.
+    return [...mine, ...theirs, ...sixes].sort((a, b) => scoreOf(b) - scoreOf(a) || (a.from === "shared") - (b.from === "shared"));
+  }
   async function loadPool(force) {
     if (loading) return loading;
-    if (!force && pool.length && Date.now() - poolAt < POOL_EVERY_MS) return pool;
-    loading = BYT_ACCOUNT
-      .send({ type: "library", minScore: 7, unwatchedOnly: true, sort: "score", limit: 400 })
-      .then((answer) => {
-        const items = (answer && (answer.items || answer.videos)) || [];
-        pool = items.filter((it) => it && it.id && it.title && it.verdict && !it.verdict.music && it.verdict.kind !== "junk" && !(it.verdict.user === "hide" || it.verdict.user === "junk"));
+    const every = pool.length < ENOUGH ? SHORT_EVERY_MS : POOL_EVERY_MS;
+    if (!force && pool.length && Date.now() - poolAt < every) return pool;
+    loading = gather()
+      .then((list) => {
+        pool = list;
         poolAt = Date.now();
         return pool;
       })
@@ -114,7 +145,7 @@
     if (it.durationText) thumb.append(el("span", "byt-swap-time", it.durationText));
     const text = el("span", "byt-swap-text");
     text.append(el("span", "byt-swap-title", it.title));
-    text.append(el("span", "byt-swap-meta", [it.channel, "from your library"].filter(Boolean).join(" · ")));
+    text.append(el("span", "byt-swap-meta", [it.channel, it.from === "shared" ? "from everyone's list" : "from your library"].filter(Boolean).join(" · ")));
     // While the corner is peeled back, this text turns into the hidden
     // video's own, so you can decide whether to bring it back (Tom picked
     // "Peek", 2026-12-23). Filled in when you point, as scores change.
@@ -234,6 +265,14 @@
   });
   // Blur / Hide and the music switch are classes on <html> only.
   new MutationObserver(soon).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  // Good videos arrive as you browse (and the shared list once a day):
+  // cards that got no swap yet get one later, without waiting for a change.
+  setInterval(() => {
+    if (document.hidden || !settings.swapFiltered || settings.musicMode === "only") return;
+    if (pool.length >= ENOUGH) return;
+    if (![...document.querySelectorAll(FILTERED)].some((c) => !c.dataset.bytSwapped)) return;
+    soon();
+  }, SHORT_EVERY_MS);
   // A new page in YouTube's app: start over with fresh picks.
   document.addEventListener("yt-navigate-finish", () => {
     used.clear();
