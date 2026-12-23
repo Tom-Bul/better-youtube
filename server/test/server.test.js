@@ -223,9 +223,9 @@ test("only Sprouts that joined can read the list", async () => {
   assert.strictEqual((await post("videos", { token: READER, after: "nonsense" })).status, 400);
   const mine = await post("videos", { token: READER });
   assert.ok(mine.status === 200 && mine.videos.length);
-  // Sprout 0.26 reads it like this, until everyone has the next version.
-  const old = await (await server.fetch("/v1/videos", { headers: from() })).json();
-  assert.deepStrictEqual(old.videos, mine.videos);
+  // Just opening the address, as Sprout 0.26 did, gives nothing.
+  const open = await server.fetch("/v1/videos", { headers: from() });
+  assert.deepStrictEqual([open.status, await open.json()], [404, { error: "not found" }]);
 });
 
 test("a removed channel stays off, new videos too, until it's put back", async () => {

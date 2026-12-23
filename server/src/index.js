@@ -148,13 +148,6 @@ async function answer(request, env, url) {
   if (request.method === "GET" && url.pathname === "/privacy") return showPage(privacyPage);
   const store = env.STORE.get(env.STORE.idFromName("main"));
 
-  // How Sprout 0.26 reads the list, before reading needed joining. Goes
-  // away once nobody uses 0.26 any more, and before anyone new joins.
-  if (request.method === "GET" && url.pathname === "/v1/videos") {
-    const after = cursor(url.searchParams.get("after"));
-    if (url.searchParams.has("after") && !after) return reply({ error: "bad cursor" }, 400);
-    return reply(await page(store, after));
-  }
   if (request.method !== "POST") return reply({ error: "not found" }, 404);
 
   const body = await readBody(request);
