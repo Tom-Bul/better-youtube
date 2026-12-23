@@ -166,6 +166,21 @@ test("number scores from before kinds show at once, then get a kind", async () =
   assert.strictEqual(verdicts.old.score, 4);
 });
 
+test("a channel's average never hides a video the AI hasn't seen", async () => {
+  const junk = { n: 6, sum: 2, sumSq: 2 };
+  const app = start({ local: { "ch7:channel a": junk, "s6:b": { score: 0, fromChannel: true, model: "gemma3:4b", t: 1 } }, sync: { model: "gemma3:4b" }, kind: "learn" });
+  assert.strictEqual((await app.send("lookup", video("a"))).verdicts.a, undefined);
+  assert.strictEqual((await app.send("classify", video("a"))).verdicts.a.kind, "learn");
+  // Nor on "Growth only", which hides fun; elsewhere fun keeps its shortcut.
+  const fun = { n: 6, sum: 24, sumSq: 96 };
+  const look = async (strictness) => (await start({ local: { "ch7:channel a": { ...fun } }, sync: { model: "gemma3:4b", strictness } }).send("lookup", video("a"))).verdicts.a;
+  assert.strictEqual(await look("strict"), undefined);
+  assert.strictEqual((await look("balanced")).fromChannel, true);
+  // One saved that way earlier shows its old score until Scout has seen it.
+  assert.strictEqual((await app.send("lookup", video("b"))).quick.b.score, 0);
+  assert.strictEqual((await app.send("classify", video("b"))).verdicts.b.kind, "learn");
+});
+
 test("a channel's average only counts for the model that gave it", async () => {
   const stats = { n: 6, sum: 48, sumSq: 384 };
   const same = start({ local: { "ch7:channel a": stats }, sync: { model: "gemma3:4b" } });

@@ -490,7 +490,9 @@ Then one more line: themes: topic, topic`;
     // Checked again by the bigger review model: better than any fast score.
     if (rest.refined) return rest;
     const sameModel = (rest.model || LEGACY_MODEL) === (model || DEFAULT_MODEL);
-    const current = rest.kind || rest.music || rest.fromChannel;
+    // A channel's average that hides a video (saved before 0.34.6) only
+    // counts until the AI has seen the video itself.
+    const current = rest.kind || rest.music || (rest.fromChannel && !shouldHide(rest));
     return sameModel && current ? rest : { ...rest, quick: OLD_MODEL };
   }
 

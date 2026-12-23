@@ -291,7 +291,9 @@ async function writeModelResults(verdicts, { bigModel = false } = {}) {
 // ---------- Channel shortcut ----------
 // Many recommendations come from channels you've seen before. Once a
 // channel has 5+ AI scores that barely differ, new videos from it get the
-// channel's average straight away, without asking the model.
+// channel's average straight away, without asking the model. Never a
+// score that would hide them: five wrong junk calls would hide the channel
+// for good, and no AI would ever look at it again.
 const CHANNEL_MIN = 5;
 const CHANNEL_MAX_SPREAD = 1;
 // Averages are kept per model. The original model's keys carry no model
@@ -306,13 +308,15 @@ async function channelGuesses(videos, model) {
   const named = videos.filter((v) => v.channel && v.channel.trim());
   if (!named.length) return {};
   const stats = await store.get(named.map((v) => channelKey(v.channel, model)));
+  const strictness = await getStrictness();
+  const hides = (score) => F.shouldHide({ score }) || F.shouldHide({ score }, strictness);
   const out = {};
   for (const v of named) {
     const s = stats[channelKey(v.channel, model)];
     if (!s || s.n < CHANNEL_MIN) continue;
     const mean = s.sum / s.n;
     const spread = Math.sqrt(Math.max(0, s.sumSq / s.n - mean * mean));
-    if (spread <= CHANNEL_MAX_SPREAD) out[v.id] = { score: Math.round(mean), fromChannel: true, model };
+    if (spread <= CHANNEL_MAX_SPREAD && !hides(Math.round(mean))) out[v.id] = { score: Math.round(mean), fromChannel: true, model };
   }
   return out;
 }
