@@ -1304,6 +1304,16 @@
   const BOOKS = ["M5 4h4v16H5z", "M10 4h4v16h-4z", "M15.5 4.6l3.8-1 3.7 14.5-3.8 1z"];
   const TILES = ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"];
   async function go(source, view) {
+    if (onWatch()) {
+      // From a video page: to your page, through YouTube's own way home
+      // (its logo link) so the page doesn't load again.
+      Object.assign(state, { source, view, feedOnly: false, shown: PAGE }, state.source !== source ? { goal: "", sub: "" } : {});
+      saveState();
+      const logo = document.querySelector("ytd-masthead ytd-topbar-logo-renderer a#logo, ytd-masthead a#logo");
+      if (logo) logo.click();
+      else location.assign("/");
+      return;
+    }
     if (state.source === source && state.view === view) return;
     const newSource = state.source !== source;
     Object.assign(state, { source, view }, newSource ? { goal: "", sub: "", shown: PAGE } : {});
@@ -1316,11 +1326,12 @@
   function islandNav() {
     const start = document.querySelector("ytd-masthead #start");
     let nav = document.getElementById(ISLAND_ID);
-    if (!start || !document.getElementById(ROOT_ID)) {
+    if (!start || !(document.getElementById(ROOT_ID) || onWatch())) {
       if (nav) nav.remove();
       return;
     }
-    const where = state.view === "library" ? "library" : state.source === "everyone" && shareOk ? "everyone" : "mine";
+    // On a video page none of them is where you are.
+    const where = onWatch() ? "" : state.view === "library" ? "library" : state.source === "everyone" && shareOk ? "everyone" : "mine";
     const btn = (key, label, paths, onclick) => {
       const b = h("button", { type: "button", className: `byt-home-tab${where === key ? " on" : ""}`, "aria-pressed": String(where === key), title: label, onclick }, icon(paths), h("span", null, label));
       return b;
@@ -1376,6 +1387,7 @@
   }
 
   function render() {
+    watchPage();
     const browse = document.querySelector('ytd-browse[page-subtype="home"]');
     let root = document.getElementById(ROOT_ID);
     const active = onHome() && !state.feedOnly && browse;
@@ -1491,6 +1503,215 @@
       ? "Back to YouTube's home"
       : "Your page: the best videos you've been shown";
     islandNav();
+  }
+
+  // ---------- Video page (Tom, 2026-12-23) ----------
+  // YouTube's own video page with everything people expect on it (player,
+  // title, likes, description, comments, Up next), in Sprout's look: the
+  // floating island, the Aurora glow and glass (home.css, html.byt-watch).
+  // Sprout adds its badge next to the likes and two chips above Up next:
+  // the same kind of video, and your own library. The player is untouched.
+  const onWatch = () => location.pathname === "/watch" && settings.myHome;
+  const watchId = () => new URLSearchParams(location.search).get("v") || "";
+  const WATCH_BADGE = "byt-watch-badge";
+  const NEXT_CHIPS = "byt-next-chips";
+  const NEXT_LIB = "byt-next-library";
+  const next = { mode: "", id: "", timer: 0 }; // mode: "" (YouTube's), "kind" or "library"
+  let watchBusy = false;
+  const watchItem = () => mine.items.find((it) => it.id === watchId()) || null;
+  const watchKind = () => {
+    const it = watchItem();
+    const k = it && it.verdict && BYT_UI.kindOf(it.verdict);
+    return k && k !== "junk" && k !== "music" ? k : "";
+  };
+
+  async function watchPage() {
+    const on = onWatch();
+    document.documentElement.classList.toggle("byt-watch", on);
+    if (!on) {
+      for (const id of [WATCH_BADGE, NEXT_CHIPS, NEXT_LIB]) document.getElementById(id)?.remove();
+      setNext("");
+      return;
+    }
+    if (next.id !== watchId()) {
+      next.id = watchId();
+      setNext("");
+    }
+    ensureButton();
+    if (watchBusy) return;
+    watchBusy = true;
+    try {
+      await load(false);
+    } finally {
+      watchBusy = false;
+    }
+    watchBadge();
+    nextChips();
+  }
+
+  // Sprout's badge for this video, before YouTube's like button. Only when
+  // Sprout has a score for it.
+  function watchBadge() {
+    const row = document.querySelector("ytd-watch-metadata #actions");
+    const it = watchItem();
+    let b = document.getElementById(WATCH_BADGE);
+    if (!row || !it || !it.verdict) {
+      if (b) b.remove();
+      return;
+    }
+    // Right before YouTube's like button; its button group fills the row
+    // and keeps its buttons on the right.
+    const likes = row.querySelector("#top-level-buttons-computed");
+    const spot = likes ? likes.parentElement : row;
+    if (b && b.dataset.bytHomeId === it.id && b.parentElement === spot && b.bytScore === JSON.stringify(it.verdict)) return;
+    if (b) b.remove();
+    b = h("div", {
+      id: WATCH_BADGE,
+      dataset: { bytHomeId: it.id, bytTitle: it.title || "", bytChannel: it.channel || "", bytVerdict: "keep", bytScore: String(score(it)) },
+    });
+    b.bytScore = JSON.stringify(it.verdict);
+    BYT_UI.renderBadge(b, it.verdict);
+    if (likes) likes.before(b);
+    else row.prepend(b);
+  }
+
+  // Two Sprout chips after YouTube's own (All, From the channel, Related…).
+  function nextChips() {
+    const cloud = document.querySelector("ytd-watch-flexy #secondary yt-related-chip-cloud-renderer");
+    const related = document.querySelector("ytd-watch-flexy #secondary #related");
+    // YouTube doesn't always show its chips (signed out, some videos):
+    // then Sprout's stand on their own at the top of Up next.
+    const holder = cloud ? cloud.querySelector("#chips") || cloud : related;
+    let row = document.getElementById(NEXT_CHIPS);
+    if (!holder) {
+      if (row) row.remove();
+      return;
+    }
+    const k = watchKind();
+    const look = k && BYT_UI.KIND_LOOK[k];
+    const want = `${k}|${next.mode}`;
+    if (row && row.parentElement === holder && row.dataset.want === want) return;
+    if (row) row.remove();
+    const chip = (mode, label, title) =>
+      h(
+        "button",
+        {
+          type: "button",
+          className: `byt-next-chip${next.mode === mode ? " on" : ""}`,
+          "aria-pressed": String(next.mode === mode),
+          title,
+          onclick: (e) => {
+            e.stopPropagation();
+            setNext(next.mode === mode ? "" : mode);
+          },
+        },
+        label
+      );
+    row = h(
+      "span",
+      { id: NEXT_CHIPS, dataset: { want } },
+      look ? chip("kind", cap(look.name), `Only ${look.name} videos in Up next`) : null,
+      chip("library", "Your library", "Good videos you've saved, instead of YouTube's list")
+    );
+    if (cloud) holder.append(row);
+    else {
+      row.classList.add("alone");
+      holder.prepend(row);
+    }
+    // A click on one of YouTube's chips goes back to YouTube's list.
+    if (cloud && !cloud.bytNextHooked) {
+      cloud.bytNextHooked = true;
+      cloud.addEventListener("click", (e) => {
+        if (!e.target.closest(`#${NEXT_CHIPS}`) && e.target.closest("yt-chip-cloud-chip-renderer, chip-shape, button")) setNext("");
+      });
+    }
+  }
+
+  function setNext(mode) {
+    next.mode = mode;
+    const html = document.documentElement;
+    html.classList.toggle("byt-next-own", !!mode);
+    html.classList.toggle("byt-next-kind", mode === "kind");
+    html.classList.toggle("byt-next-lib", mode === "library");
+    clearInterval(next.timer);
+    // Up next keeps growing and getting sorted: look again every second.
+    if (mode === "kind") {
+      markKind();
+      next.timer = setInterval(markKind, 1000);
+    } else for (const c of document.querySelectorAll("[data-byt-next-off]")) c.removeAttribute("data-byt-next-off");
+    nextLibrary();
+    const row = document.getElementById(NEXT_CHIPS);
+    if (row) {
+      row.dataset.want = "";
+      nextChips();
+    }
+  }
+
+  // "Learn" (or Make, Think…): YouTube's Up next, only the same kind.
+  // Cards Sprout hasn't sorted yet wait out of sight until it has.
+  function markKind() {
+    const k = watchKind();
+    for (const card of document.querySelectorAll("ytd-watch-flexy #secondary [data-byt-verdict]")) {
+      const badge = card.querySelector(":scope > .byt-badge");
+      const v = badge && badge.bytVerdict;
+      const off = !(v && BYT_UI.kindOf(v) === k);
+      if (off) card.setAttribute("data-byt-next-off", "");
+      else card.removeAttribute("data-byt-next-off");
+    }
+  }
+
+  // "Your library": your best unwatched videos instead of YouTube's list,
+  // those on this video's goal first.
+  function nextLibrary() {
+    let box = document.getElementById(NEXT_LIB);
+    if (next.mode !== "library") {
+      if (box) box.remove();
+      return;
+    }
+    const after = document.querySelector("ytd-watch-flexy #secondary yt-related-chip-cloud-renderer") || document.getElementById(NEXT_CHIPS);
+    if (!after) return;
+    const here = watchItem();
+    const goal = here ? goalsOf(here)[0] || themesOf(here)[0] : "";
+    const near = (it) => (goal && (goalsOf(it).includes(goal) || themesOf(it).includes(goal)) ? 1 : 0);
+    const list = mine.items
+      .filter((it) => it.id !== watchId() && !hiddenByYou(it) && musicOk(it) && kind(it) !== "junk" && !isMusic(it) && score(it) >= 7 && !isWatched(it))
+      .sort((a, b) => near(b) - near(a) || score(b) - score(a) || (b.lastSeen || 0) - (a.lastSeen || 0))
+      .slice(0, 20);
+    box = h(
+      "div",
+      { id: NEXT_LIB },
+      list.length
+        ? list.map((it) => {
+            const href = `/watch?v=${encodeURIComponent(it.id)}`;
+            const thumb = h(
+              "a",
+              {
+                className: "byt-next-thumb",
+                href,
+                dataset: { bytHomeId: it.id, bytTitle: it.title || "", bytChannel: it.channel || "", bytVerdict: "keep", bytScore: String(score(it)) },
+              },
+              h("img", { src: `https://i.ytimg.com/vi/${encodeURIComponent(it.id)}/mqdefault.jpg`, alt: "", loading: "lazy" }),
+              it.durationText ? h("span", { className: "byt-next-time" }, it.durationText) : null
+            );
+            if (it.verdict) BYT_UI.renderBadge(thumb, it.verdict);
+            return h(
+              "div",
+              { className: "byt-next-item" },
+              thumb,
+              h(
+                "div",
+                { className: "byt-next-text" },
+                h("a", { className: "byt-next-title", href, title: it.title || "" }, it.title || "Untitled video"),
+                h("div", { className: "byt-next-meta" }, [it.channel, agoText(it)].filter(Boolean).join(" · ")),
+                near(it) ? h("div", { className: "byt-next-meta byt-next-goal" }, `On ${cap(goal)}`) : null
+              )
+            );
+          })
+        : h("p", { className: "byt-next-empty" }, "No good videos waiting in your library yet. They come as you browse.")
+    );
+    const old = document.getElementById(NEXT_LIB);
+    if (old) old.replaceWith(box);
+    else after.after(box);
   }
 
   // ---------- Music switch ----------
@@ -1660,8 +1881,15 @@
   // The home container and the masthead appear late, and YouTube
   // re-renders them.
   let pending = false;
+  let watchSoon = 0;
   new MutationObserver(() => {
     if (state.since !== "any" || document.querySelector("[data-byt-old]")) timeFeedSoon();
+    if (onWatch() && !watchSoon && (!document.getElementById(NEXT_CHIPS) || (!document.getElementById(WATCH_BADGE) && document.querySelector("ytd-watch-metadata #actions")))) {
+      watchSoon = setTimeout(() => {
+        watchSoon = 0;
+        watchPage();
+      }, 400);
+    }
     if (pending) return;
     const needPage = onHome() && !state.feedOnly && !document.getElementById(ROOT_ID);
     const needButton =
