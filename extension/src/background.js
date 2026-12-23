@@ -291,7 +291,9 @@ async function writeModelResults(verdicts, { bigModel = false } = {}) {
 // ---------- Channel shortcut ----------
 // Many recommendations come from channels you've seen before. Once a
 // channel has 5+ AI scores that barely differ, new videos from it get the
-// channel's average straight away, without asking the model.
+// channel's average straight away, without asking the model. Never a
+// score that would hide them: five wrong junk calls would hide the channel
+// for good, and no AI would ever look at it again.
 const CHANNEL_MIN = 5;
 const CHANNEL_MAX_SPREAD = 1;
 // Averages are kept per model. The original model's keys carry no model
@@ -306,13 +308,15 @@ async function channelGuesses(videos, model) {
   const named = videos.filter((v) => v.channel && v.channel.trim());
   if (!named.length) return {};
   const stats = await store.get(named.map((v) => channelKey(v.channel, model)));
+  const strictness = await getStrictness();
+  const hides = (score) => F.shouldHide({ score }) || F.shouldHide({ score }, strictness);
   const out = {};
   for (const v of named) {
     const s = stats[channelKey(v.channel, model)];
     if (!s || s.n < CHANNEL_MIN) continue;
     const mean = s.sum / s.n;
     const spread = Math.sqrt(Math.max(0, s.sumSq / s.n - mean * mean));
-    if (spread <= CHANNEL_MAX_SPREAD) out[v.id] = { score: Math.round(mean), fromChannel: true, model };
+    if (spread <= CHANNEL_MAX_SPREAD && !hides(Math.round(mean))) out[v.id] = { score: Math.round(mean), fromChannel: true, model };
   }
   return out;
 }
@@ -428,7 +432,7 @@ let activity = { state: "idle", since: Date.now() };
 function setActivity(next) {
   activity = { ...next, since: Date.now() };
 }
-const TASK_NAMES = { "scout-vote": "second vote", "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", goals: "goals", "second-opinion": "score", neutral: "shared score" };
+const TASK_NAMES = { "scout-vote": "second vote", "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", "junk-check": "junk check", goals: "goals", "second-opinion": "score", neutral: "shared score" };
 
 async function askOllama(videos, model, opts = {}) {
   try {
@@ -743,6 +747,7 @@ async function pageCouldChange(a, verdict, review) {
 }
 
 async function deepCheck({ video, tabId, verdict, review }, signal) {
+  verdict = F.unjunk(verdict);
   const model = review ? review.model : await getModel();
   // The model was switched since this was queued: the new one scores the
   // card first, and that queues a new full check.
@@ -788,6 +793,12 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   let result = a.music
     ? { ...F.MUSIC, deep: true, ...(page && page.category === "Music" ? { category: "Music" } : {}) }
     : { ...a, deep: true, fast: verdict.kind || verdict.score, full: a.kind || a.score, page: !!page, thumbnail: !!image };
+  // Junk only counts once the video's page was read: otherwise the verdict
+  // it had stays, with what this look learned (themes, goals).
+  if (result.kind === "junk" && !page && verdict.kind && verdict.kind !== "junk") {
+    const goals = verdict.goals || result.goals;
+    result = F.keepFirst({ ...result, ...(goals ? { goals } : {}) }, { kind: F.modernKind(verdict.kind, goals), quality: verdict.quality });
+  }
   result.model = model;
   result.pv = F.PROMPT_VERSION;
   if (review) {
@@ -926,6 +937,7 @@ async function lookup(videos, tabId) {
   const model = await getModel();
   const { known, old } = await readScores(unique.map((v) => v.id), model);
   noteSeenOld(unique);
+  noteSeen(unique);
   await hideBlocked(unique, known, old);
   let rest = unique.filter((v) => !known[v.id]);
   const guessed = await channelGuesses(rest, model);
@@ -1304,8 +1316,9 @@ const SAGE_MIN_SCORE = 5;
 // the ones that are now learn, make or think.
 const staleRefined = (v) =>
   !!v.refined && (v.pv || 1) < F.PROMPT_VERSION && F.GROWTH.includes(F.modernKind(v.kind, v.goals));
-const wantsReview = (v) =>
-  !!v && (!v.refined || staleRefined(v)) && !v.user && !v.music && v.kind !== "music" && !v.rule && !v.quick && !v.checking &&
+// One that Sage freed from its card (junkCheck) still gets the full look.
+const wantsReview = (saved, v = F.unjunk(saved)) =>
+  !!v && (!v.refined || staleRefined(v) || (!!v.second && v.kind !== "junk")) && !v.user && !v.music && v.kind !== "music" && !v.rule && !v.quick && !v.checking &&
   Number.isFinite(v.score) && v.score >= SAGE_MIN_SCORE;
 
 // The best-scored unreviewed videos we know a title for.
@@ -1313,6 +1326,7 @@ async function nextReview() {
   await memoryLoaded;
   const candidates = [...memory.entries()]
     .filter(([id, v]) => wantsReview(v) && !reviewSkip.has(id))
+    .map(([id, v]) => [id, F.unjunk(v)])
     .sort(([, a], [, b]) => b.score - a.score || (b.t || 0) - (a.t || 0))
     .slice(0, 40);
   if (!candidates.length) return null;
@@ -1325,6 +1339,59 @@ async function nextReview() {
     reviewSkip.add(id);
   }
   return nextReview();
+}
+
+// ---------- Sage on what Scout calls junk ----------
+// Scout hides some good videos at first sight, mostly ones with loud titles
+// in other languages than English. Sage looks once at the card's text and
+// has the last word: on 23 good and 42 junk videos Scout had hidden, it
+// freed 19 and 11 (2026-12-23). Only videos you're being shown now, before
+// Sage's other work. The thumbnail made Sage see junk more often, not less.
+const seenNow = new Map(); // id -> video, latest last
+function noteSeen(videos) {
+  for (const v of videos) {
+    if (!v.title) continue;
+    seenNow.delete(v.id);
+    seenNow.set(v.id, v);
+  }
+  while (seenNow.size > 200) seenNow.delete(seenNow.keys().next().value);
+}
+const wantsJunkCheck = (saved, strictness, v = F.unjunk(saved)) =>
+  !!v && v.kind === "junk" && !v.refined && !v.second && !(v.deep && v.page) && (v.pv || 1) >= F.PROMPT_VERSION &&
+  !v.user && !v.rule && !v.quick && !v.fromChannel && !v.byChannel && F.shouldHide(v, strictness);
+async function nextJunkCheck() {
+  await memoryLoaded;
+  const strictness = await getStrictness();
+  for (const video of [...seenNow.values()].reverse()) {
+    const verdict = memory.get(video.id);
+    if (wantsJunkCheck(verdict, strictness) && !reviewSkip.has(video.id)) return { video, verdict, tabId: null, card: true };
+  }
+  return null;
+}
+async function junkCheck({ video, verdict, review }, signal) {
+  notifyTab(null, { [video.id]: { ...verdict, checking: true } });
+  const a = (await askOllama([video], review.model, { kind: "junk-check", keepAlive: "10m", fast: "junk", signal }))[video.id];
+  if (!a) throw new Error("no answer about this junk");
+  if (signal.aborted) throw new Error("cancelled");
+  const current = memory.get(video.id);
+  if (!current || current.user || current.refined) return notifyTab(null, { [video.id]: current || verdict }); // marked meanwhile
+  const goals = a.goals || verdict.goals;
+  const result = F.capScore({
+    ...(a.kind === "junk" ? verdict : { ...a, ...(verdict.themes ? { themes: verdict.themes } : {}) }),
+    ...(goals ? { goals } : {}),
+    second: true,
+    model: review.model,
+    refined: review.model,
+    pv: F.PROMPT_VERSION,
+    fast: "junk", // so it can't become a 9: that takes both AIs
+    fastScore: verdict.score,
+    fastQuality: verdict.quality || null,
+    fastModel: verdict.model,
+    fastPv: verdict.pv || 1,
+  });
+  await writeCache({ [video.id]: result });
+  if (!result.music) learn([video], { [video.id]: result });
+  notifyTab(null, { [video.id]: result });
 }
 
 function scheduleReview(ms) {
@@ -1360,7 +1427,7 @@ async function runNextReview() {
     review = await getReview();
     if (review.on && Date.now() >= sageRestsUntil && review.model !== (await getModel()) && (await reviewModelInstalled(review.model))) {
       review = { ...review, model: reviewInstalled.name || review.model };
-      item = await nextReview();
+      item = (await nextJunkCheck()) || (await nextReview());
     }
   } finally {
     reviewStarting = false;
@@ -1378,7 +1445,7 @@ async function runNextReview() {
   runningDeep = { abort, item };
   let rest = REVIEW_REST_MS;
   try {
-    await deepCheck({ ...item, review }, abort.signal);
+    await (item.card ? junkCheck : deepCheck)({ ...item, review }, abort.signal);
     reviewsDone++;
   } catch (e) {
     if (abort.signal.aborted) {
