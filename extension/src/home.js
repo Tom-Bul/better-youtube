@@ -93,7 +93,7 @@
   let loading = null;
   // View state lives for the tab, so going to a video and back keeps it.
   const state = Object.assign(
-    { view: "home", source: "mine", filter: "all", goal: "", sub: "", artist: "", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
+    { view: "home", source: "mine", filter: "all", goal: "", sub: "", artist: "", mkind: "", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
     JSON.parse(sessionStorage.getItem("byt-home") || "{}")
   );
   // A filter from before the categories changed (deep dives, gaming).
@@ -116,6 +116,23 @@
   // spaces or case, shown by the name that has spaces.
   const artistKey = (it) => artistOf(it).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const artistNames = new Map();
+  // Kind of music (musickind.js): quick rules on the title and channel
+  // first; a kind the AI or you gave it (musicKind on the item) only when
+  // the rules find nothing. Worked out once per list of items.
+  let mkFor = null;
+  let mkMap = new Map();
+  function mkOf(it) {
+    if (mkFor !== items) {
+      mkFor = items;
+      const MK = globalThis.BYT_MUSICKIND;
+      mkMap = MK ? MK.musicKinds(items.filter(isMusic)) : new Map();
+    }
+    const v = it.verdict || {};
+    if (v.user && v.musicKind) return v.musicKind; // yours wins
+    const rule = mkMap.get(it.id);
+    if (rule && rule.kind !== "other") return rule.kind;
+    return it.musicKind || v.musicKind || "other";
+  }
   const hiddenByYou = (it) => !!it.verdict && (it.verdict.user === "hide" || it.verdict.user === "junk");
   const kind = (it) => (it.verdict && it.verdict.kind) || null;
   const score = (it) => (it.verdict && typeof it.verdict.score === "number" ? it.verdict.score : -1);
@@ -129,7 +146,7 @@
   // ties in interest order. Picking a goal doesn't change the order.
   const byCount = (list) => list.map((x, i) => [x, i]).sort((a, b) => (b[0].videos || 0) - (a[0].videos || 0) || a[1] - b[1]).map(([x]) => x);
   function onGoal(it) {
-    if (musicOnly()) return !state.artist || artistKey(it) === state.artist;
+    if (musicOnly()) return (!state.mkind || mkOf(it) === state.mkind) && (!state.artist || artistKey(it) === state.artist);
     if (!state.goal) return true;
     const themes = themesOf(it);
     if (state.sub) return themes.includes(state.sub);
@@ -185,6 +202,7 @@
         if (state.goal && !goals.some((g) => g.theme === state.goal)) Object.assign(state, { goal: "", sub: "" });
         // The same for an artist: picked in another account, in this tab.
         if (state.artist && !items.some((it) => isMusic(it) && artistKey(it) === state.artist)) state.artist = "";
+        if (state.mkind && !items.some((it) => isMusic(it) && mkOf(it) === state.mkind)) state.mkind = "";
         loadedAt = Date.now();
       })
       .catch(() => {
@@ -451,70 +469,77 @@
 
   // "Your goals": a row of theme chips. Picking one narrows every shelf
   // and the library to that goal; picking it again shows everything.
-  // In music mode the goal cards become your artists: the channels you've
-  // been shown the most music from (two songs or more).
-  function artistStrip() {
-    const count = new Map();
-    for (const it of items) {
-      const key = isMusic(it) && !hiddenByYou(it) && artistKey(it);
+  // In music mode the goal cards are kinds of music (Tom picked them over
+  // channel cards, 2026-12-23): Ambient, Jazz, Soundtracks... with what's
+  // left over last, and a small row of the artists you come back to.
+  const MK_COLORS = { ambient: "#8fe3ff", jazz: "#ffb38a", soundtracks: "#b48cff", classical: "#ffd98a", live: "#ff8fc8", focus: "#9be8b0", lofi: "#c7b2ff", electronic: "#7fe0d0", hiphop: "#7fb2ff", rock: "#ff9a8a" };
+  function musicStrip() {
+    const MK = globalThis.BYT_MUSICKIND;
+    const music = items.filter((it) => isMusic(it) && !hiddenByYou(it));
+    if (!music.length || !MK) return null;
+    const kinds = new Map();
+    const artists = new Map();
+    for (const it of music) {
+      const k = mkOf(it);
+      kinds.set(k, (kinds.get(k) || 0) + 1);
+      const key = artistKey(it);
       if (!key) continue;
-      count.set(key, (count.get(key) || 0) + 1);
+      artists.set(key, (artists.get(key) || 0) + 1);
       const name = artistOf(it);
       const had = artistNames.get(key);
       if (!had || name.split(" ").length > had.split(" ").length) artistNames.set(key, name);
     }
-    const all = [...count].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    if (!all.length) return null;
-    const SHOW = 6;
-    const shown = allGoals ? all : all.slice(0, SHOW);
-    if (state.artist && !shown.some(([a]) => a === state.artist)) {
-      const it = all.find(([a]) => a === state.artist);
-      if (it) shown.push(it);
-    }
-    const pick = (artist) => {
-      Object.assign(state, { artist: state.artist === artist ? "" : artist, shown: PAGE });
+    const shown = [...kinds].filter(([k, n]) => k !== "other" && (n >= 2 || k === state.mkind)).sort((a, b) => b[1] - a[1]);
+    const rest = kinds.get("other") || 0;
+    const back = [...artists].filter(([a, n]) => n >= 3 || a === state.artist).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const set = (patch) => {
+      Object.assign(state, patch, { shown: PAGE });
       saveState();
       render();
     };
+    const pickKind = (k) => set({ mkind: state.mkind === k ? "" : k });
+    const pickArtist = (a) => set({ artist: state.artist === a ? "" : a });
+    const card = (k, n, name, extra) =>
+      h(
+        "button",
+        {
+          type: "button",
+          className: `byt-home-goal${extra ? ` ${extra}` : ""}${state.mkind === k ? " on" : ""}`,
+          "aria-pressed": state.mkind === k ? "true" : "false",
+          style: `--byt-goal:${MK_COLORS[k] || "#b9a6d3"}`,
+          onclick: () => pickKind(k),
+        },
+        name,
+        h("span", { className: "byt-home-goal-n" }, `${n} song${n === 1 ? "" : "s"} and mixes`.replace("1 song and mixes", "1 song or mix"))
+      );
     return h(
       "div",
-      { className: "byt-home-goals music", role: "group", "aria-label": "Your artists" },
-      h("span", { className: "byt-home-goals-label", title: "The artists you've been shown the most music from." }, "Your artists"),
-      shown.map(([artist, n], i) =>
-        h(
-          "button",
-          {
-            type: "button",
-            className: `byt-home-goal${state.artist === artist ? " on" : ""}`,
-            "aria-pressed": state.artist === artist ? "true" : "false",
-            style: `--byt-goal:${MUSIC_COLORS[i % MUSIC_COLORS.length]}`,
-            onclick: () => pick(artist),
-          },
-          artistNames.get(artist) || artist,
-          h("span", { className: "byt-home-goal-n" }, `${n} songs and mixes`)
-        )
-      ),
-      all.length > SHOW
+      { className: "byt-home-goals music", role: "group", "aria-label": "Kinds of music" },
+      h("span", { className: "byt-home-goals-label", title: "Sorted by the title and channel; Sprout's AI sorts the rest when your computer is idle." }, "Your kinds of music"),
+      shown.map(([k, n]) => card(k, n, MK.nameOf(k))),
+      rest ? card("other", rest, "Everything else", "rest") : null,
+      state.mkind || state.artist ? h("button", { type: "button", className: "byt-home-link", onclick: () => set({ mkind: "", artist: "" }) }, "Clear") : null,
+      back.length
         ? h(
-            "button",
-            {
-              type: "button",
-              className: "byt-home-link",
-              onclick: () => {
-                allGoals = !allGoals;
-                render();
-              },
-            },
-            allGoals ? "Fewer" : `${all.length - SHOW} more`
+            "div",
+            { className: "byt-home-artists", role: "group", "aria-label": "Artists you come back to" },
+            h("span", { className: "byt-home-goals-label" }, "Artists you come back to"),
+            back.slice(0, 12).map(([a, n]) =>
+              h(
+                "button",
+                { type: "button", className: `byt-home-artist${state.artist === a ? " on" : ""}`, "aria-pressed": state.artist === a ? "true" : "false", onclick: () => pickArtist(a) },
+                artistNames.get(a) || a,
+                h("em", null, String(n))
+              )
+            )
           )
-        : null,
-      state.artist ? h("button", { type: "button", className: "byt-home-link", onclick: () => pick(state.artist) }, "Clear") : null
+        : null
     );
   }
-  const MUSIC_COLORS = ["#b48cff", "#ff8fc8", "#7fb2ff", "#c79bff", "#ffb38a", "#8fe3ff"];
+
 
   function goalStrip() {
-    if (musicOnly()) return everyoneOn() ? null : artistStrip();
+    if (musicOnly()) return everyoneOn() ? null : musicStrip();
     if (!goals.length) {
       // Everyone's side with nothing in it: the empty message below says it all.
       if (everyoneOn()) return null;
@@ -643,7 +668,7 @@
   };
   function drawPicks() {
     const ok = (it) => !hiddenByYou(it) && musicOk(it) && onGoal(it) && kind(it) !== "junk" && (musicOnly() || !isWatched(it));
-    const key = `${state.source}|${state.goal}|${state.sub}|${state.artist}|${settings.musicMode}`;
+    const key = `${state.source}|${state.goal}|${state.sub}|${state.artist}|${state.mkind}|${settings.musicMode}`;
     if (drawn && drawn.key === key) {
       const kept = drawn.ids.map((id) => items.find((it) => it.id === id)).filter((it) => it && ok(it));
       if (kept.length >= Math.min(3, drawn.ids.length)) return kept;
@@ -749,8 +774,8 @@
       return h(
         "div",
         { className: "byt-home-empty" },
-        h("h2", null, state.artist ? "Nothing more from this artist" : "No music here yet"),
-        h("p", null, state.artist ? "Pick another artist, or clear it." : "Music YouTube shows you lands here. Play something, or search for an artist.")
+        h("h2", null, state.artist || state.mkind ? "Nothing more here" : "No music here yet"),
+        h("p", null, state.artist || state.mkind ? "Pick something else, or clear it." : "Music YouTube shows you lands here. Play something, or search for an artist.")
       );
     }
     if (everyoneOn() && !shelves.length && !state.goal) {
@@ -928,7 +953,7 @@
             )
       ),
       h("p", { className: "byt-home-count" }, musicOnly()
-          ? `${list.length} song${list.length === 1 ? "" : "s"} and mixes${state.artist ? ` by ${artistNames.get(state.artist) || state.artist}` : ""}`
+          ? `${list.length} song${list.length === 1 ? "" : "s"} and mixes${state.mkind && globalThis.BYT_MUSICKIND ? ` · ${state.mkind === "other" ? "everything else" : BYT_MUSICKIND.nameOf(state.mkind)}` : ""}${state.artist ? ` by ${artistNames.get(state.artist) || state.artist}` : ""}`
           : `${list.length} of ${total} ${everyoneOn() ? "shared" : "saved"} videos${state.goal ? ` on ${state.sub || state.goal}` : ""}`),
       list.length
         ? h("div", { className: "byt-home-grid" }, list.slice(0, state.shown).map(card))

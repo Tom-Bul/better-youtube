@@ -1216,3 +1216,45 @@ html.byt-myhome #byt-home,
 html.byt-myhome ytd-app {
   transition: background-color 0.4s ease;
 }
+/* Music mode: kinds of music as the cards, what's left over last and
+   quieter, and a row of artists you come back to underneath. */
+html.byt-myhome #byt-home .byt-home-goal.rest:not(.small) {
+  border-style: dashed;
+  background: rgba(255, 255, 255, 0.02);
+}
+.byt-home-artists {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.byt-home-artists .byt-home-goals-label {
+  margin-right: 4px;
+}
+.byt-home-artist {
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font: 400 1.4rem/1.4 "Roboto", "Arial", sans-serif;
+  cursor: pointer;
+}
+.byt-home-artist em {
+  margin-left: 5px;
+  font-style: normal;
+  color: var(--byt-muted);
+}
+.byt-home-artist:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.byt-home-artist.on {
+  border-color: var(--byt-accent);
+  color: var(--byt-accent);
+}
+.byt-home-artist:focus-visible {
+  outline: 2px solid var(--byt-accent);
+  outline-offset: 1px;
+}

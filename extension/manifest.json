@@ -35,6 +35,7 @@
         "src/ai-content.js",
         "src/swap.js",
         "src/watch.js",
+        "src/musickind.js",
         "src/home.js"
       ],
       "css": [
