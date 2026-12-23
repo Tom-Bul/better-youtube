@@ -1261,3 +1261,47 @@ html.byt-myhome #byt-home .byt-home-goal.rest:not(.small) {
   outline: 2px solid var(--byt-accent);
   outline-offset: 1px;
 }
+
+/* Time switch (Tom, 2026-12-23): Any time / Today / 12 h / 6 h, top right
+   of the page. Everything on the page follows it, YouTube's feed too. */
+#byt-home .byt-home-since .byt-home-tab {
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
+}
+html.byt-myhome #byt-home .byt-home-goal.none {
+  opacity: 0.38;
+}
+html.byt-myhome #byt-home .byt-home-goal.none:hover {
+  opacity: 0.7;
+}
+.byt-home-since-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0 0 18px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 1.4rem;
+  color: var(--byt-text-2, #c7d3cd);
+}
+.byt-home-since-note button {
+  font: inherit;
+  font-weight: 600;
+  color: #8ff0c4;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+html.byt-music-only .byt-home-since-note button {
+  color: #c9a8ff;
+}
+.byt-home-since-note button:hover {
+  text-decoration: underline;
+}
+html.byt-myhome ytd-browse[page-subtype="home"] ytd-rich-item-renderer[data-byt-old] {
+  display: none !important;
+}
