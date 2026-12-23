@@ -479,7 +479,7 @@
   document.addEventListener(
     "click",
     (e) => {
-      if (e.target.closest && e.target.closest(".byt-badge, .byt-menu")) return;
+      if (e.target.closest && e.target.closest(".byt-badge, .byt-menu, .byt-swap")) return;
       const card = e.target.closest && e.target.closest('[data-byt-verdict="junk"]');
       const peeking = document.documentElement.classList.contains("byt-peek");
       if (!card || (settings.filterMode !== "blur" && !peeking && card.dataset.bytSoft !== "1")) return;

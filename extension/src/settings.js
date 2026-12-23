@@ -53,6 +53,7 @@
     aiFilter: true, // score recommended videos with the local model
     strictness: "balanced", // lenient | balanced | strict (see filter.js)
     filterMode: "hide", // hide | blur
+    swapFiltered: true, // a filtered video fades into a good one from your library
     model: "gemma4:e2b-it-qat",
     showScores: true, // small score badge on each card and a status chip
     myHome: false, // youtube.com home shows your shelves and library (home.js)
