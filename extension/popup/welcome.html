@@ -17,7 +17,7 @@
       <div>
         <h2>Reinstalled? Bring back your scores</h2>
         <p class="note">Sprout saves a backup of your scores, marks and library to <b>Downloads/better-youtube/</b> twice a day and a few minutes after every change you make. The file is called <b>backup-</b>, then the name of your YouTube account. Backups from before December 23, 2026 are just called backup.json, and they still work. Removing the add-on wipes its data, so load that file here after reinstalling. Older copies, one per day, are in <b>Downloads/better-youtube/backups/</b>, in case the newest one isn't what you expect.</p>
-        <p id="temporaryNote" class="warn" hidden>This copy was loaded from about:debugging, so it's temporary: Zen removes it, with its data, when it restarts. Your backup file stays safe in Downloads.</p>
+        <p id="temporaryNote" class="warn" hidden>This copy was loaded from about:debugging, so it's temporary: it's gone after the browser restarts. Load the zip again then. Your scores are normally still there, and if not, your backup file is in Downloads.</p>
       </div>
       <div class="restore-action">
         <label class="button" for="backupFile">Choose your backup</label>
@@ -80,6 +80,7 @@
         <li data-step="origin">
           <div>
             <h3>Let the extension talk to it</h3>
+            <p>Usually nothing to do: this ticks itself off as soon as Ollama runs. Only if it stays highlighted:</p>
             <div class="os-mac">
               <p>Open Terminal (press ⌘ Space, type "Terminal"), paste this and press Return. Then quit Ollama from the menu bar and open it again:</p>
               <div class="command"><code>launchctl setenv OLLAMA_ORIGINS "moz-extension://*"</code><button type="button" class="copy">Copy</button></div>
@@ -97,6 +98,7 @@
             <h3>Download the model</h3>
             <p>About a 4 GB download. Paste this in <span class="os-mac">Terminal</span><span class="os-win">PowerShell</span>; it shows its progress and is done when it says "success":</p>
             <div class="command"><code id="pullCommand">ollama pull gemma4:e2b-it-qat</code><button type="button" class="copy">Copy</button></div>
+            <p class="note">Optional, for computers with 16 GB of memory or more: Sage, a smarter AI that checks the best videos again. Another 6 GB, with <code>ollama pull gemma4:e4b-it-qat</code></p>
           </div>
         </li>
       </ol>

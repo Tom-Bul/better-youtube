@@ -17,7 +17,9 @@ async function check() {
     s = { ok: false, problem: "ollama" };
   }
   if (s.model) $("pullCommand").textContent = `ollama pull ${s.model}`;
-  const undone = s.ok ? ORDER.length : ORDER.indexOf(FIRST_UNDONE[s.problem] || "install");
+  // Everything is installed, but Scout can't answer.
+  const stuck = s.problem === "memory" || s.problem === "failing";
+  const undone = s.ok || stuck ? ORDER.length : ORDER.indexOf(FIRST_UNDONE[s.problem] || "install");
   ORDER.forEach((step, i) => {
     const li = document.querySelector(`[data-step="${step}"]`);
     li.dataset.state = i < undone ? "done" : i === undone ? "current" : "";
@@ -26,7 +28,11 @@ async function check() {
   $("overall").dataset.state = s.ok ? "ok" : "todo";
   $("checkResult").textContent = s.ok
     ? `All set: ${s.model} is ready.`
-    : "Do the highlighted step, then check again.";
+    : s.problem === "memory"
+      ? "Everything is installed, but the AI doesn't fit in the free memory. Close some apps or tabs, then reload YouTube."
+      : stuck
+        ? `Everything is installed, but the AI's last answer was an error. Quit and reopen Ollama, then reload YouTube. (${s.detail})`
+        : "Do the highlighted step, then check again.";
 }
 
 for (const b of document.querySelectorAll(".copy")) {
@@ -54,6 +60,9 @@ const JOIN_ERRORS = {
   offline: "Couldn't reach the shared list. Check your internet and try again.",
   "no permission": "Sharing needs your OK in Firefox's prompt. Press Join again to see it.",
   "slow down": "Too many tries. Wait a few minutes and try again.",
+  "code used up": "This code is already in use on 5 Sprouts. Ask for a new one.",
+  removed: "This Sprout was taken off the shared list, so it can't join again.",
+  busy: "The shared list is taking a break. Try again later.",
 };
 browser.runtime
   .sendMessage({ type: "shareStatus" })

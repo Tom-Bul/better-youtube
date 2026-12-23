@@ -543,6 +543,8 @@
   let reviewTimer = null;
   function sageText(r) {
     if (!r || !r.on) return "";
+    // Not downloaded (it's optional), or no memory for it: then it isn't "waiting".
+    if (r.installed === false || r.noRoom) return "";
     const left = typeof r.left === "number" && r.left > 0 ? ` · ${r.left} to go` : "";
     const phase = r.phase || (r.running ? "working" : "");
     if (phase === "loading") return `${SAGE} is waking up…`;
@@ -578,6 +580,8 @@
   }
 
   function renderStatus({ enabled, stats, waitingSince, busy, filterMode }) {
+    // No spinners on videos that nothing is going to score (hide.css).
+    document.documentElement.classList.toggle("byt-ai-off", !!(enabled && stats.error));
     if (enabled && !reviewTimer && typeof browser !== "undefined") {
       reviewTimer = setTimeout(pollReview, 0);
     }

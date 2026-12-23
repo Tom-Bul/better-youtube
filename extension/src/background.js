@@ -1335,6 +1335,10 @@ function scheduleReview(ms) {
   }, ms);
 }
 
+// Ollama's words when a model doesn't fit next to everything else.
+const NO_ROOM = /more system memory|out of memory|insufficient memory/i;
+const SAGE_REST_MS = 30 * 60000;
+let sageRestsUntil = 0; // trying again every minute would only choke the computer
 let reviewStarting = false;
 async function runNextReview() {
   if (running || reviewStarting || waiting.length || deepQueue.size) return;
@@ -1354,7 +1358,7 @@ async function runNextReview() {
   let review = null;
   try {
     review = await getReview();
-    if (review.on && review.model !== (await getModel()) && (await reviewModelInstalled(review.model))) {
+    if (review.on && Date.now() >= sageRestsUntil && review.model !== (await getModel()) && (await reviewModelInstalled(review.model))) {
       review = { ...review, model: reviewInstalled.name || review.model };
       item = await nextReview();
     }
@@ -1380,7 +1384,10 @@ async function runNextReview() {
     if (abort.signal.aborted) {
       notifyTab(null, { [item.video.id]: item.verdict }); // stop the "checking" pulse
     } else {
-      reviewSkip.add(item.video.id);
+      if (NO_ROOM.test(String(e.message || e))) {
+        sageRestsUntil = Date.now() + SAGE_REST_MS;
+        notifyTab(null, { [item.video.id]: item.verdict });
+      } else reviewSkip.add(item.video.id);
       log({ type: "error", kind: "review", title: item.video.title, error: String(e.message || e) });
       rest = 60000; // e.g. Ollama gone or out of memory: try again in a minute
     }
@@ -1623,7 +1630,7 @@ async function reviewStatus() {
     phase = "waiting";
     if (activity.state === "waiting" && activity.until) startsInMs = Math.max(0, activity.until - Date.now());
   }
-  return { ...review, phase, startsInMs, activity, installed, problem: reviewInstalled.problem, found: reviewInstalled.name, done, left, running: !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null) };
+  return { ...review, phase, startsInMs, activity, installed, noRoom: Date.now() < sageRestsUntil, problem: reviewInstalled.problem, found: reviewInstalled.name, done, left, running: !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null) };
 }
 
 // ---------- Your adjustments ----------
@@ -2106,6 +2113,12 @@ async function status() {
     const { models = [] } = await res.json();
     const names = models.map((m) => m.name);
     const has = names.some((n) => n === model || n === `${model}:latest`);
+    // Installed, but its last answer was an error: the corner says the AI
+    // is off then, so the panel has to say why. (Not when that was before
+    // it was downloaded or started: YouTube picks it up again by itself.)
+    if (has && lastError && !/cancelled|not found|can't reach/.test(lastError)) {
+      return { ok: false, problem: NO_ROOM.test(lastError) ? "memory" : "failing", detail: lastError.slice(0, 160), model, installed: names };
+    }
     return { ok: has, problem: has ? null : "model", model, installed: names };
   } catch (e) {
     return { ok: false, problem: "offline", model };
