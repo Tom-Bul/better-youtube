@@ -637,9 +637,23 @@
         )
       );
     }
+    // Sharing stopped by itself: say so, or it looks as if nothing new comes.
+    const st = everyone.status;
+    const stopped = everyoneOn() && st && st.joined && !st.on && st.error === "permission taken back";
     // Early days: only you have shared so far.
-    const early =
-      everyoneOn() && everyone.people <= 1
+    const early = stopped
+      ? h(
+          "div",
+          { className: "byt-home-early" },
+          h("span", { className: "byt-home-early-ic" }, sprout()),
+          h(
+            "span",
+            null,
+            h("b", null, "Your new videos aren't being shared"),
+            h("span", null, "Firefox needs your OK again, which happens after an update. Click Sprout's icon in the toolbar and turn on “Share good videos”.")
+          )
+        )
+      : everyoneOn() && everyone.people <= 1
         ? h(
             "div",
             { className: "byt-home-early" },

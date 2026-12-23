@@ -262,6 +262,17 @@ test("taking the permission back in Firefox stops sharing", async () => {
   assert.strictEqual((await app.send("shareSet", { on: true, code: "right code" })).error, "no permission");
 });
 
+test("an update that drops Firefox's permission is noticed at once, and one switch brings sharing back", async () => {
+  const local = { "lib:a": lib("a"), "nt:a": { ...learn, level: 2 }, share: { on: true, joined: true, token: "f".repeat(64) } };
+  const app = start({ local, consent: [] });
+  const s = await app.send("shareStatus");
+  assert.deepStrictEqual([s.on, s.joined, s.error], [false, true, "permission taken back"]);
+  app.data.list = ["websiteContent", "browsingActivity"];
+  assert.strictEqual((await app.send("shareSet", { on: true, code: "" })).ok, true); // no code needed
+  await until(() => app.list.size === 1);
+  assert.strictEqual((await app.send("shareStatus")).error, null);
+});
+
 test("sharing starts even when Firefox's prompt closed the panel", async () => {
   const app = start({ consent: [] });
   await app.send("shareSet", { on: true, code: "right code", waitForPermission: true });
