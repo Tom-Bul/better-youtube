@@ -769,7 +769,13 @@ html:has(ytd-app[fullscreen]) #byt-toast {
 }
 [data-byt-swapped="1"] > :not(.byt-swap) {
   visibility: hidden;
-  transition: visibility 0s 1.3s;
+}
+/* Pointing at the folded corner peels the page back: the filtered video
+   underneath shows as it is, with a button to bring it back. */
+[data-byt-swapped="1"]:has(.byt-swap-corner:hover) > :not(.byt-swap) {
+  visibility: visible !important;
+  filter: none !important;
+  opacity: 1 !important;
 }
 .byt-swap {
   position: absolute;
@@ -780,9 +786,10 @@ html:has(ytd-app[fullscreen]) #byt-toast {
   gap: 10px;
   color: var(--yt-spec-text-primary, #0f0f0f);
   text-decoration: none;
-  /* Where the folded corner starts and ends (the page's size decides). */
-  --byt-fold-from: 560px;
+  /* The folded corner's size; --byt-fold-peel (set by swap.js from the
+     picture's size) is how far it peels back on pointing. */
   --byt-fold-to: 30px;
+  animation: byt-fade-in 0.35s ease both;
 }
 html[dark] .byt-swap {
   color: #f1f1f1;
@@ -790,31 +797,31 @@ html[dark] .byt-swap {
 .byt-swap[data-layout="row"] {
   flex-direction: row;
   gap: 8px;
-  --byt-fold-from: 340px;
   --byt-fold-to: 22px;
 }
 /* The folded corner: one length drives both the page's cut and the green
    flap, so the flap is always the page's corner, mirrored over the fold.
-   The clip itself is animated: Firefox ignores @property in an add-on's
-   stylesheet, so an animated length would jump straight to its end. */
-@keyframes byt-fold-page {
-  from { clip-path: polygon(0 0, calc(100% - var(--byt-fold-from)) 0, 100% var(--byt-fold-from), 100% 100%, 0 100%); }
-}
-@keyframes byt-fold-flap {
-  from { clip-path: polygon(calc(100% - var(--byt-fold-from)) 0, calc(100% - var(--byt-fold-from)) var(--byt-fold-from), 100% var(--byt-fold-from)); }
-}
-.byt-swap-pic {
+   The clip-path itself changes (Firefox ignores @property in an add-on's
+   stylesheet), from --byt-fold-to at rest to --byt-fold-peel on pointing. */
+.byt-swap-box {
   position: relative;
   flex: none;
   width: 100%;
   aspect-ratio: 16 / 9;
-  clip-path: polygon(0 0, calc(100% - var(--byt-fold-to)) 0, 100% var(--byt-fold-to), 100% 100%, 0 100%);
-  animation: byt-fold-page 1.15s cubic-bezier(0.25, 0.8, 0.25, 1) backwards;
 }
-.byt-swap[data-layout="row"] .byt-swap-pic {
+.byt-swap[data-layout="row"] .byt-swap-box {
   width: auto;
   height: 100%;
   max-width: 45%;
+}
+.byt-swap-pic {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(0 0, calc(100% - var(--byt-fold-to)) 0, 100% var(--byt-fold-to), 100% 100%, 0 100%);
+  transition: clip-path 0.45s cubic-bezier(0.3, 0.8, 0.3, 1);
+}
+.byt-swap:has(.byt-swap-corner:hover) .byt-swap-pic {
+  clip-path: polygon(0 0, calc(100% - var(--byt-fold-peel, 50%)) 0, 100% var(--byt-fold-peel, 50%), 100% 100%, 0 100%);
 }
 /* !important: it carries a verdict for its badge, and scored cards are made
    position: relative by a stronger rule, which leaves it with no size. */
@@ -833,27 +840,67 @@ html[dark] .byt-swap {
   inset: 0;
   pointer-events: none;
   clip-path: polygon(calc(100% - var(--byt-fold-to)) 0, calc(100% - var(--byt-fold-to)) var(--byt-fold-to), 100% var(--byt-fold-to));
-  animation: byt-fold-flap 1.15s cubic-bezier(0.25, 0.8, 0.25, 1) backwards;
+  transition: clip-path 0.45s cubic-bezier(0.3, 0.8, 0.3, 1), opacity 0.25s ease;
   /* At rest the corner is see-through; pointing at the video brings it
      out (Tom, 2026-12-23: the solid corner was a bit too much). */
   opacity: 0.4;
-  transition: opacity 0.25s ease;
+}
+.byt-swap:has(.byt-swap-corner:hover) .byt-swap-fold {
+  clip-path: polygon(calc(100% - var(--byt-fold-peel, 50%)) 0, calc(100% - var(--byt-fold-peel, 50%)) var(--byt-fold-peel, 50%), 100% var(--byt-fold-peel, 50%));
 }
 .byt-swap:hover .byt-swap-fold,
 .byt-swap:focus-visible .byt-swap-fold {
   opacity: 0.95;
 }
-/* The flap itself: nearly clear while the page is laid down, then it
-   fades in once the video has settled. */
 .byt-swap-flap {
   position: absolute;
   inset: 0;
   background: linear-gradient(225deg, #b6f5d2 0%, #5fdc9c 45%, #2aa86c 100%);
-  animation: byt-flap-in 2.4s ease both;
 }
-@keyframes byt-flap-in {
-  0%, 55% { opacity: 0.3; }
-  100% { opacity: 1; }
+/* The corner you point at. It grows to the peeled area while you're on
+   it, so moving to the button keeps the page open. */
+.byt-swap-corner {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 4;
+  width: calc(var(--byt-fold-to) + 14px);
+  height: calc(var(--byt-fold-to) + 14px);
+  cursor: pointer;
+}
+.byt-swap-corner:hover {
+  width: var(--byt-fold-peel, 50%);
+  height: var(--byt-fold-peel, 50%);
+}
+.byt-swap-back {
+  all: unset;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(10, 40, 25, 0.88);
+  box-shadow: 0 0 0 1px rgba(110, 231, 160, 0.55);
+  color: #b6f5d2;
+  font: 500 1.2rem/1.5 "Roboto", "Arial", sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s 0.15s;
+}
+.byt-swap[data-layout="row"] .byt-swap-back {
+  top: 4px;
+  right: 4px;
+  padding: 3px 8px;
+  font-size: 1.1rem;
+}
+.byt-swap-corner:hover .byt-swap-back {
+  opacity: 1;
+}
+.byt-swap-back:hover,
+.byt-swap-back:focus-visible {
+  background: #1f7a4c;
+  color: #fff;
 }
 /* The badge's menu is taller than the picture: nothing cuts it while open. */
 .byt-swap:has(.byt-menu) {
@@ -865,10 +912,6 @@ html[dark] .byt-swap {
 }
 .byt-swap:has(.byt-menu) .byt-swap-thumb {
   overflow: visible;
-}
-/* The title fades in as the page settles. */
-.byt-swap-text {
-  animation: byt-fade-in 0.6s 0.55s ease both;
 }
 .byt-swap-thumb img {
   border-radius: inherit;
@@ -916,45 +959,12 @@ html[dark] .byt-swap-meta {
   color: #aaa;
 }
 /* What it replaced: a strip on the picture, only when you point at it. */
-.byt-swap-note {
-  border-radius: inherit;
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 6px 8px;
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.85) 35%);
-  color: #ddd;
-  font: 400 1.2rem/1.6rem "Roboto", "Arial", sans-serif;
-  display: flex;
-  white-space: nowrap;
-  opacity: 0;
-  transition: opacity 0.2s;
-}
-/* The reason is cut short when it is long, never the button. */
-.byt-swap-why {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.byt-swap:hover .byt-swap-note,
-.byt-swap:focus-visible .byt-swap-note {
-  opacity: 1;
-}
-.byt-swap-show {
-  all: unset;
-  flex: none;
-  margin-left: 6px;
-  text-decoration: underline;
-  cursor: pointer;
-}
 @media (prefers-reduced-motion: reduce) {
-  .byt-swap-flap,
+  .byt-swap,
   .byt-swap-pic,
-  .byt-swap-fold,
-  .byt-swap-text {
-    animation-duration: 0.01s;
-    animation-delay: 0s;
+  .byt-swap-fold {
+    animation: none;
+    transition: none;
   }
 }
 
