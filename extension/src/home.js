@@ -114,7 +114,7 @@
   let loading = null;
   // View state lives for the tab, so going to a video and back keeps it.
   const state = Object.assign(
-    { view: "home", source: "mine", filter: "all", goal: "", sub: "", artist: "", mkind: "", since: "any", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
+    { view: "home", source: "mine", filter: "all", goal: "", sub: "", artist: "", mkind: "", since: "any", timeBy: "shown", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
     JSON.parse(sessionStorage.getItem("byt-home") || "{}")
   );
   // A filter from before the categories changed (deep dives, gaming).
@@ -224,9 +224,15 @@
     if (since === "6h") return Date.now() - 6 * 3600e3;
     return 0;
   }
+  // What the switch counts from (Tom picked "A · Word in front",
+  // 2026-12-23): when YouTube last showed you the video (lastSeen, which
+  // every sighting updates), or when it came out (uploadedAt). Everyone's
+  // list was never shown to you, so there it's always "Uploaded".
+  const byShown = () => state.timeBy !== "uploaded" && !everyoneOn();
   function inTime(it) {
     if (!sinceOk() || state.since === "any") return true;
-    return typeof it.uploadedAt === "number" && it.uploadedAt >= sinceStart();
+    const at = byShown() ? it.lastSeen : it.uploadedAt;
+    return typeof at === "number" && at >= sinceStart();
   }
   function onGoal(it) {
     return inTime(it) && onPick(it);
@@ -632,9 +638,9 @@
       const nav = document.querySelector(`#${ROOT_ID} .byt-home-since`);
       if (nav) BYT_UI.springThumb(nav, "home-since");
     });
-    return h(
+    const nav = h(
       "nav",
-      { className: "byt-home-since", "aria-label": "When the video came out" },
+      { className: "byt-home-since", "aria-label": byShown() ? "When YouTube showed you the video" : "When the video came out" },
       SINCE.map((x) =>
         h(
           "button",
@@ -642,7 +648,7 @@
             type: "button",
             className: `byt-home-tab${now === x.key ? " on" : ""}`,
             "aria-pressed": String(now === x.key),
-            title: x.key === "any" ? "Videos from any time" : `Videos that came out ${x.key === "today" ? "today" : `in ${x.words}`}`,
+            title: x.key === "any" ? "Videos from any time" : `Videos ${byShown() ? "YouTube showed you" : "that came out"} ${x.key === "today" ? "today" : `in ${x.words}`}`,
             onclick: () => {
               if (now === x.key) return;
               Object.assign(state, { since: x.key, shown: PAGE });
@@ -654,9 +660,71 @@
         )
       )
     );
+    if (everyoneOn()) return nav;
+    return h("div", { className: "byt-home-since-wrap" }, timeByWord(), nav);
+  }
+  // The word in front of the switch: click it to pick what the time means.
+  const TIME_BY = [
+    { key: "shown", label: "Shown to you", note: "When YouTube last put it in front of you" },
+    { key: "uploaded", label: "Uploaded", note: "When the video came out" },
+  ];
+  function timeByWord() {
+    const now = byShown() ? "shown" : "uploaded";
+    const wrap = h("span", { className: "byt-home-timeby" });
+    const close = () => {
+      wrap.classList.remove("open");
+      document.removeEventListener("pointerdown", outside, true);
+    };
+    const outside = (e) => {
+      if (!wrap.contains(e.target)) close();
+    };
+    wrap.append(
+      h(
+        "button",
+        {
+          type: "button",
+          className: "byt-home-timeby-word",
+          "aria-haspopup": "menu",
+          title: "What the time means. Click to change it.",
+          onclick: () => {
+            if (wrap.classList.toggle("open")) document.addEventListener("pointerdown", outside, true);
+            else close();
+          },
+        },
+        TIME_BY.find((x) => x.key === now).label,
+        h("span", { className: "byt-home-timeby-arrows", "aria-hidden": "true" }, "⇅")
+      ),
+      h(
+        "div",
+        { className: "byt-home-timeby-menu", role: "menu" },
+        TIME_BY.map((x) =>
+          h(
+            "button",
+            {
+              type: "button",
+              role: "menuitemradio",
+              "aria-checked": String(now === x.key),
+              className: now === x.key ? "on" : "",
+              onclick: () => {
+                close();
+                if (now === x.key) return;
+                Object.assign(state, { timeBy: x.key, shown: PAGE });
+                saveState();
+                render();
+              },
+            },
+            x.label,
+            h("small", null, x.note)
+          )
+        )
+      )
+    );
+    return wrap;
   }
   const sinceOf = () => SINCE.find((x) => x.key === state.since) || SINCE[0];
-  const timeWords = () => (state.since === "any" || !sinceOk() ? "" : state.since === "today" ? " from today" : ` from ${sinceOf().words}`);
+  // "shown to you today", "uploaded in the last 6 hours"
+  const timePhrase = () => `${byShown() ? "shown to you" : "uploaded"} ${state.since === "today" ? "today" : `in ${sinceOf().words}`}`;
+  const timeWords = () => (state.since === "any" || !sinceOk() ? "" : ` ${timePhrase()}`);
   // The next wider window, for "Show today instead". Before noon "today" is
   // shorter than 12 hours, and before six shorter than 6.
   function wider() {
@@ -801,7 +869,7 @@
   };
   function drawPicks() {
     const ok = (it) => !hiddenByYou(it) && musicOk(it) && onGoal(it) && kind(it) !== "junk" && (musicOnly() || !isWatched(it));
-    const key = `${state.source}|${state.goal}|${state.sub}|${state.artist}|${state.mkind}|${state.since}|${settings.musicMode}`;
+    const key = `${state.source}|${state.goal}|${state.sub}|${state.artist}|${state.mkind}|${state.since}|${byShown()}|${settings.musicMode}`;
     if (drawn && drawn.key === key) {
       const kept = drawn.ids.map((id) => items.find((it) => it.id === id)).filter((it) => it && ok(it));
       if (kept.length >= Math.min(3, drawn.ids.length)) return kept;
@@ -891,7 +959,7 @@
   function sinceNote(n) {
     if (state.since === "any" || !sinceOk()) return null;
     const w = wider();
-    const say = n ? `Only ${n} good video${n === 1 ? "" : "s"} ${state.since === "today" ? "from today" : `from ${sinceOf().words}`}.` : `Nothing good ${state.since === "today" ? "from today" : `from ${sinceOf().words}`} yet.`;
+    const say = n ? `Only ${n} good video${n === 1 ? "" : "s"} ${timePhrase()}.` : `Nothing good ${timePhrase()} yet.`;
     return h(
       "div",
       { className: "byt-home-since-note" },
@@ -1334,7 +1402,7 @@
         "div",
         { className: "byt-home-fresh" },
         h("h2", null, "Fresh from YouTube"),
-        h("span", { className: "byt-home-note" }, state.since !== "any" && sinceOk() ? `Filtered as usual, and only videos${timeWords()}.` : "Filtered as usual. Everything here is sorted into your shelves.")
+        h("span", { className: "byt-home-note" }, state.since !== "any" && sinceOk() ? byShown() ? "Filtered as usual. All of it is being shown to you now." : `Filtered as usual, and only videos${timeWords()}.` : "Filtered as usual. Everything here is sorted into your shelves.")
       )
     );
     if (root) root.replaceWith(fresh);
@@ -1567,7 +1635,9 @@
   let feedTimer = 0;
   function timeFeed() {
     feedTimer = 0;
-    const on = onHome() && !state.feedOnly && state.since !== "any" && sinceOk();
+    // Everything in the feed is being shown to you right now, so only
+    // "Uploaded" filters it.
+    const on = onHome() && !state.feedOnly && state.since !== "any" && sinceOk() && !byShown();
     const start = on ? sinceStart() : 0;
     const parse = globalThis.BYT_LIBRARY && BYT_LIBRARY.parseAge;
     const cards = document.querySelectorAll(FEED_CARDS);

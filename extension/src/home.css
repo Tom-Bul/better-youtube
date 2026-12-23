@@ -1324,3 +1324,109 @@ html.byt-myhome #byt-feed-more {
 html.byt-feed-stop ytd-browse[page-subtype="home"] ytd-continuation-item-renderer {
   display: none !important;
 }
+
+/* The word in front of the time switch: "Shown to you" or "Uploaded"
+   (Tom picked "A · Word in front", 2026-12-23). */
+.byt-home-since-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.byt-home-timeby {
+  position: relative;
+}
+.byt-home-timeby-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px dashed rgba(143, 240, 196, 0.45);
+  background: rgba(143, 240, 196, 0.08);
+  color: #8ff0c4;
+  font: inherit;
+  font-size: 1.4rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.byt-home-timeby-word:hover,
+.byt-home-timeby.open .byt-home-timeby-word {
+  background: rgba(143, 240, 196, 0.14);
+  border-color: rgba(143, 240, 196, 0.7);
+}
+.byt-home-timeby-arrows {
+  font-size: 1.2rem;
+  opacity: 0.8;
+}
+.byt-home-timeby-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 260px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #10211a;
+  border: 1px solid #2a4a3b;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px) scale(0.98);
+  transform-origin: top right;
+  transition: opacity 0.15s, transform 0.25s var(--byt-spring, ease), visibility 0s 0.15s;
+}
+.byt-home-timeby.open .byt-home-timeby-menu {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 0.15s, transform 0.25s var(--byt-spring, ease);
+}
+.byt-home-timeby-menu button {
+  display: block;
+  text-align: left;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #e8f2ec;
+  font: inherit;
+  font-size: 1.4rem;
+  cursor: pointer;
+}
+.byt-home-timeby-menu button:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.byt-home-timeby-menu button.on {
+  background: rgba(143, 240, 196, 0.12);
+  color: #8ff0c4;
+}
+.byt-home-timeby-menu small {
+  display: block;
+  margin-top: 2px;
+  color: #8aa69a;
+  font-size: 1.2rem;
+}
+html.byt-music-only .byt-home-timeby-word {
+  color: #c9a8ff;
+  border-color: rgba(201, 168, 255, 0.45);
+  background: rgba(201, 168, 255, 0.08);
+}
+html.byt-music-only .byt-home-timeby-menu {
+  background: #1a1028;
+  border-color: #3a2a55;
+}
+html.byt-music-only .byt-home-timeby-menu button.on {
+  background: rgba(201, 168, 255, 0.14);
+  color: #c9a8ff;
+}
+@media (prefers-reduced-motion: reduce) {
+  html .byt-home-timeby-menu {
+    transition: none;
+  }
+}
