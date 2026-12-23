@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS invites (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, code TEXT NOT NULL UNIQUE, made INTEGER NOT NULL, off INTEGER
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS written (day TEXT, sprout TEXT, n INTEGER NOT NULL, PRIMARY KEY (day, sprout)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS list (id INTEGER PRIMARY KEY, version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS removed_videos (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS removed_channels (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS removed_sprouts (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
@@ -68,6 +69,13 @@ export class Store extends DurableObject {
       this.sql.exec("ALTER TABLE sprouts ADD COLUMN invite TEXT"); // null: joined with JOIN_CODE
       this.sql.exec("ALTER TABLE removed_sprouts ADD COLUMN invite TEXT"); // null: removed by hand
     });
+    // Goes up with every change to `videos`, so a Sprout can ask whether
+    // anything is new without reading the list. It starts at the time, so a
+    // number never comes back with another list.
+    this.upgrade("the list has a version", () => {
+      this.sql.exec("INSERT INTO list (id, version) VALUES (1, ?)", Date.now());
+    });
+    this.changed = false; // did this change touch `videos`?
     // Kept while this object is awake, to read less.
     this.pages = new Map(); // answers of best(), until something changes
     this.sizes = new Map(); // how many rows a Sprout has
@@ -104,7 +112,23 @@ export class Store extends DurableObject {
   // Every change to the list goes through here.
   change(work) {
     this.pages.clear();
-    return this.ctx.storage.transactionSync(work);
+    this.changed = false;
+    return this.ctx.storage.transactionSync(() => {
+      const result = work();
+      if (this.changed) this.sql.exec("UPDATE list SET version = version + 1");
+      return result;
+    });
+  }
+
+  version() {
+    return this.sql.exec("SELECT version FROM list").one().version;
+  }
+
+  // Writes to what everybody sees.
+  show(query, ...args) {
+    const n = this.write(query, ...args);
+    if (n) this.changed = true;
+    return n;
   }
 
   known(sprout) {
@@ -180,9 +204,9 @@ export class Store extends DurableObject {
     const good = rows.filter((r) => r.score > 0).length;
     const gone = good ? 0 : this.write("DELETE FROM scores WHERE id = ? AND score = 0", id);
     if (!good || b.score === 0 || this.has("removed_videos", id) || this.has("removed_channels", b.channel)) {
-      return gone + this.write("DELETE FROM videos WHERE id = ?", id);
+      return gone + this.show("DELETE FROM videos WHERE id = ?", id);
     }
-    return this.write(
+    return this.show(
       `INSERT INTO videos (id, ${SHOWN.join(", ")}) VALUES (?, ${SHOWN.map(() => "?").join(", ")})
        ON CONFLICT (id) DO UPDATE SET ${replace(SHOWN)} WHERE ${differs("videos", SHOWN)}`,
       id, ...SHOWN.map((f) => (f === "sprouts" ? good : b[f]))
@@ -223,7 +247,7 @@ export class Store extends DurableObject {
       : this.sql.exec("SELECT * FROM videos ORDER BY score DESC, id LIMIT ?", limit + 1).toArray();
     const more = rows.length > limit;
     const videos = rows.slice(0, limit).map((r) => ({ ...r, themes: JSON.parse(r.themes) }));
-    return { videos, more, people: this.people() };
+    return { videos, more, people: this.people(), version: this.version() };
   }
 
   people() {

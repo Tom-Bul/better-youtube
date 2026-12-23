@@ -1,7 +1,9 @@
 // Sprout's shared list. Four requests, all JSON:
 //   POST /v1/join    { token, code }     a Sprout may read and share from now on.
 //                                        The code is JOIN_CODE or a friend's own
-//   POST /v1/videos  { token, after }    everyone's good videos, best first
+//   POST /v1/videos  { token, after }    everyone's good videos, best first.
+//                                        With { have: version }: only when
+//                                        the list changed since that answer
 //   POST /v1/scores  { token, videos }   up to 100 good videos (6+)
 //   POST /v1/forget  { token }           delete all this Sprout sent
 //
@@ -84,9 +86,9 @@ function showPage(html) {
 }
 
 async function page(store, after) {
-  const { videos, more, people } = await store.best({ limit: PAGE, after });
+  const { videos, more, people, version } = await store.best({ limit: PAGE, after });
   const last = videos.at(-1);
-  return { videos, people, next: more ? `${last.score}.${last.id}` : null };
+  return { videos, people, version, next: more ? `${last.score}.${last.id}` : null };
 }
 
 async function admin(action, body, env, store) {
@@ -163,6 +165,7 @@ async function answer(request, env, url) {
     if (!(await store.known(sprout))) return reply({ error: "not joined" }, 403);
     const after = cursor(body.after);
     if (body.after && !after) return reply({ error: "bad cursor" }, 400);
+    if (!after && Number.isInteger(body.have) && body.have === (await store.version())) return reply({ same: true, version: body.have });
     return reply(await page(store, after));
   }
   if (url.pathname === "/v1/scores") {
