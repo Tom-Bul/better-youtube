@@ -7,6 +7,36 @@
 
 (function () {
   const ROOT_ID = "byt-home";
+  // Boot cover: on a refresh of your Sprout page, YouTube's own page would
+  // show for a moment first. Settings load too late to know, so the last
+  // known "Sprout page on" is kept in this site's localStorage and the
+  // cover (home.css) goes up right away; it fades once the page is drawn,
+  // and after 5 s at the latest.
+  const BOOT_KEY = "byt-myhome";
+  let bootTimer = 0;
+  try {
+    if (location.pathname === "/" && localStorage.getItem(BOOT_KEY) === "1") {
+      document.documentElement.classList.add("byt-booting");
+      bootTimer = setTimeout(bootDone, 5000);
+    }
+  } catch (e) {
+    /* storage blocked: no cover, YouTube shows first as before */
+  }
+  function bootDone() {
+    const html = document.documentElement;
+    clearTimeout(bootTimer);
+    if (!html.classList.contains("byt-booting") || html.classList.contains("byt-boot-done")) return;
+    html.classList.add("byt-boot-done");
+    setTimeout(() => html.classList.remove("byt-booting", "byt-boot-done"), 400);
+  }
+  function rememberHome(on) {
+    try {
+      localStorage.setItem(BOOT_KEY, on ? "1" : "0");
+    } catch (e) {
+      /* fine */
+    }
+  }
+  let settingsReady = false;
   const SHELVES = [
     { key: "learn", title: "Learn", note: "Understand how something works", test: (it) => kind(it) === "learn" },
     { key: "make", title: "Make", note: "See how it's done, and try it", test: (it) => kind(it) === "make" },
@@ -637,9 +667,23 @@
         )
       );
     }
+    // Sharing stopped by itself: say so, or it looks as if nothing new comes.
+    const st = everyone.status;
+    const stopped = everyoneOn() && st && st.joined && !st.on && st.error === "permission taken back";
     // Early days: only you have shared so far.
-    const early =
-      everyoneOn() && everyone.people <= 1
+    const early = stopped
+      ? h(
+          "div",
+          { className: "byt-home-early" },
+          h("span", { className: "byt-home-early-ic" }, sprout()),
+          h(
+            "span",
+            null,
+            h("b", null, "Your new videos aren't being shared"),
+            h("span", null, "Firefox needs your OK again, which happens after an update. Click Sprout's icon in the toolbar and turn on “Share good videos”.")
+          )
+        )
+      : everyoneOn() && everyone.people <= 1
         ? h(
             "div",
             { className: "byt-home-early" },
@@ -903,6 +947,8 @@
     if (!active) {
       if (root) root.remove();
       ensureButton();
+      // Not going to show the Sprout page after all: lift the cover.
+      if (settingsReady && !(onHome() && !state.feedOnly)) bootDone();
       return;
     }
     // YouTube's feed keeps loading below, filtered, so new videos keep
@@ -934,6 +980,7 @@
     if (!onHome()) return render();
     await load(force);
     render();
+    if (document.getElementById(ROOT_ID)) requestAnimationFrame(bootDone);
   }
 
   // A "My page" button next to the YouTube logo, on every page, so the
@@ -1149,7 +1196,10 @@
     const next = { ...settings };
     for (const [key, change] of Object.entries(changes)) next[key] = change.newValue;
     settings = BYT.withDefaults(next);
-    if ("myHome" in changes) show(true);
+    if ("myHome" in changes) {
+      rememberHome(settings.myHome);
+      show(true);
+    }
     if ("musicMode" in changes) {
       syncMusic();
       if (document.getElementById(ROOT_ID)) render();
@@ -1158,6 +1208,8 @@
 
   browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
     settings = BYT.withDefaults(stored);
+    settingsReady = true;
+    rememberHome(settings.myHome);
     syncMusic();
     ensureMusicSwitch();
     show(true);

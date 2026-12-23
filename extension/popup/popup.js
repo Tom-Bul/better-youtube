@@ -287,7 +287,7 @@ const SHARE_ERRORS = {
   "enough for today": "You've shared as much as fits in one day. The rest goes out tomorrow.",
   busy: "The shared list is taking a break. It'll try again on its own.",
   "slow down": "Too many tries at once. Wait a few minutes and try again.",
-  "permission taken back": "Sharing stopped because the permission was taken back in Firefox. Turn it on again to share.",
+  "permission taken back": "Sharing has stopped: Firefox needs your OK again. That happens after an update too. Turn the switch on to go on sharing.",
 };
 const sayShareError = (code) => SHARE_ERRORS[code] || "Something went wrong with sharing. It'll try again on its own.";
 let shareJoined = false;
