@@ -1013,3 +1013,42 @@ html.byt-myhome #byt-home .byt-home-shelf > header {
   outline: 2px solid #6ee7a0;
   outline-offset: 2px;
 }
+
+/* ---------- Boot cover ----------
+   On a refresh of your Sprout page, YouTube's own page would flash for a
+   moment before Sprout draws. home.js puts this cover up at the very
+   start (only when your Sprout page is on) and fades it out as soon as
+   the page is drawn: a sprout grows on the page's own dark green. */
+html.byt-booting::after {
+  content: "Sprout";
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding-top: 118px;
+  font: 700 22px/1 "YouTube Sans", "Roboto", "Arial", sans-serif;
+  letter-spacing: -0.01em;
+  color: #e8f3ee;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cstyle%3Epath{transform-box:fill-box}.s{fill:none;stroke:%236ee7a0;stroke-width:1.7;stroke-linecap:round;stroke-dasharray:9;stroke-dashoffset:9;animation:g .45s .1s ease-out forwards}.l{fill:%236ee7a0;opacity:0;animation:u .6s cubic-bezier(.34,1.4,.64,1) forwards}.r{transform-origin:0% 100%;animation-delay:.4s}.k{transform-origin:100% 100%;animation-delay:.55s}%40keyframes g{to{stroke-dashoffset:0}}%40keyframes u{from{opacity:0;transform:scale(.15)}to{opacity:1;transform:scale(1)}}%3C/style%3E%3Cpath class='s' d='M12 21v-8.5'/%3E%3Cpath class='l r' d='M12 12.5C12 8 15 5 20.5 4.5 20.5 9.5 17 12.5 12 12.5z'/%3E%3Cpath class='l k' d='M12 15c0-3.6-2.6-6-7.5-6.2C4.5 12.6 7.2 15 12 15z'/%3E%3C/svg%3E") center calc(50% - 26px) / 76px 76px no-repeat,
+    radial-gradient(60% 70% at 12% 10%, rgba(110, 231, 160, 0.16), transparent 70%),
+    radial-gradient(50% 60% at 88% 0%, rgba(56, 189, 190, 0.13), transparent 70%),
+    #08140f;
+  animation: byt-boot-word 0.45s 0.5s ease both;
+  transition: opacity 0.35s ease;
+}
+html.byt-booting.byt-boot-done::after {
+  opacity: 0;
+  pointer-events: none;
+}
+@keyframes byt-boot-word {
+  from { color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.byt-booting::after {
+    animation: none;
+  }
+}
