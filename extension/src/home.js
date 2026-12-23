@@ -240,6 +240,12 @@
   const everyoneOn = () => shareOk && state.source === "everyone";
 
   // ---------- Cards ----------
+  // Who shared a video on the Everyone side. Nothing when it's only you.
+  function sharedBy(it) {
+    const others = (it.by || 1) - (it.sentByYou ? 1 : 0);
+    if (it.sentByYou) return others > 0 ? `you and ${others} other${others === 1 ? "" : "s"}` : "";
+    return others === 1 ? "from 1 other Sprout" : `${others} Sprouts`;
+  }
   function card(it) {
     const href = `/watch?v=${encodeURIComponent(it.id)}`;
     const share = watchedShare(it);
@@ -256,16 +262,7 @@
       share > 0.02 ? h("span", { className: "byt-home-progress", style: `width:${Math.round(share * 100)}%` }) : null
     );
     const meta = [it.channel, it.viewsText, it.ageText].filter(Boolean).join(" · ");
-    // On the Everyone side: how many Sprouts scored it, and whether it's
-    // in your own library too.
-    const who = everyoneOn()
-      ? h(
-          "div",
-          { className: "byt-home-meta byt-home-who" },
-          it.mine && (everyone.people <= 1 || !(it.by > 1)) ? "only you so far" : it.by > 1 ? `scored by ${it.by} Sprouts` : "scored by 1 Sprout",
-          it.mine && everyone.people > 1 ? h("b", null, " · also in yours") : null
-        )
-      : null;
+    const who = everyoneOn() ? sharedBy(it) : "";
     const el = h(
       "div",
       {
@@ -282,7 +279,7 @@
       thumb,
       h("a", { className: "byt-home-title", href, title: it.title || "" }, it.title || "Untitled video"),
       h("div", { className: "byt-home-meta" }, meta, isWatched(it) ? h("span", { className: "byt-home-watched" }, " · watched") : null),
-      who
+      who ? h("div", { className: "byt-home-meta byt-home-who" }, who) : null
     );
     if (it.verdict) BYT_UI.renderBadge(el, it.verdict);
     return el;
@@ -795,7 +792,7 @@
             h("span", null, "Firefox needs your OK again, which happens after an update. Click Sprout's icon in the toolbar and turn on “Share good videos”.")
           )
         )
-      : everyoneOn() && everyone.people <= 1
+      : everyoneOn() && onlyYou()
         ? h(
             "div",
             { className: "byt-home-early" },
@@ -804,13 +801,14 @@
               "span",
               null,
               h("b", null, "You're the first one here"),
-              h("span", null, "Everyone's picks grow as more people use Sprout. Until then this side shows your own shared videos, marked “only you so far”.")
+              h("span", null, "Everyone's picks grow as more people use Sprout. Until then this side shows your own shared videos.")
             )
           )
         : null;
     return h("div", null, early, top, shelves);
   }
   const notJoined = () => everyone.error === "not joined";
+  const onlyYou = () => everyone.people <= 1 && everyone.items.every((it) => it.sentByYou);
   const sharing = () => !!(everyone.status && everyone.status.on && everyone.status.joined);
   // Sharing is on, but nothing is on the list yet.
   function sayComing({ waiting, nextAt, checking }) {
@@ -978,6 +976,8 @@
         ? "Couldn't reach everyone's videos right now. Your own are one click away."
         : everyone.people > 1
           ? `${items.length} videos shared by ${everyone.people} Sprouts. Best scores first.`
+          : !onlyYou()
+            ? `${items.length} video${items.length === 1 ? "" : "s"} from 1 other Sprout. Yours join in once you share.`
           : items.length > 1
             ? `${items.length} videos here so far, all shared by you.`
             : "Right now it's only you. Your scores are the first ones here.";
@@ -1361,13 +1361,16 @@
 
   browser.storage.onChanged.addListener(async (all, area) => {
     const changes = area === "local" ? BYT_ACCOUNT.changes(all) : all;
-    // Your videos just went out while you look at the list.
-    const list = area === "local" && changes.shared && changes.shared.newValue;
+    // A newer list came in, or your videos just went out, while you look.
+    const list = area === "local" && "shared" in changes;
     const joined = area === "local" && changes.share && changes.share.newValue && changes.share.newValue.joined && notJoined();
-    if (((list && list.stale) || joined) && everyoneOn() && document.getElementById(ROOT_ID)) {
+    if ((list || joined) && everyoneOn() && document.getElementById(ROOT_ID)) {
+      // Drawn again only when there's something new to see.
+      const seen = () => JSON.stringify([everyone.error, everyone.people, everyone.items.map((it) => [it.id, it.verdict, it.by, it.sentByYou])]);
+      const before = seen();
       await loadShared(false);
       useSource();
-      render();
+      if (joined || seen() !== before) render();
     }
     if (area !== "sync") return;
     const next = { ...settings };

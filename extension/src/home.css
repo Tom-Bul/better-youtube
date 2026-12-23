@@ -1063,13 +1063,6 @@ html.byt-myhome #byt-home .byt-home-picks-side .byt-home-title {
   stroke-width: 2;
   stroke-linecap: round;
 }
-.byt-home-who b {
-  color: var(--byt-accent, #2e9e5b);
-  font-weight: 600;
-}
-html.byt-myhome .byt-home-who b {
-  color: #6ee7a0;
-}
 .byt-home-early {
   display: flex;
   gap: 14px;
