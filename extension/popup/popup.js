@@ -17,17 +17,20 @@ const MODE_HINT = {
   blur: "Blurred with the reason shown. Click one to see it anyway.",
 };
 
+// Setup commands differ on Windows (PowerShell) and the Mac (Terminal).
+const WINDOWS = /Win/i.test(navigator.platform || navigator.userAgent);
+const SHELL = WINDOWS ? "PowerShell" : "Terminal";
 const PROBLEMS = {
   offline: () => ({
-    text: "Ollama isn't running, so only the fast rules are filtering. Open the Ollama app on your Mac and Sprout picks it up by itself.",
+    text: "Ollama isn't running, so only the fast rules are filtering. Open the Ollama app and Sprout picks it up by itself.",
   }),
   ollama: () => ({ text: "Ollama answered with an error. Quit and reopen the Ollama app." }),
   origin: () => ({
-    text: "Ollama is blocking the extension. Paste this in Terminal, then quit and reopen Ollama:",
-    command: 'launchctl setenv OLLAMA_ORIGINS "moz-extension://*"',
+    text: `Ollama is blocking the extension. Paste this in ${SHELL}, then quit Ollama${WINDOWS ? " from the taskbar" : ""} and open it again:`,
+    command: WINDOWS ? 'setx OLLAMA_ORIGINS "moz-extension://*"' : 'launchctl setenv OLLAMA_ORIGINS "moz-extension://*"',
   }),
   model: (s) => ({
-    text: "The AI model isn't downloaded yet. Paste this in Terminal (it's about 3 GB):",
+    text: `The AI model isn't downloaded yet. Paste this in ${SHELL} (about a 4 GB download):`,
     command: `ollama pull ${s.model}`,
   }),
 };
@@ -54,7 +57,7 @@ async function showStatus(settings) {
   try {
     const s = await browser.runtime.sendMessage({ type: "status" });
     if (s.ok) {
-      setStatus("ok", "Scout is sorting videos, on your Mac");
+      setStatus("ok", "Scout is sorting videos, on this computer");
       showProblem(null);
     } else {
       setStatus("bad", "AI not connected, rules only");
@@ -139,6 +142,8 @@ browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
   $("myHome").checked = settings.myHome;
   $("myHome").addEventListener("change", (e) => save("myHome", e.target.checked));
 
+  $("swapFiltered").checked = settings.swapFiltered;
+  $("swapFiltered").addEventListener("change", (e) => save("swapFiltered", e.target.checked));
   $("showScores").checked = settings.showScores;
   $("showScores").addEventListener("change", (e) => save("showScores", e.target.checked));
 
@@ -278,8 +283,11 @@ const SHARE_ERRORS = {
   "no permission": "Sharing needs your OK in Firefox's prompt. Turn the switch on again to see it.",
   "not joined": "Type the join code first.",
   removed: "This Sprout was taken off the shared list, so it can't see or share videos there.",
+  "code used up": "This join code is already in use on 5 Sprouts. Ask for a new one.",
+  "enough for today": "You've shared as much as fits in one day. The rest goes out tomorrow.",
+  busy: "The shared list is taking a break. It'll try again on its own.",
   "slow down": "Too many tries at once. Wait a few minutes and try again.",
-  "permission taken back": "Sharing stopped because the permission was taken back in Firefox. Turn it on again to share.",
+  "permission taken back": "Sharing has stopped: Firefox needs your OK again. That happens after an update too. Turn the switch on to go on sharing.",
 };
 const sayShareError = (code) => SHARE_ERRORS[code] || "Something went wrong with sharing. It'll try again on its own.";
 let shareJoined = false;

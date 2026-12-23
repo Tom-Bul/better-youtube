@@ -262,6 +262,17 @@ test("taking the permission back in Firefox stops sharing", async () => {
   assert.strictEqual((await app.send("shareSet", { on: true, code: "right code" })).error, "no permission");
 });
 
+test("an update that drops Firefox's permission is noticed at once, and one switch brings sharing back", async () => {
+  const local = { "lib:a": lib("a"), "nt:a": { ...learn, level: 2 }, share: { on: true, joined: true, token: "f".repeat(64) } };
+  const app = start({ local, consent: [] });
+  const s = await app.send("shareStatus");
+  assert.deepStrictEqual([s.on, s.joined, s.error], [false, true, "permission taken back"]);
+  app.data.list = ["websiteContent", "browsingActivity"];
+  assert.strictEqual((await app.send("shareSet", { on: true, code: "" })).ok, true); // no code needed
+  await until(() => app.list.size === 1);
+  assert.strictEqual((await app.send("shareStatus")).error, null);
+});
+
 test("sharing starts even when Firefox's prompt closed the panel", async () => {
   const app = start({ consent: [] });
   await app.send("shareSet", { on: true, code: "right code", waitForPermission: true });
@@ -308,6 +319,62 @@ test("offline, the last list is still shown", async () => {
   app.net.down = true;
   const again = await app.send("sharedVideos", { force: true });
   assert.deepStrictEqual([again.ok, again.items.length, again.error], [true, 1, "offline"]);
+});
+
+test("on YouTube the shared list is a first guess, and the server isn't told which videos you see", async () => {
+  const entry = (id, more) => ({ id, title: id, channel: "C", score: 9, kind: "make", quality: "high", goal: "engineering", themes: ["bridges"], level: 2, ...more });
+  const on = { joined: true, token: "f".repeat(64) };
+  const shared = { at: Date.now(), people: 2, videos: ["new", "own", "hidden"].map((id) => entry(id)) };
+  const local = { share: on, shared, "s6:own": { ...learn }, "s6:hidden": { score: 1, user: "hide" } };
+  const app = start({ local });
+  const look = (ids, where = app) => where.send("lookup", { videos: ids.map((id) => ({ id, title: `Title ${id}`, channel: "Someone" })) });
+  const { quick, verdicts } = await look(["new", "own", "hidden", "unknown"]);
+  assert.deepStrictEqual(quick.new, { score: 9, kind: "make", quality: "high", goals: ["engineering"], themes: ["bridges"], quick: "shared" });
+  assert.deepStrictEqual([verdicts.own.kind, verdicts.hidden.user, "own" in quick, "hidden" in quick], ["learn", "hide", false, false]);
+  assert.ok(!quick.unknown || quick.unknown.quick !== "shared");
+  assert.ok(!("s6:new" in local), "a guess isn't saved as your score");
+  assert.strictEqual(app.requests.length, 0);
+  // Your own AI's answer is what's kept.
+  const { verdicts: scored } = await app.send("classify", { videos: [{ id: "new", title: "Title new", channel: "Someone" }] });
+  assert.deepStrictEqual([scored.new.kind, scored.new.quick, local["s6:new"].score], ["learn", undefined, 7]);
+
+  // − and + count from the score you saw.
+  local.shared.videos.push(entry("seen"));
+  const other = start({ local: { share: on, shared: local.shared } });
+  await other.send("adjust", { action: "nudge", delta: -1, video: { id: "seen", title: "Title seen", channel: "Someone" } });
+  assert.deepStrictEqual([other.local["s6:seen"].score, other.local["s6:seen"].kind, other.local["s6:seen"].quick], [8, "make", undefined]);
+
+  // Six hours later the whole list is fetched, for the next page.
+  const later = start({ local: { share: on, shared: { ...shared, at: Date.now() - 7 * 3600e3 } } });
+  later.list.set("fresh", entry("fresh"));
+  assert.strictEqual((await look(["new"], later)).quick.new.quick, "shared");
+  await until(async () => ((await look(["fresh"], later)).quick.fresh || {}).quick === "shared");
+  assert.deepStrictEqual(later.requests.map((r) => [r.where, Object.keys(r.body)]), [["videos", ["token"]]]);
+  // Not joined, or thrown out: nothing from the list.
+  const out = start({ local: { shared } });
+  assert.ok(((await look(["new"], out)).quick.new || {}).quick !== "shared");
+  later.net.unknown = true;
+  await later.send("sharedVideos", { force: true });
+  assert.ok(((await look(["fresh"], later)).quick.fresh || {}).quick !== "shared");
+});
+
+test("when the server has had enough for today, the rest waits for tomorrow", async () => {
+  const app = start({ local: { "lib:a": lib("a"), "nt:a": { ...learn, level: 2 }, share: { on: true, joined: true, token: "f".repeat(64) } } });
+  const real = app.context.fetch;
+  let asked = 0;
+  app.context.fetch = async (url, init) => {
+    if (!String(url).endsWith("/scores")) return real(url, init);
+    asked++;
+    return { ok: false, status: 429, json: async () => ({ error: "enough for today" }) };
+  };
+  await app.context.BYT_SHARE_SEND();
+  await app.context.BYT_SHARE_SEND();
+  assert.strictEqual(asked, 1);
+  assert.deepStrictEqual([app.local.share.error, app.local.share.on, app.data.alarms.share], ["enough for today", true, undefined]);
+  app.local.shareRun.day = "2020-01-01"; // the next day
+  app.context.fetch = real;
+  await app.context.BYT_SHARE_SEND();
+  assert.strictEqual(app.list.size, 1);
 });
 
 // server/ is on main; a branch from before it has nothing to compare with.

@@ -593,10 +593,10 @@ let lastError = null;
 
 // ---------- Full check ----------
 // The video's own page has what the card doesn't: the full description,
-// the uploader's tags, YouTube's category and the captions. Together with
-// the thumbnail (read by the model's vision) they go into one more, slower
-// look at the video, run in the background with your normal YouTube
-// session, one video at a time.
+// the uploader's tags and YouTube's category. A full check is one more,
+// slower look at the video with its thumbnail (read by the model's vision),
+// one video at a time in the background. The page is opened, with your
+// normal YouTube session, only when it could change the result.
 const FETCH_TIMEOUT_MS = 8000;
 async function fetchWithTimeout(url, { signal, ...init } = {}) {
   const abort = new AbortController();
@@ -645,34 +645,9 @@ async function fetchVideoPage(id, signal) {
   return details.description || details.category || details.tags.length ? details : null;
 }
 
-// Transcripts: only the caption link on the video's own web page. It now
-// usually needs a token that only YouTube's player can make, so it's
-// often empty. (An earlier fallback posed as YouTube's Android app; it was
-// never switched on and is removed, since it bent YouTube's terms.)
-async function readCaptions(url, signal, init = {}) {
-  if (!url || !/^https:\/\/www\.youtube\.com\/api\/timedtext/.test(url)) return null;
-  const res = await fetchWithTimeout(`${url}&fmt=json3`, { ...init, signal });
-  if (!res) return null;
-  let body = "";
-  try {
-    body = await res.text();
-  } catch (e) {
-    body = "";
-  }
-  if (!body.trim()) return "";
-  try {
-    return F.parseTranscript(JSON.parse(body)).slice(0, 1500);
-  } catch (e) {
-    return "";
-  }
-}
-
-async function fetchTranscript(id, webUrl, signal) {
-  if (!webUrl) return { text: "", status: "no captions" };
-  const web = await readCaptions(webUrl, signal, { credentials: "include" });
-  if (web) return { text: web, status: "web" };
-  return { text: "", status: web === "" ? "web empty (YouTube wants its token)" : "caption request failed" };
-}
+// Transcripts aren't fetched any more: the caption link on a video's page
+// needs a token only YouTube's own player can make, so it came back empty
+// for every check in Tom's logs, and each try was one more request.
 // The old setting for the removed Android route.
 if (browser.storage.sync.remove) browser.storage.sync.remove("androidTranscripts").catch(() => {});
 
@@ -751,6 +726,21 @@ async function runNextDeep() {
   }
 }
 
+// Would the video's own page be worth opening for this look? See deepCheck.
+async function pageCouldChange(a, verdict, review) {
+  if (!(await pagesLeft())) return false;
+  const shown = F.capScore({ ...a, pv: F.PROMPT_VERSION });
+  const before = F.capScore(verdict) || {};
+  const strictness = await getStrictness();
+  if (F.shouldHide(shown, strictness) !== F.shouldHide(before, strictness)) return true;
+  if (!!shown.music !== !!(before.music || before.kind === "music")) return true;
+  if (review) {
+    if (F.GROWTH.includes(shown.kind) !== F.GROWTH.includes(before.kind)) return true;
+    if (F.GROWTH.includes(shown.kind) && (shown.quality === "high" || shown.quality === "top")) return true;
+  }
+  return false;
+}
+
 async function deepCheck({ video, tabId, verdict, review }, signal) {
   const model = review ? review.model : await getModel();
   // The model was switched since this was queued: the new one scores the
@@ -758,51 +748,45 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   if (!review && F.forModel(verdict, model).quick) return;
   if (signal.aborted) throw new Error("cancelled");
   notifyTab(tabId, { [video.id]: { ...verdict, checking: true } });
-  const [page, image] = await Promise.all([fetchVideoPage(video.id, signal), fetchThumbnail(video.id, signal)]);
+  // First a look at the card and the thumbnail (an image from YouTube's
+  // image server, not a page). The video's own page is opened only when
+  // that look could change the result: it disagrees with the card score
+  // about hiding, or (for Sage) about growth, or it's a 9/10 candidate.
+  // When the two looks agree, the page rarely changes anything, and each
+  // page opened is a request to YouTube (Tom's legal check: keep them few).
+  // Transcripts aren't fetched: without YouTube's own player token they
+  // came back empty for every check in Tom's logs.
+  const image = await fetchThumbnail(video.id, signal);
   if (signal.aborted) throw new Error("cancelled");
-  let result;
-  if (page && page.category === "Music") {
-    result = { ...F.MUSIC, deep: true, category: "Music" };
-  } else {
-    const { text: transcript, status: transcriptStatus } = page
-      ? await fetchTranscript(video.id, page.captionUrl, signal)
-      : { text: "", status: "no page" };
-    if (signal.aborted) throw new Error("cancelled");
-    const full = {
-      ...video,
-      description: (page && page.description) || video.description,
-      category: page && page.category,
-      tags: page && page.tags,
-      transcript,
-      transcriptStatus,
-    };
-    const askKind = review
-      ? { kind: "review", deep: true, keepAlive: "10m", fast: verdict.kind || verdict.score }
-      : { kind: "full-check", deep: true };
-    let answer;
+  const askKind = review
+    ? { kind: "review", deep: true, keepAlive: "10m", fast: verdict.kind || verdict.score }
+    : { kind: "full-check", deep: true };
+  const look = async (full, withImage) => {
     try {
-      answer = await askOllama([full], model, { ...askKind, images: image ? [image] : [], signal });
+      return (await askOllama([full], model, { ...askKind, images: withImage ? [withImage] : [], signal }))[video.id];
     } catch (e) {
-      if (!image || signal.aborted || !/image|vision|multimodal/i.test(String(e.message))) throw e;
+      if (!withImage || signal.aborted || !/image|vision|multimodal/i.test(String(e.message))) throw e;
       visionWorks = false; // this model can't see: carry on with text only
-      answer = await askOllama([full], model, { ...askKind, signal });
+      return (await askOllama([full], model, { ...askKind, signal }))[video.id];
     }
-    const a = answer[video.id];
-    if (!a) throw new Error("no score in the full check");
-    // The full check knows much more, so its kind replaces the one from the
-    // quick look at the card.
-    result = a.music
-      ? { ...F.MUSIC, deep: true }
-      : {
-          ...a,
-          deep: true,
-          fast: verdict.kind || verdict.score,
-          full: a.kind || a.score,
-          page: !!page,
-          transcript: !!full.transcript,
-          thumbnail: !!image,
-        };
+  };
+  let a = await look({ ...video, transcriptStatus: "not fetched" }, image);
+  if (!a) throw new Error("no score in the full check");
+  let page = null;
+  if (await pageCouldChange(a, verdict, review)) {
+    page = await fetchVideoPage(video.id, signal);
+    if (signal.aborted) throw new Error("cancelled");
+    if (page && page.category === "Music") a = { ...F.MUSIC };
+    else if (page) {
+      const full = { ...video, description: page.description || video.description, category: page.category, tags: page.tags, transcriptStatus: "not fetched" };
+      a = (await look(full, image)) || a;
+    }
   }
+  // The full check knows more than the card, so its kind replaces the one
+  // from the quick look at the card.
+  let result = a.music
+    ? { ...F.MUSIC, deep: true, ...(page && page.category === "Music" ? { category: "Music" } : {}) }
+    : { ...a, deep: true, fast: verdict.kind || verdict.score, full: a.kind || a.score, page: !!page, thumbnail: !!image };
   result.model = model;
   result.pv = F.PROMPT_VERSION;
   if (review) {
@@ -923,8 +907,19 @@ async function learn(videos, verdicts, weight = 1) {
   saveQuick();
 }
 
+// What the shared list says, for videos without a score of your own
+// (share.js; nothing unless you joined).
+const sharedGuesses = async (ids) => {
+  try {
+    return globalThis.BYT_SHARED ? await globalThis.BYT_SHARED(ids) : {};
+  } catch (e) {
+    console.warn("shared scores", e);
+    return {};
+  }
+};
+
 // Instant answers for a page's videos: saved scores, the channel shortcut,
-// then the quick pass. Never waits for the AI model.
+// the shared list, then the quick pass. Never waits for the AI model.
 async function lookup(videos, tabId) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
   const model = await getModel();
@@ -939,17 +934,19 @@ async function lookup(videos, tabId) {
   }
   await quickLoaded;
   const quick = {};
+  const shared = await sharedGuesses(rest.map((v) => v.id));
   for (const v of rest) {
     // A score from the previous model beats a guess from the title's words.
     const q =
       old[v.id] ||
       (musicChannel(v.channel) ? { score: 5, music: true, kind: "music", rule: "music channel" } : null) ||
+      shared[v.id] ||
       Q.quickVerdict(quickModel, v);
     if (q) quick[v.id] = q;
   }
   const counts = { rule: 0, words: 0 };
   for (const [id, q] of Object.entries(quick)) {
-    if (q.quick === F.OLD_MODEL) continue;
+    if (q.quick === F.OLD_MODEL || q.quick === "shared") continue;
     counts[q.quick || "rule"]++;
     if (!q.quick) {
       known[id] = q; // final, e.g. music mixes
@@ -1349,14 +1346,8 @@ async function runNextReview() {
   if (await recheckOld()) return; // old scores, sorted into the new categories
   if (await scoutVote(false)) return; // a full batch of Scout's second votes
   if (await backfillGoals()) return; // ran one; pump comes back here
-  // Sage's second looks open the video's page: with none left for today,
-  // they wait for tomorrow instead of looking with less.
-  if (!(await pagesLeft())) {
-    if (await scoutVote(true)) return;
-    setActivity({ state: "idle" });
-    if (!REVIEW_TIMING.idle && REVIEW_TIMING.idle !== 0) scheduleReview(30 * 60000);
-    return;
-  }
+  // Sage no longer needs a video page for each look (see deepCheck), so it
+  // keeps working after the day's pages are used up.
   reviewStarting = true;
   let item = null;
   let review = null;
@@ -1705,10 +1696,12 @@ async function adjust(msg, tabId) {
 
   if (action === "nudge") {
     const delta = msg.delta > 0 ? 1 : -1;
-    const score = clampScore(((cur && cur.score) ?? 5) + delta);
-    verdict = { ...base, ...(cur && cur.kind ? { kind: cur.kind } : {}), score, user: delta > 0 ? "up" : "down", userScore: score };
-    if (cur && cur.themes) verdict.themes = cur.themes;
-    if (cur && cur.goals) verdict.goals = cur.goals;
+    // Counted from what the badge showed, which may be the shared list's.
+    const seen = cur || (await sharedGuesses([video.id]))[video.id];
+    const score = clampScore(((seen && seen.score) ?? 5) + delta);
+    verdict = { ...base, ...(seen && seen.kind ? { kind: seen.kind } : {}), score, user: delta > 0 ? "up" : "down", userScore: score };
+    if (seen && seen.themes) verdict.themes = seen.themes;
+    if (seen && seen.goals) verdict.goals = seen.goals;
     delete verdict.music;
     const clear = Q.labelForScore(score);
     await saveAdjusted(video, verdict, clear || (delta > 0 ? "good" : "junk"), clear ? 2 : 1);
@@ -1907,10 +1900,11 @@ async function backup(reason = "scheduled") {
   // backup: then it goes to a separate file. A dated copy is also kept
   // for each day.
   // After a fresh start (storage was empty: the add-on was removed), the
-  // main file is left alone until you restore it on the welcome page, or
-  // the new library has grown past 300 videos.
+  // main file is left alone until you restore it on the welcome page or
+  // press "Back up now" yourself. (Letting a new library take over once it
+  // grew big could still bury a good backup that was never restored.)
   const { lastBackupVideos = 0, backupMainOk = false } = await browser.storage.local.get({ lastBackupVideos: 0, backupMainOk: false });
-  const fresh = !backupMainOk && videos < 300;
+  const fresh = !backupMainOk && reason !== "you asked";
   const shrunk = fresh || videos < lastBackupVideos * 0.5;
   const day = new Date().toISOString().slice(0, 10);
   const files = shrunk ? [`better-youtube/backup-new-start-${day}.json`] : [BACKUP_FILE, `better-youtube/backups/backup-${day}.json`];
@@ -1920,7 +1914,7 @@ async function backup(reason = "scheduled") {
     for (const filename of files) {
       await browser.downloads.download({ url, filename, conflictAction: "overwrite", saveAs: false });
     }
-    await browser.storage.local.set({ lastBackup: Date.now(), ...(shrunk ? {} : { lastBackupVideos: videos }) });
+    await browser.storage.local.set({ lastBackup: Date.now(), ...(shrunk ? {} : { lastBackupVideos: videos, backupMainOk: true }) });
     log({ type: "backup", reason, videos, marks, bytes: body.length, files });
     return { ok: true, videos, marks, files };
   } catch (e) {
@@ -1933,8 +1927,12 @@ async function backup(reason = "scheduled") {
 
 // Data that survived from before (the library wasn't empty when the
 // add-on started) may update the main backup file.
+// Decided once per storage: the background restarts many times a day, and
+// by the second start a wiped library already has a few new videos in it
+// (found by the 0.28.0 check: that overwrote a good backup.json).
 browser.storage.local.get(null).then((all) => {
-  if (Object.keys(all).some((k) => k.startsWith(L.LIB))) browser.storage.local.set({ backupMainOk: true });
+  if ("backupMainOk" in all) return;
+  browser.storage.local.set({ backupMainOk: Object.keys(all).some((k) => k.startsWith(L.LIB)) });
 });
 
 async function backupIfDue() {

@@ -1,0 +1,189 @@
+// Swap: a filtered video that would leave a blurred gap (Blur mode, or a
+// quiet placeholder in Hide mode so the page doesn't jump) slowly fades
+// into a good video from your own library, in the same spot and the same
+// size. Nothing moves, so scrolling doesn't jump, and the page is full of
+// good videos instead of grey boxes. Point at it to see what it replaced;
+// the ⋯ link shows the original once.
+//
+// Works on YouTube's home grid and the list next to a video. Uses only
+// your own library ({type:"library"}), so nothing is sent anywhere.
+/* global browser, BYT, BYT_UI */
+(function () {
+  if (globalThis.BYT_SWAP) return;
+  const POOL_EVERY_MS = 5 * 60 * 1000;
+  let settings = BYT.withDefaults({});
+  let pool = []; // good videos not watched yet, best first
+  let poolAt = 0;
+  let loading = null;
+  const used = new Set(); // ids swapped in on this page
+
+  // Cards that show the blurred or placeholder look (see hide.css).
+  const FILTERED = [
+    'html.byt-ai-blur [data-byt-verdict="junk"]',
+    'html.byt-ai-hide [data-byt-verdict="junk"][data-byt-soft="1"]',
+    'html.byt-music-hide [data-byt-music="1"][data-byt-soft="1"]',
+  ].join(", ");
+
+  async function loadPool(force) {
+    if (loading) return loading;
+    if (!force && pool.length && Date.now() - poolAt < POOL_EVERY_MS) return pool;
+    loading = browser.runtime
+      .sendMessage({ type: "library", minScore: 7, unwatchedOnly: true, sort: "score", limit: 400 })
+      .then((answer) => {
+        const items = (answer && (answer.items || answer.videos)) || [];
+        pool = items.filter((it) => it && it.id && it.title && it.verdict && !it.verdict.music && it.verdict.kind !== "junk" && !(it.verdict.user === "hide" || it.verdict.user === "junk"));
+        poolAt = Date.now();
+        return pool;
+      })
+      .catch(() => pool)
+      .finally(() => {
+        loading = null;
+      });
+    return loading;
+  }
+
+  // One good video, a bit more often the better ones, never one that's
+  // already on the page.
+  function pick() {
+    const onPage = new Set([...document.querySelectorAll("[data-byt-id]")].map((c) => c.dataset.bytId));
+    const free = pool.filter((it) => !used.has(it.id) && !onPage.has(it.id));
+    if (!free.length) return null;
+    const top = free.slice(0, 60);
+    const weights = top.map((it) => Math.max(1, (it.verdict.score || 7) - 5) ** 2);
+    let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+    let i = 0;
+    while (i < top.length - 1 && (r -= weights[i]) > 0) i++;
+    used.add(top[i].id);
+    return top[i];
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function build(card, it) {
+    const r = card.getBoundingClientRect();
+    // The list next to a video has wide, short cards: picture on the left.
+    const row = r.width > r.height * 1.9;
+    const a = el("a", "byt-swap");
+    a.href = `/watch?v=${encodeURIComponent(it.id)}`;
+    a.dataset.layout = row ? "row" : "grid";
+    a.dataset.bytSwapId = it.id;
+    const thumb = el("span", "byt-swap-thumb");
+    const img = el("img");
+    img.alt = "";
+    img.src = `https://i.ytimg.com/vi/${encodeURIComponent(it.id)}/mqdefault.jpg`;
+    img.addEventListener("error", () => img.remove());
+    thumb.append(img);
+    if (it.durationText) thumb.append(el("span", "byt-swap-time", it.durationText));
+    const text = el("span", "byt-swap-text");
+    text.append(el("span", "byt-swap-title", it.title));
+    text.append(el("span", "byt-swap-meta", [it.channel, "from your library"].filter(Boolean).join(" · ")));
+    const why = (card.dataset.bytReason || "").split("\n")[0];
+    const note = el("span", "byt-swap-note");
+    note.append(el("span", "byt-swap-why", why ? `Swapped in for: ${why.replace(/^Filtered · /, "")}` : "Swapped in for a filtered video"));
+    const show = el("button", "byt-swap-show", "Show it");
+    show.type = "button";
+    show.title = "Show the video that was filtered";
+    show.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      card.dataset.bytSwapped = "off";
+      a.remove();
+      if (card.dataset.bytVerdict === "junk") card.dataset.bytVerdict = "revealed";
+      else delete card.dataset.bytMusic; // music the switch hides: show this one
+    });
+    note.append(show);
+    thumb.append(note);
+    // The good video is laid over the filtered one like a page, from the
+    // bottom-left up, and ends with its top-right corner folded over in
+    // green: the sign that Sprout put it there (hide.css).
+    const pic = el("span", "byt-swap-pic");
+    pic.append(thumb, el("span", "byt-swap-fold"));
+    a.append(pic, text);
+    // The same badge as everywhere else, so you know why it's good.
+    if (settings.showScores && globalThis.BYT_UI && BYT_UI.renderBadge) {
+      Object.assign(thumb.dataset, { bytVerdict: "keep", bytHomeId: it.id, bytTitle: it.title, bytChannel: it.channel || "" });
+      try {
+        BYT_UI.renderBadge(thumb, it.verdict);
+      } catch (e) {
+        /* no badge then */
+      }
+    }
+    // Not in the capture phase: that would stop "Show it" from ever hearing its click.
+    a.addEventListener("click", (e) => e.stopPropagation());
+    return a;
+  }
+
+  function swapAll() {
+    if (!settings.swapFiltered) return;
+    if (!pool.length) return;
+    for (const card of document.querySelectorAll(FILTERED)) {
+      if (card.dataset.bytSwapped) continue;
+      const r = card.getBoundingClientRect();
+      if (r.width < 120 || r.height < 60) continue; // too small to fit a card
+      const it = pick();
+      if (!it) return;
+      card.dataset.bytSwapped = "1";
+      card.append(build(card, it));
+    }
+    // A card that's no longer filtered (raised, or shown) loses its swap.
+    for (const a of document.querySelectorAll(".byt-swap")) {
+      const card = a.parentElement;
+      if (card && !card.matches(FILTERED)) {
+        a.remove();
+        if (card.dataset.bytSwapped === "1") delete card.dataset.bytSwapped;
+      }
+    }
+  }
+
+  let queued = false;
+  function soon() {
+    if (queued) return;
+    queued = true;
+    setTimeout(async () => {
+      queued = false;
+      if (!settings.swapFiltered) return clearAll();
+      await loadPool();
+      swapAll();
+    }, 250);
+  }
+  function clearAll() {
+    for (const a of document.querySelectorAll(".byt-swap")) a.remove();
+    for (const c of document.querySelectorAll("[data-byt-swapped]")) delete c.dataset.bytSwapped;
+  }
+
+  // Cards turn filtered when their score arrives: watch for that only
+  // (attributes, not every change on the page).
+  new MutationObserver(soon).observe(document.documentElement, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["data-byt-verdict", "data-byt-soft"],
+  });
+  // Blur / Hide and the music switch are classes on <html> only.
+  new MutationObserver(soon).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  // A new page in YouTube's app: start over with fresh picks.
+  document.addEventListener("yt-navigate-finish", () => {
+    used.clear();
+    soon();
+  });
+
+  if (typeof browser !== "undefined" && browser.storage) {
+    browser.storage.sync.get(null).then((s) => {
+      settings = BYT.withDefaults(s);
+      soon();
+    });
+    browser.storage.onChanged.addListener((changes, area) => {
+      if (area !== "sync") return;
+      const next = { ...settings };
+      for (const [k, c] of Object.entries(changes)) next[k] = c.newValue;
+      settings = BYT.withDefaults(next);
+      soon();
+    });
+  }
+
+  globalThis.BYT_SWAP = { pick, build, loadPool };
+})();

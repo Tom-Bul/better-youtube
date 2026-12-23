@@ -44,23 +44,26 @@ jobs:
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Stamp version
+      # The signed build carries the manifest's own version. An older stamp
+      # (major.minor.<run number>) could outrank the hand-made zips Tom
+      # loads in between, so Firefox would never take a newer zip again.
+      # Mozilla takes each version once, so a version that was already
+      # released is skipped: bump the manifest to release again.
+      - name: Read version
         if: steps.keys.outputs.ok == 'true'
         id: version
         run: |
-          base=$(node -p "require('./extension/manifest.json').version.split('.').slice(0,2).join('.')")
-          version="$base.$GITHUB_RUN_NUMBER"
-          node -e "
-            const fs = require('fs');
-            const p = 'extension/manifest.json';
-            const m = JSON.parse(fs.readFileSync(p, 'utf8'));
-            m.version = '$version';
-            fs.writeFileSync(p, JSON.stringify(m, null, 2) + '\n');
-          "
+          version=$(node -p "require('./extension/manifest.json').version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" --repo "$REPO" >/dev/null 2>&1; then
+            echo "Version $version was already released; nothing to sign."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Sign with Mozilla (unlisted)
-        if: steps.keys.outputs.ok == 'true'
+        if: steps.keys.outputs.ok == 'true' && steps.version.outputs.new == 'true'
         run: |
           npx web-ext sign --source-dir extension --artifacts-dir dist \
             --channel unlisted --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
@@ -68,15 +71,15 @@ jobs:
           mv "$xpi" "dist/sprout-${{ steps.version.outputs.version }}.xpi"
 
       - name: Publish release
-        if: steps.keys.outputs.ok == 'true'
+        if: steps.keys.outputs.ok == 'true' && steps.version.outputs.new == 'true'
         run: |
           v="${{ steps.version.outputs.version }}"
           gh release create "v$v" "dist/sprout-$v.xpi" \
-            --repo "$REPO" --title "Better YouTube $v" --target "$GITHUB_SHA" \
+            --repo "$REPO" --title "Sprout $v" --target "$GITHUB_SHA" \
             --notes "Signed build of $GITHUB_SHA. Open the .xpi in Zen to install."
 
       - name: Update updates.json
-        if: steps.keys.outputs.ok == 'true'
+        if: steps.keys.outputs.ok == 'true' && steps.version.outputs.new == 'true'
         run: |
           v="${{ steps.version.outputs.version }}"
           id=$(node -p "require('./extension/manifest.json').browser_specific_settings.gecko.id")

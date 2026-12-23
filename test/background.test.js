@@ -33,7 +33,7 @@ function area(store) {
 }
 
 // slow: which step of the full check takes long ("page", "transcript", "model").
-function start({ local = {}, sync = {}, slow, kind = "light", tags = null, noLines = false, down = null } = {}) {
+function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null } = {}) {
   const calls = [];
   const formats = [];
   const reviewOrder = [];
@@ -52,16 +52,17 @@ function start({ local = {}, sync = {}, slow, kind = "light", tags = null, noLin
       if (body.model === "gemma4:e4b-it-qat") reviewOrder.push(body.messages[1].content.match(/v0: "([^"]*)"/)[1].toLowerCase());
       await step(deep ? "model" : `card:${body.model}`);
       formats.push(body.format ? "json" : "lines");
+      const said = deep && deepKind ? deepKind : kind;
       if (!body.format) {
         // Plain lines, as the prompt asks; a model that can't follow them babbles.
         const n = body.messages[1].content.match(/^v\d+:/gm).length;
-        const lines = [...Array(n).keys()].map((i) => `v${i} ${kind} history`);
+        const lines = [...Array(n).keys()].map((i) => `v${i} ${said} history`);
         if (deep) lines.push("themes: Roman History, roman history, Guitar!");
         const content = noLines ? "Sure! Here is what I think about these videos." : lines.join("\n");
         return { ok: true, json: async () => ({ message: { content } }) };
       }
       const keys = Object.keys(body.format.properties);
-      const answer = (k) => (k === "themes" ? ["Roman History", "roman history", "Guitar!"] : k.startsWith("g") ? "history" : kind);
+      const answer = (k) => (k === "themes" ? ["Roman History", "roman history", "Guitar!"] : k.startsWith("g") ? "history" : said);
       const content = JSON.stringify(Object.fromEntries(keys.map((k) => [k, answer(k)])));
       return { ok: true, json: async () => ({ message: { content } }) };
     }
@@ -80,8 +81,9 @@ function start({ local = {}, sync = {}, slow, kind = "light", tags = null, noLin
   };
   const context = vm.createContext({
     BYT_REVIEW_TIMING: { idle: 0, rest: 0 },
-    console, setTimeout, clearTimeout, AbortController, AbortSignal, btoa, fetch, URL,
+    console, setTimeout, clearTimeout, AbortController, AbortSignal, btoa, fetch, URL, Blob,
     browser: {
+      ...(saved ? { downloads: { download: async (o) => saved.push(o.filename) } } : {}),
       storage: { local: area(local), sync: area(sync) },
       runtime: {
         getURL: (p) => p,
@@ -105,9 +107,10 @@ async function until(check) {
   assert.ok(check(), "timed out waiting");
 }
 
-for (const slow of ["page", "transcript", "model"]) {
+for (const slow of ["page", "model"]) {
   test(`a full check makes way for on-screen videos while its ${slow} is slow`, async () => {
-    const app = start({ slow });
+    // The full check disagrees with the card about hiding, so it opens the page.
+    const app = start({ slow, deepKind: "junk:low" });
     await app.send("classify", video("a"));
     await until(() => app.calls.includes(slow));
     const before = Date.now();
@@ -115,7 +118,7 @@ for (const slow of ["page", "transcript", "model"]) {
     assert.ok(Date.now() - before < 700, `waited ${Date.now() - before} ms`);
     assert.strictEqual(verdicts.b.score, 4);
     // The interrupted check is not lost: it starts over.
-    await until(() => app.calls.filter((c) => c === "page").length >= 2);
+    await until(() => app.calls.filter((c) => c === slow).length >= 2);
   });
 }
 
@@ -204,7 +207,6 @@ test("full checks save themes, and good videos rank them into goals", async () =
   assert.strictEqual(themes[0].videos, 2);
   assert.strictEqual(themes[0].weight, 4 + 3); // watched (1+1+2) + liked (1+2)
   assert.strictEqual(themes[0].sub.map((t) => t.theme).join(), "roman history,guitar");
-  assert.strictEqual(app.local["lib:a"].category !== undefined, true);
 });
 
 test("adjust: nudge, kind, hide, hide a channel, reset and undo", async () => {
@@ -271,7 +273,8 @@ test("the review model re-checks the best scores first once the fast one is idle
   assert.strictEqual(app.local["s6:top"].refined, "gemma4:e4b-it-qat");
   assert.strictEqual(app.local["s6:top"].kind, "learn");
   assert.strictEqual(app.local["s6:top"].fast, "learn");
-  const order = app.reviewOrder.slice(0, 3);
+  // A second look with the page counts once.
+  const order = app.reviewOrder.filter((id, i, all) => id !== all[i - 1]).slice(0, 3);
   assert.strictEqual(order.join(), "top,mid,low");
   // A reviewed score stays put when looked up with the fast model.
   const { verdicts } = await app.send("lookup", { id: "top", title: "Top" });
@@ -392,7 +395,7 @@ test("Sage looks again at its verdicts from before the new categories once, not 
   await until(() => app.local["s6:old"].pv === 3);
   assert.strictEqual(app.local["s6:old"].kind, "light");
   await sleep(100);
-  assert.strictEqual(app.reviewOrder.join(), "old");
+  assert.strictEqual([...new Set(app.reviewOrder)].join(), "old");
   assert.strictEqual(app.local["s6:new"].score, 8);
   assert.strictEqual(app.local["s6:mine"].kind, "deep"); // storage is never rewritten; it reads as think or learn
 });
@@ -459,9 +462,9 @@ test("videos are remembered with the page the content script says it's on", asyn
 
 test("past the day's limit of video pages, full checks run without opening the page", async () => {
   const day = new Date().toISOString().slice(0, 10);
-  const app = start({ local: { pageFetches: { day, n: 150 } } });
+  const app = start({ local: { pageFetches: { day, n: 150 } }, deepKind: "junk:low" });
   await app.send("classify", video("p1"));
-  await until(() => app.calls.includes("model"));
+  await until(() => app.local["s6:p1"] && app.local["s6:p1"].deep);
   assert.ok(!app.calls.includes("page"), app.calls.join());
 });
 
@@ -504,4 +507,33 @@ test("Scout votes again on what Sage rates high under the new rules; your marks 
   const mid = start({ local: { "s6:x": { ...sage, kind: "learn", pv: 3, score: 8 }, "lib:x": { id: "x", title: "X" } }, kind: "learn:mid" });
   await until(() => mid.local["s6:x"].fastPv === 3);
   assert.strictEqual(mid.local["s6:x"].score, 8);
+});
+
+test("a full check opens the video's page only when its first look could change the result", async () => {
+  const same = start({ kind: "light:mid" });
+  await same.send("classify", video("s"));
+  await until(() => same.local["s6:s"] && same.local["s6:s"].deep);
+  assert.ok(!same.calls.includes("page"), same.calls.join());
+  assert.ok(!same.calls.includes("transcript"));
+  const flips = start({ kind: "light:mid", deepKind: "junk:low" });
+  await flips.send("classify", video("f"));
+  await until(() => flips.local["s6:f"] && flips.local["s6:f"].deep);
+  assert.ok(flips.calls.includes("page"));
+  assert.strictEqual(flips.local["s6:f"].page, true);
+});
+
+test("after a fresh start the good backup file is left alone, even after the background restarts", async () => {
+  const local = {};
+  start({ local }); // storage was wiped: nothing in the library
+  await until(() => "backupMainOk" in local);
+  assert.strictEqual(local.backupMainOk, false);
+  local["lib:n1"] = { id: "n1", title: "New" }; // a few new videos meanwhile
+  const saved = [];
+  const again = start({ local, saved }); // Firefox wakes the background again
+  await sleep(50);
+  assert.strictEqual(local.backupMainOk, false); // still waiting for a restore
+  const res = await again.listener({ type: "backup" }, {}); // "Back up now" may replace it
+  assert.ok(res.ok, JSON.stringify(res));
+  assert.ok(saved.includes("better-youtube/backup.json"), saved.join());
+  assert.strictEqual(local.backupMainOk, true);
 });

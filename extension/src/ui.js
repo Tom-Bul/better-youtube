@@ -120,15 +120,22 @@
   const SAGE = "Sage";
 
   // Which AI scored it: "scout" (the quick AI), "sage" (the deeper AI
-  // checked it again) or "" (a guess, a rule or a channel guess).
+  // checked it again), "shared" (other people's Sprouts) or "" (a guess, a
+  // rule or a channel guess).
   function markOf(v) {
+    if (v.quick === "shared") return "shared";
     if (v.refined) return "sage";
     if (v.quick || v.rule || v.fromChannel || isHidden(v) || v.user === "kind") return "";
     return "scout";
   }
 
   // Scout: a plain check. Sage: a check on a solid round seal.
-  const MARK_PATHS = { scout: ["M5 12.5l4.5 4.5L19 7.5"], sage: ["M7.5 12.3l3 3 6-6.3"] };
+  // Shared: two people.
+  const MARK_PATHS = {
+    scout: ["M5 12.5l4.5 4.5L19 7.5"],
+    sage: ["M7.5 12.3l3 3 6-6.3"],
+    shared: ["M9 11a3.2 3.2 0 1 0 0-6.4A3.2 3.2 0 0 0 9 11z", "M3 19.5c.5-3.2 2.8-5 6-5s5.5 1.8 6 5", "M16 5a3.2 3.2 0 0 1 0 5.7", "M17.8 14.9c1.8.7 2.9 2.3 3.2 4.6"],
+  };
   function setMark(span, key) {
     if (span.dataset.mark === key) return;
     span.dataset.mark = key;
@@ -183,6 +190,7 @@
     if (v.music) return "Music. Shown or hidden with the music switch in the top bar.";
     const reason = v.quick === "rule" || v.rule ? v.reason || v.rule : "";
     if (reason) return cap(reason) + ".";
+    if (v.quick === "shared") return "From the shared list: other people's Sprouts found it worth watching. Your own AI's score or your own mark takes its place.";
     if (v.quick === "old model") return "Scored by your previous AI model. The current one will check it.";
     if (v.quick) return "Quick guess from the words in the title. The AI will check it.";
     if (v.fromChannel) return "Scored from this channel's other videos.";
@@ -217,11 +225,11 @@
 
   function tooltip(v) {
     const k = kindOf(v);
-    const head = k ? cap(KIND_LOOK[k].name) + (v.quick ? " (guess)" : "") : `${v.quick ? "About " : ""}${v.score}/10`;
+    const head = k ? cap(KIND_LOOK[k].name) + (v.quick === "shared" ? " (from others)" : v.quick ? " (guess)" : "") : `${v.quick ? "About " : ""}${v.score}/10`;
     const by = v.refined
       ? `\nChecked again by ${SAGE}, the deeper AI.${earlier(v)}`
-      : markOf(v)
-      ? `\nScored by ${SCOUT}, the quick AI${v.deep ? ", with the video page, transcript and thumbnail" : ""}.`
+      : markOf(v) === "scout"
+      ? `\nScored by ${SCOUT}, the quick AI${v.deep ? (v.page ? ", with the video page and thumbnail" : v.thumbnail ? ", with the thumbnail" : "") : ""}.`
       : "";
     const depth = v.checking && !v.refined ? `${by}\n${SAGE} is taking a closer look…` : by;
     return `${head}: ${why(v)}${depth}\nPoint at it for − / + and more.`;
@@ -728,7 +736,30 @@
     place(to);
   }
 
-  const api = { sageText, toast, act, renderPending, KIND_LOOK, ICONS, iconOf, iconChip, tone, markOf, SCOUT, SAGE, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, springThumb, lastStatus: null };
+  // Sprout's mark, growing (Tom picked "draw and unfold", 2026-12-23): the
+  // stem draws itself, then each leaf pops open with the shared spring.
+  // One inline SVG anywhere: growSprout() returns it; hide.css animates
+  // .byt-grow (and the boot cover in home.css uses the same steps).
+  function growSprout() {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("class", "byt-grow");
+    svg.setAttribute("aria-hidden", "true");
+    for (const [cls, d] of [
+      ["byt-grow-stem", "M12 21v-8.5"],
+      ["byt-grow-leaf byt-grow-r", "M12 12.5C12 8 15 5 20.5 4.5 20.5 9.5 17 12.5 12 12.5z"],
+      ["byt-grow-leaf byt-grow-l", "M12 15c0-3.6-2.6-6-7.5-6.2C4.5 12.6 7.2 15 12 15z"],
+    ]) {
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("class", cls);
+      path.setAttribute("d", d);
+      svg.append(path);
+    }
+    return svg;
+  }
+
+  const api = { growSprout, sageText, toast, act, renderPending, KIND_LOOK, ICONS, iconOf, iconChip, tone, markOf, SCOUT, SAGE, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, springThumb, lastStatus: null };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_UI = api;
 })(globalThis);

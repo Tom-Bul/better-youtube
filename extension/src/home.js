@@ -7,6 +7,36 @@
 
 (function () {
   const ROOT_ID = "byt-home";
+  // Boot cover: on a refresh of your Sprout page, YouTube's own page would
+  // show for a moment first. Settings load too late to know, so the last
+  // known "Sprout page on" is kept in this site's localStorage and the
+  // cover (home.css) goes up right away; it fades once the page is drawn,
+  // and after 5 s at the latest.
+  const BOOT_KEY = "byt-myhome";
+  let bootTimer = 0;
+  try {
+    if (location.pathname === "/" && localStorage.getItem(BOOT_KEY) === "1") {
+      document.documentElement.classList.add("byt-booting");
+      bootTimer = setTimeout(bootDone, 5000);
+    }
+  } catch (e) {
+    /* storage blocked: no cover, YouTube shows first as before */
+  }
+  function bootDone() {
+    const html = document.documentElement;
+    clearTimeout(bootTimer);
+    if (!html.classList.contains("byt-booting") || html.classList.contains("byt-boot-done")) return;
+    html.classList.add("byt-boot-done");
+    setTimeout(() => html.classList.remove("byt-booting", "byt-boot-done"), 400);
+  }
+  function rememberHome(on) {
+    try {
+      localStorage.setItem(BOOT_KEY, on ? "1" : "0");
+    } catch (e) {
+      /* fine */
+    }
+  }
+  let settingsReady = false;
   const SHELVES = [
     { key: "learn", title: "Learn", note: "Understand how something works", test: (it) => kind(it) === "learn" },
     { key: "make", title: "Make", note: "See how it's done, and try it", test: (it) => kind(it) === "make" },
@@ -211,7 +241,7 @@
       ? h(
           "div",
           { className: "byt-home-meta byt-home-who" },
-          everyone.people <= 1 && it.mine ? "only you so far" : it.by > 1 ? `scored by ${it.by} Sprouts` : "scored by 1 Sprout",
+          it.mine && (everyone.people <= 1 || !(it.by > 1)) ? "only you so far" : it.by > 1 ? `scored by ${it.by} Sprouts` : "scored by 1 Sprout",
           it.mine && everyone.people > 1 ? h("b", null, " · also in yours") : null
         )
       : null;
@@ -319,8 +349,12 @@
     if (!list.length) return null;
     // Prefer videos not shown higher up, but a shelf never disappears or
     // shrinks to a few cards because of that: then repeats are fine.
-    let row = list.filter((it) => !used.has(it.id)).slice(0, 8);
-    if (row.length < Math.min(4, list.length)) row = list.slice(0, 8);
+    // Everyone's side shows the shared videos themselves, each once, not
+    // just a row of examples: you came to see what's there.
+    const open = everyoneOn();
+    let row = list.filter((it) => !used.has(it.id)).slice(0, open ? PAGE : 8);
+    if (open && !row.length) return null;
+    if (!open && row.length < Math.min(4, list.length)) row = list.slice(0, 8);
     for (const it of row) used.add(it.id);
     return h(
       "section",
@@ -344,7 +378,7 @@
           `Show all ${list.length}`
         )
       ),
-      h("div", { className: "byt-home-row" }, row.map(card))
+      h("div", { className: open ? "byt-home-row open" : "byt-home-row" }, row.map(card))
     );
   }
 
@@ -401,6 +435,8 @@
   // and the library to that goal; picking it again shows everything.
   function goalStrip() {
     if (!goals.length) {
+      // Everyone's side with nothing in it: the empty message below says it all.
+      if (everyoneOn()) return null;
       return h(
         "div",
         { className: "byt-home-goals empty" },
@@ -635,13 +671,27 @@
         )
       );
     }
+    // Sharing stopped by itself: say so, or it looks as if nothing new comes.
+    const st = everyone.status;
+    const stopped = everyoneOn() && st && st.joined && !st.on && st.error === "permission taken back";
     // Early days: only you have shared so far.
-    const early =
-      everyoneOn() && everyone.people <= 1
+    const early = stopped
+      ? h(
+          "div",
+          { className: "byt-home-early" },
+          h("span", { className: "byt-home-early-ic" }, BYT_UI.growSprout ? BYT_UI.growSprout() : sprout()),
+          h(
+            "span",
+            null,
+            h("b", null, "Your new videos aren't being shared"),
+            h("span", null, "Firefox needs your OK again, which happens after an update. Click Sprout's icon in the toolbar and turn on “Share good videos”.")
+          )
+        )
+      : everyoneOn() && everyone.people <= 1
         ? h(
             "div",
             { className: "byt-home-early" },
-            h("span", { className: "byt-home-early-ic" }, sprout()),
+            h("span", { className: "byt-home-early-ic" }, BYT_UI.growSprout ? BYT_UI.growSprout() : sprout()),
             h(
               "span",
               null,
@@ -822,8 +872,10 @@
         : everyone.error && !everyone.items.length
         ? "Couldn't reach everyone's videos right now. Your own are one click away."
         : everyone.people > 1
-          ? `Shared by ${everyone.people} Sprouts. Best scores first.`
-          : "Right now it's only you. Your scores are the first ones here.";
+          ? `${items.length} videos shared by ${everyone.people} Sprouts. Best scores first.`
+          : items.length > 1
+            ? `${items.length} videos here so far, all shared by you.`
+            : "Right now it's only you. Your scores are the first ones here.";
     return h(
       "div",
       { className: "byt-home-top" },
@@ -901,6 +953,8 @@
     if (!active) {
       if (root) root.remove();
       ensureButton();
+      // Not going to show the Sprout page after all: lift the cover.
+      if (settingsReady && !(onHome() && !state.feedOnly)) bootDone();
       return;
     }
     // YouTube's feed keeps loading below, filtered, so new videos keep
@@ -932,6 +986,7 @@
     if (!onHome()) return render();
     await load(force);
     render();
+    if (document.getElementById(ROOT_ID)) requestAnimationFrame(bootDone);
   }
 
   // A "My page" button next to the YouTube logo, on every page, so the
@@ -1135,10 +1190,10 @@
   });
 
   browser.storage.onChanged.addListener(async (changes, area) => {
-    // Your first videos just went out while you look at the empty list.
+    // Your videos just went out while you look at the list.
     const list = area === "local" && changes.shared && changes.shared.newValue;
     const joined = area === "local" && changes.share && changes.share.newValue && changes.share.newValue.joined && notJoined();
-    if (((list && list.stale) || joined) && everyoneOn() && !everyone.items.length && document.getElementById(ROOT_ID)) {
+    if (((list && list.stale) || joined) && everyoneOn() && document.getElementById(ROOT_ID)) {
       await loadShared(false);
       useSource();
       render();
@@ -1147,7 +1202,10 @@
     const next = { ...settings };
     for (const [key, change] of Object.entries(changes)) next[key] = change.newValue;
     settings = BYT.withDefaults(next);
-    if ("myHome" in changes) show(true);
+    if ("myHome" in changes) {
+      rememberHome(settings.myHome);
+      show(true);
+    }
     if ("musicMode" in changes) {
       syncMusic();
       if (document.getElementById(ROOT_ID)) render();
@@ -1156,6 +1214,8 @@
 
   browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
     settings = BYT.withDefaults(stored);
+    settingsReady = true;
+    rememberHome(settings.myHome);
     syncMusic();
     ensureMusicSwitch();
     show(true);

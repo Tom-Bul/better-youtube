@@ -127,14 +127,16 @@
     // The same goes for music that the music switch hides.
     // Music only counts as going out while the switch hides it; when you
     // flip the switch yourself, music goes cleanly (musicSwitched below).
-    const musicOut = music && settings.musicMode === "hide";
+    // "Show it" on a swapped card (swap.js) shows this one, music or not.
+    const shown = card.dataset.bytSwapped === "off";
+    const musicOut = music && !shown && settings.musicMode === "hide";
     const wasOut = card.dataset.bytVerdict === "junk" || card.dataset.bytMusic === "1";
     if ((junk || musicOut) && !wasOut) {
       if (seenOrAbove(card)) card.dataset.bytSoft = "1";
       else delete card.dataset.bytSoft;
     }
     if (!junk && !music) delete card.dataset.bytSoft;
-    card.dataset.bytMusic = music ? "1" : "";
+    card.dataset.bytMusic = music && !shown ? "1" : "";
     card.dataset.bytVerdict = junk ? "junk" : "keep";
     card.dataset.bytReason = junk ? BYT_UI.filteredText(v) : "";
   }
@@ -191,6 +193,7 @@
         card.dataset.bytChannel = info.channel;
         if (card.dataset.bytVerdict === "revealed") delete card.dataset.bytVerdict;
         delete card.dataset.bytSoft;
+        if (card.dataset.bytSwapped === "off") delete card.dataset.bytSwapped;
       }
       apply(card, info.id);
       if (!lookedUp.has(info.id)) {
@@ -400,11 +403,12 @@
   // for some counts (taking out a whole row's worth keeps every video in
   // its column), so a few counts are tried, measured, and put back if the
   // videos on screen would shift. All of it happens before the browser
-  // draws, so a try that's put back is never seen.
+  // draws, so a try that's put back is never seen. A placeholder with a
+  // good video swapped in (swap.js) is no gap: it stays where it is.
   function tidyAbove() {
     tidyTimer = null;
     if (document.hidden) return;
-    const above = [...document.querySelectorAll('[data-byt-soft="1"]')].filter((card) => {
+    const above = [...document.querySelectorAll('[data-byt-soft="1"]:not([data-byt-swapped="1"])')].filter((card) => {
       const r = card.getBoundingClientRect();
       return (r.width || r.height) && r.bottom < -40;
     });
@@ -412,7 +416,7 @@
     const seen = [];
     for (const card of document.querySelectorAll("[data-byt-id]")) {
       const r = card.getBoundingClientRect();
-      if ((!r.width && !r.height) || r.bottom <= 0 || card.dataset.bytSoft === "1") continue;
+      if ((!r.width && !r.height) || r.bottom <= 0 || (card.dataset.bytSoft === "1" && card.dataset.bytSwapped !== "1")) continue;
       if (r.top >= window.innerHeight) break;
       seen.push({ card, top: r.top, left: r.left });
       if (seen.length >= 30) break;
@@ -479,7 +483,7 @@
   document.addEventListener(
     "click",
     (e) => {
-      if (e.target.closest && e.target.closest(".byt-badge, .byt-menu")) return;
+      if (e.target.closest && e.target.closest(".byt-badge, .byt-menu, .byt-swap")) return;
       const card = e.target.closest && e.target.closest('[data-byt-verdict="junk"]');
       const peeking = document.documentElement.classList.contains("byt-peek");
       if (!card || (settings.filterMode !== "blur" && !peeking && card.dataset.bytSoft !== "1")) return;
