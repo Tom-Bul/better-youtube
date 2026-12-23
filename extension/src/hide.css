@@ -832,9 +832,28 @@ html[dark] .byt-swap {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(225deg, #8af0b8 0%, #3fd38a 45%, #1f9e63 100%);
   clip-path: polygon(calc(100% - var(--byt-fold-to)) 0, calc(100% - var(--byt-fold-to)) var(--byt-fold-to), 100% var(--byt-fold-to));
   animation: byt-fold-flap 1.15s cubic-bezier(0.25, 0.8, 0.25, 1) backwards;
+  /* At rest the corner is see-through; pointing at the video brings it
+     out (Tom, 2026-12-23: the solid corner was a bit too much). */
+  opacity: 0.4;
+  transition: opacity 0.25s ease;
+}
+.byt-swap:hover .byt-swap-fold,
+.byt-swap:focus-visible .byt-swap-fold {
+  opacity: 0.95;
+}
+/* The flap itself: nearly clear while the page is laid down, then it
+   fades in once the video has settled. */
+.byt-swap-flap {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(225deg, #b6f5d2 0%, #5fdc9c 45%, #2aa86c 100%);
+  animation: byt-flap-in 2.4s ease both;
+}
+@keyframes byt-flap-in {
+  0%, 55% { opacity: 0.3; }
+  100% { opacity: 1; }
 }
 /* The badge's menu is taller than the picture: nothing cuts it while open. */
 .byt-swap:has(.byt-menu) {
@@ -930,6 +949,7 @@ html[dark] .byt-swap-meta {
   cursor: pointer;
 }
 @media (prefers-reduced-motion: reduce) {
+  .byt-swap-flap,
   .byt-swap-pic,
   .byt-swap-fold,
   .byt-swap-text {
