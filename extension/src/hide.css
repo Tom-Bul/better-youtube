@@ -713,13 +713,14 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-
 #byt-status:focus-visible {
   opacity: 1;
 }
-/* On the Sprout page the pill shrinks to its dot, so it never covers a
-   "Show all" link or a card; pointing at it opens it again. */
-html.byt-myhome #byt-status:not(:hover):not(:focus-visible):not([data-state="error"]):not([data-peek="1"]) {
+/* On the Sprout page and the video page the pill shrinks to its dot, so it
+   never covers a "Show all" link, a card, an Up next title or YouTube's
+   buttons; pointing at it opens it again. */
+html:is(.byt-myhome, .byt-watch) #byt-status:not(:hover):not(:focus-visible):not([data-state="error"]):not([data-peek="1"]) {
   gap: 0;
   padding: 9px;
 }
-html.byt-myhome #byt-status:not(:hover):not(:focus-visible):not([data-state="error"]):not([data-peek="1"]) .byt-status-text {
+html:is(.byt-myhome, .byt-watch) #byt-status:not(:hover):not(:focus-visible):not([data-state="error"]):not([data-peek="1"]) .byt-status-text {
   display: none;
 }
 #byt-status:hover .byt-status-more,

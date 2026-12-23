@@ -1535,11 +1535,11 @@ html.byt-show-scores #byt-watch-badge > .byt-badge {
   padding-right: 4px;
   font-size: 1.4rem;
 }
-/* As tall as YouTube's like button, so it lines up however the row
-   aligns its parts. */
+/* As tall as YouTube's like button and at the top of the row: YouTube
+   leaves 8px under its buttons, so the middle of the row is 4px too low. */
 #byt-watch-badge {
   flex: none;
-  align-self: center;
+  align-self: flex-start;
   height: 40px;
   vertical-align: middle;
   display: inline-flex;
