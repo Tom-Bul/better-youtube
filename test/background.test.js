@@ -513,6 +513,41 @@ test("past the day's limit of video pages, full checks run without opening the p
   assert.ok(!app.calls.includes("page"), app.calls.join());
 });
 
+test("a closer look can't call a video junk without having read its page", async () => {
+  const day = new Date().toISOString().slice(0, 10);
+  const pageFetches = { day, n: 150 };
+  const scout = start({ local: { pageFetches: { ...pageFetches } }, kind: "make:mid", deepKind: "junk:low" });
+  await scout.send("classify", video("p1"));
+  await until(() => scout.local["s6:p1"] && scout.local["s6:p1"].deep);
+  const kept = scout.local["s6:p1"];
+  assert.deepStrictEqual([kept.kind, kept.quality, kept.score, kept.full, kept.page], ["make", "mid", 7, "junk", false]);
+  assert.ok(kept.themes.length);
+  const looks = () => scout.calls.filter((c) => c === "model").length;
+  const before = looks();
+  await scout.send("classify", video("p1"));
+  await sleep(60);
+  assert.strictEqual(looks(), before, "it isn't checked over and over");
+
+  // The same for Sage, also on one that Scout's closer look had wrongly made junk.
+  const wrong = { score: 0, kind: "junk", quality: "low", deep: true, page: false, full: "junk", fast: "learn", pv: 3, model: "gemma4:e2b-it-qat", t: 1 };
+  const local = { pageFetches: { ...pageFetches }, "s6:s": { ...wrong }, "lib:s": { id: "s", title: "S" }, "s6:mine": { ...wrong, user: "junk" }, "lib:mine": { id: "mine", title: "Mine" } };
+  const sage = start({ local, deepKind: "junk:low", tags: [{ name: "gemma4:e4b-it-qat" }] });
+  assert.strictEqual((await sage.send("lookup", video("s"))).verdicts.s.score, 7);
+  await until(() => sage.local["s6:s"].refined);
+  assert.deepStrictEqual([sage.local["s6:s"].kind, sage.local["s6:s"].score, sage.local["s6:s"].fast], ["learn", 7, "learn"]);
+  assert.strictEqual(sage.local["s6:mine"].kind, "junk"); // your own mark stays
+
+  // With the page read, junk wins; and a first look's junk stays junk.
+  const read = start({ kind: "make:mid", deepKind: "junk:low" });
+  await read.send("classify", video("r"));
+  await until(() => read.local["s6:r"] && read.local["s6:r"].deep);
+  assert.deepStrictEqual([read.local["s6:r"].kind, read.local["s6:r"].page], ["junk", true]);
+  const junk = start({ local: { pageFetches: { ...pageFetches } }, kind: "junk:mid", deepKind: "junk:low" });
+  await junk.send("classify", video("j"));
+  await until(() => junk.local["s6:j"] && junk.local["s6:j"].deep);
+  assert.strictEqual(junk.local["s6:j"].kind, "junk");
+});
+
 test("old scores are sorted into the new categories by Scout when idle, best first; marks and Sage's stay", async () => {
   const local = {
     "s6:d": { score: 9, kind: "deep", quality: "high", model: "gemma4:e2b-it-qat", t: 1 },

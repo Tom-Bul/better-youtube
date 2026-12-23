@@ -743,6 +743,7 @@ async function pageCouldChange(a, verdict, review) {
 }
 
 async function deepCheck({ video, tabId, verdict, review }, signal) {
+  verdict = F.unjunk(verdict);
   const model = review ? review.model : await getModel();
   // The model was switched since this was queued: the new one scores the
   // card first, and that queues a new full check.
@@ -788,6 +789,12 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   let result = a.music
     ? { ...F.MUSIC, deep: true, ...(page && page.category === "Music" ? { category: "Music" } : {}) }
     : { ...a, deep: true, fast: verdict.kind || verdict.score, full: a.kind || a.score, page: !!page, thumbnail: !!image };
+  // Junk only counts once the video's page was read: otherwise the verdict
+  // it had stays, with what this look learned (themes, goals).
+  if (result.kind === "junk" && !page && verdict.kind && verdict.kind !== "junk") {
+    const goals = verdict.goals || result.goals;
+    result = F.keepFirst({ ...result, ...(goals ? { goals } : {}) }, { kind: F.modernKind(verdict.kind, goals), quality: verdict.quality });
+  }
   result.model = model;
   result.pv = F.PROMPT_VERSION;
   if (review) {
@@ -1304,7 +1311,7 @@ const SAGE_MIN_SCORE = 5;
 // the ones that are now learn, make or think.
 const staleRefined = (v) =>
   !!v.refined && (v.pv || 1) < F.PROMPT_VERSION && F.GROWTH.includes(F.modernKind(v.kind, v.goals));
-const wantsReview = (v) =>
+const wantsReview = (saved, v = F.unjunk(saved)) =>
   !!v && (!v.refined || staleRefined(v)) && !v.user && !v.music && v.kind !== "music" && !v.rule && !v.quick && !v.checking &&
   Number.isFinite(v.score) && v.score >= SAGE_MIN_SCORE;
 
@@ -1313,6 +1320,7 @@ async function nextReview() {
   await memoryLoaded;
   const candidates = [...memory.entries()]
     .filter(([id, v]) => wantsReview(v) && !reviewSkip.has(id))
+    .map(([id, v]) => [id, F.unjunk(v)])
     .sort(([, a], [, b]) => b.score - a.score || (b.t || 0) - (a.t || 0))
     .slice(0, 40);
   if (!candidates.length) return null;

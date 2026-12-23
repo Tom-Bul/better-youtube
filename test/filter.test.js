@@ -287,3 +287,24 @@ test("learn or think about fiction counts as fun; science and making stay", () =
   assert.strictEqual(F.capScore({ kind: "deep", quality: "mid", score: 8, themes: ["movies"] }).kind, "light"); // old deep dives too
   assert.strictEqual(F.capScore({ kind: "learn", quality: "high", score: 10, themes: ["movies"], user: "up" }).score, 10);
 });
+
+test("saved junk from a closer look that never read the page goes back to the first look", () => {
+  const saved = { kind: "junk", quality: "low", score: 0, deep: true, page: false, thumbnail: true, full: "junk", fast: "make", pv: F.PROMPT_VERSION, model: "m" };
+  const shown = (extra) => F.capScore({ ...saved, ...extra });
+  assert.deepStrictEqual([shown().kind, shown().quality, shown().score], ["make", "mid", 7]);
+  assert.strictEqual(F.shouldHide(shown(), "strict"), false);
+  assert.strictEqual(F.forModel(saved, "m").score, 7);
+  // Sage's: Scout's rating counts, but its junk is never an agreement for a 9.
+  const sage = { refined: "sage", fastQuality: "high", fastPv: F.PROMPT_VERSION };
+  assert.strictEqual(shown(sage).score, 8);
+  assert.strictEqual(shown({ ...sage, fastQuality: "top" }).score, 8);
+  assert.strictEqual(shown({ fast: "gaming" }).kind, "light"); // names from before 0.28.0
+  assert.strictEqual(shown({ fast: "deep", goals: ["philosophy"], pv: 2 }).kind, "think");
+  assert.strictEqual(shown({ fast: "deep", pv: 2 }).score, 7);
+  assert.strictEqual(shown({ fast: "music" }).music, true);
+  // These stay as they are.
+  for (const extra of [{ page: true }, { page: undefined }, { fast: "junk" }, { fast: 7 }, { fast: undefined }, { deep: undefined }, { user: "junk" }, { user: "hide" }]) {
+    assert.deepStrictEqual([shown(extra).kind, shown(extra).score], ["junk", 0], JSON.stringify(extra));
+  }
+  assert.strictEqual(saved.kind, "junk"); // what's saved isn't rewritten
+});

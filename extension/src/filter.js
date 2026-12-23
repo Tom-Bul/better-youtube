@@ -420,6 +420,7 @@ Then one more line: themes: topic, topic`;
     const q = QUALITIES.includes(v.quality) ? v.quality : "mid";
     const band = KINDS[v.kind].scores[QUALITIES.indexOf(q)];
     if (!v.refined || (v.pv || 1) < PROMPT_VERSION) return band; // Scout alone: 8 at most
+    if (v.full === "junk") return band; // Sage said junk and only wasn't believed (keepFirst): no agreement
     // Both must agree it's a growth video (learn, make or think), and rate it.
     if (!GROWTH.includes(modernKind(v.fast, v.goals))) return band;
     if ((v.fastPv || 1) < PROMPT_VERSION) return band; // Scout's vote from older rules: asked again (scoutVote)
@@ -443,11 +444,29 @@ Then one more line: themes: topic, topic`;
     return score === v.score ? v : { ...v, score };
   }
 
+  // A closer look at only the card and the thumbnail may not turn a video
+  // into junk: small models did that to good videos (22 of 268 on a new
+  // account, 2026-12-23). For junk it has to have read the video's page.
+  // Until then the first look's kind and rating stand.
+  const junkUnread = (v) => !!v && v.kind === "junk" && !!v.deep && v.page === false && !v.user && !v.rule;
+  function keepFirst(v, first) {
+    if (first.kind === "music") return { ...v, ...MUSIC, quality: undefined };
+    const quality = QUALITIES.includes(first.quality) ? first.quality : "mid";
+    return { ...v, kind: first.kind, quality, score: KINDS[first.kind].scores[QUALITIES.indexOf(quality)] };
+  }
+  // The same for ones saved before 0.34.4, when they're read.
+  function unjunk(v) {
+    if (!junkUnread(v)) return v;
+    const kind = modernKind(v.fast, v.goals);
+    return kind !== "junk" && Object.hasOwn(KINDS, kind) ? keepFirst({ ...v, full: "junk" }, { kind, quality: v.fastQuality }) : v;
+  }
+
   // Every saved or new verdict goes through here before it's shown or
   // used: old kinds renamed, old scores kept, new ones scored by the rules
   // above. Your own marks only get the rename; their score is yours.
   function capScore(v) {
     if (!v) return v;
+    v = unjunk(v);
     if (v.user || v.music) return modern(v);
     if ((v.pv || 1) < PROMPT_VERSION) return modern(legacyScore(v));
     v = modern(v);
@@ -559,6 +578,8 @@ Then one more line: themes: topic, topic`;
     scoreKey,
     PROMPT_VERSION,
     capScore,
+    keepFirst,
+    unjunk,
     modern,
     modernKind,
     growthScore,
