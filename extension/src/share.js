@@ -22,7 +22,8 @@
 //   nt:<id>    the neutral score of a video
 //   shareSent  { <id>: short hash of what was last sent, or "low" }
 //   shareRun   { at, day, videos }  last run, and how many went out that day
-//   shared     { at, people, videos }  the last list read from the server
+//   shared     { at, people, version, videos }  the last list read from the server
+//   sharedAt   when the server last said that list is still the newest
 
 (function (root) {
   const F = typeof module !== "undefined" && module.exports ? require("./filter.js") : root.BYT_FILTER;
@@ -116,7 +117,7 @@
   const guess = (v) => ({ ...verdictOf(v), quick: "shared" });
 
   // A video from the shared list, in the shape the "library" message uses.
-  function item(v, { lib, own, watch, watchedFraction }, now = Date.now()) {
+  function item(v, { lib, own, watch, watchedFraction, sentByYou }, now = Date.now()) {
     const mark = own && own.user ? own : null;
     return {
       ...(lib || {}),
@@ -133,7 +134,8 @@
       watch: watch || null,
       watchedFraction: watchedFraction || 0,
       by: v.sprouts,
-      mine: !!lib,
+      mine: !!lib, // in your library too, whoever shared it
+      sentByYou: !!sentByYou,
     };
   }
 
@@ -150,8 +152,10 @@
   // The shared list (server/). Empty: sharing isn't offered.
   const SERVER = globalThis.BYT_SHARE_SERVER ?? "https://sprout.sprout-app.workers.dev";
   const SEND_EVERY_MS = 10 * 60000;
-  const READ_EVERY_MS = 60 * 60000;
-  const READ_EMPTY_MS = 60000; // an empty list may fill up any moment
+  // Every look at Everyone asks the server whether the list changed, which
+  // costs it next to nothing; the list itself only comes when it did.
+  const CHECK_EVERY_MS = 30000;
+  const WAIT_FOR_LIST_MS = 1500; // then the saved list is shown first
   const PER_REQUEST = 100;
   const PER_RUN = 20; // requests
   const PER_DAY = 8000; // videos, so a big library spreads over a few days
@@ -451,7 +455,7 @@
       try {
         const { removed } = await request("forget", { token: share.token });
         await changes;
-        await store.remove(["share", "shareSent", "shareRun", "shared"]);
+        await store.remove(["share", "shareSent", "shareRun", "shared", "sharedAt"]);
         scores = null;
         log({ type: "shared-deleted", videos: removed });
         return { ok: true, removed };
@@ -516,9 +520,9 @@
   async function sharedScores(ids) {
     if (!SERVER || !ids.length || !(await getShare()).joined) return {};
     if (!scores) {
-      const { shared } = await store.get({ shared: null });
+      const { shared, sharedAt } = await store.get({ shared: null, sharedAt: 0 });
       scores = new Map(((shared && shared.videos) || []).map((v) => [v.id, v]));
-      scoresAt = shared ? shared.at : 0;
+      scoresAt = shared ? Math.max(shared.at, sharedAt) : 0;
     }
     const now = Date.now();
     if (now - scoresAt > REFRESH_MS && now - askedAt > RETRY_MS) {
@@ -533,20 +537,30 @@
   async function readShared(force) {
     const share = await getShare();
     if (!share.joined || !share.token) return { shared: null, error: "not joined" };
-    const { shared } = await store.get({ shared: null });
-    const keep = shared && shared.videos.length ? READ_EVERY_MS : READ_EMPTY_MS;
-    if (!force && shared && !shared.stale && Date.now() - shared.at < keep) return { shared, error: null };
+    const { shared, sharedAt } = await store.get({ shared: null, sharedAt: 0 });
+    if (!force && shared && !shared.stale && Date.now() - Math.max(shared.at, sharedAt) < CHECK_EVERY_MS) return { shared, error: null };
     try {
       const videos = [];
       let next = null;
       let people = 0;
+      // The first page's: when the list changes while it's being read, the
+      // next look sees that and reads it again.
+      let version;
       do {
-        const page = await request("videos", { token: share.token, ...(next ? { after: next } : {}) });
+        const have = !next && shared && shared.version ? { have: shared.version } : {};
+        const page = await request("videos", { token: share.token, ...(next ? { after: next } : have) });
+        if (page.same) {
+          const { stale, ...same } = shared;
+          await store.set({ sharedAt: Date.now(), ...(stale ? { shared: same } : {}) });
+          scoresAt = Date.now();
+          return { shared: same, error: null };
+        }
+        version ??= page.version;
         videos.push(...page.videos);
         people = page.people;
         next = page.next;
       } while (next && videos.length < MAX_VIDEOS);
-      const fresh = { at: Date.now(), people, videos: videos.slice(0, MAX_VIDEOS) };
+      const fresh = { at: Date.now(), people, ...(version ? { version } : {}), videos: videos.slice(0, MAX_VIDEOS) };
       await store.set({ shared: fresh });
       scores = null;
       if (shared) inTurn(() => sayAgain(shared.videos, fresh.videos));
@@ -556,7 +570,7 @@
       if (error === "not joined") {
         // The server doesn't know this Sprout (any more).
         await setShare({ joined: false, on: false, error });
-        await store.remove("shared");
+        await store.remove(["shared", "sharedAt"]);
         scores = null;
         return { shared: null, error };
       }
@@ -567,16 +581,22 @@
   async function sharedVideos({ force } = {}) {
     if (!SERVER) return { ok: false, items: [], people: 0, updatedAt: null, error: "not available" };
     reading ||= readShared(force).finally(() => (reading = null));
-    const { shared, error } = await reading;
+    // A slow server doesn't hold up the page: the saved list first. A newer
+    // one is saved when it comes, which the page notices.
+    const saved = force ? null : (await store.get({ shared: null })).shared;
+    const { shared, error } = await (saved && saved.videos.length
+      ? Promise.race([reading, new Promise((done) => setTimeout(done, WAIT_FOR_LIST_MS, { shared: saved, error: null }))])
+      : reading);
     if (!shared) return { ok: false, items: [], people: 0, updatedAt: null, error };
     const all = await store.get(null);
+    const sent = all.shareSent || {};
     const items = [];
     for (const v of shared.videos) {
       const own = all[cacheKey(v.id)];
       if (own && own.user && !(own.score >= S.GOOD)) continue; // you hid it or marked it down
       if (v.channel && all[blockKey(v.channel)]) continue;
       const watch = all[L.watchKey(v.id)];
-      items.push(S.item(v, { lib: all[L.libKey(v.id)], own: own && own.user ? F.capScore(own) : null, watch, watchedFraction: L.watchedFraction(watch) }));
+      items.push(S.item(v, { lib: all[L.libKey(v.id)], own: own && own.user ? F.capScore(own) : null, watch, watchedFraction: L.watchedFraction(watch), sentByYou: !!sent[v.id] && sent[v.id] !== LOW }));
     }
     return { ok: true, items, people: shared.people, updatedAt: shared.at, error };
   }

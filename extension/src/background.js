@@ -1894,7 +1894,7 @@ const backupFiles = (label, day) => {
   };
 };
 const BACKUP_EVERY_MS = 12 * 3600 * 1000;
-const keepInBackup = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k === "share" || /^(lib|watch|fb|block|ch\d+):/.test(k);
+const keepInBackup = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k === "share" || k === "shareSent" || /^(lib|watch|fb|block|ch\d+):/.test(k);
 let installInfo = { temporary: false, reason: null };
 if (browser.runtime.onInstalled) {
   browser.runtime.onInstalled.addListener((d) => {
@@ -2039,6 +2039,9 @@ async function importBackupData(data) {
   };
   for (const [k, v] of Object.entries(data)) {
     if (!keepInBackup(k) && !/^s\d+:/.test(k)) continue;
+    // What was shared goes with the backup's own place on the list, not
+    // with one joined since.
+    if (k === "shareSent" && all.share) continue;
     const m = k.match(/^s\d+:(.+)$/);
     if (m) {
       const cur = all[cacheKey(m[1])];
