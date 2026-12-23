@@ -1526,25 +1526,94 @@ html.byt-watch ytd-watch-metadata #actions {
   align-items: center;
   gap: 8px;
 }
-/* Sprout's badge for this video, before the likes. */
-html.byt-show-scores #byt-watch-badge > .byt-badge {
-  position: static;
-  height: 40px;
-  margin: 0;
-  border-radius: 20px;
-  padding-right: 4px;
-  font-size: 1.4rem;
-}
-/* As tall as YouTube's like button and at the top of the row: YouTube
-   leaves 8px under its buttons, so the middle of the row is 4px too low. */
+/* Sprout's badge for this video, right before the likes (Tom, 2026-12-23:
+   the first one floated alone, a solid block among glass buttons, with
+   thumbnail-sized insides). Now it's one of YouTube's glass buttons: same
+   height, middle and padding as the like button (levelBadge measures it),
+   a 24 px icon and 14 px words like the like button's, and the colour only
+   in the category icon and the score. */
 #byt-watch-badge {
   flex: none;
-  align-self: flex-start;
-  height: 40px;
-  vertical-align: middle;
+  align-self: center;
   display: inline-flex;
   align-items: center;
-  margin-right: 8px;
+  height: var(--byt-like-h, 36px);
+  margin: 0 8px 0 auto;
+  transform: translateY(var(--byt-like-y, 0px));
+}
+html.byt-show-scores #byt-watch-badge > .byt-badge {
+  position: static;
+  height: var(--byt-like-h, 36px);
+  margin: 0;
+  padding: 0 14px 0 6px;
+  gap: 0;
+  border-radius: 999px;
+  background: var(--yt-spec-badge-chip-background, rgba(255, 255, 255, 0.1));
+  box-shadow: inset 0 0 0 1px var(--byt-glass-line, rgba(255, 255, 255, 0.12));
+  color: var(--yt-spec-text-primary, #f1f1f1);
+  font: 500 1.4rem/2rem "Roboto", "Arial", sans-serif;
+  animation: none;
+  transition: background-color 0.2s ease;
+}
+html.byt-show-scores #byt-watch-badge > .byt-badge:hover {
+  background: var(--yt-spec-button-chip-background-hover, rgba(255, 255, 255, 0.2));
+}
+/* You set it: a brighter rim instead of the thumbnail's white ring. */
+html.byt-show-scores #byt-watch-badge > .byt-badge:is([data-user="up"], [data-user="down"], [data-user="kind"], [data-user="good"]) {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.75);
+}
+#byt-watch-badge > .byt-badge > .byt-badge-icon {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  background: var(--byt-icon-bg, var(--byt-tone, var(--byt-neutral)));
+  color: #fff;
+}
+#byt-watch-badge > .byt-badge > .byt-badge-icon svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.4;
+}
+#byt-watch-badge > .byt-badge[data-icon=""] > .byt-badge-icon {
+  width: 10px;
+  height: 10px;
+  margin: 0 3px 0 7px;
+  background: var(--byt-tone, var(--byt-neutral));
+}
+#byt-watch-badge .byt-badge-score {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0 0 8px;
+  text-transform: capitalize;
+}
+#byt-watch-badge .byt-badge-sep {
+  display: none;
+}
+/* The score: a coin in the score's colour, red (1) to green (10). */
+#byt-watch-badge .byt-badge-num {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  margin-left: 8px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 11px;
+  background: var(--byt-tone, var(--byt-neutral));
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.3rem;
+}
+#byt-watch-badge .byt-badge-mark {
+  margin: 0 -4px 0 8px;
+}
+#byt-watch-badge .byt-badge-mark svg {
+  width: 16px;
+  height: 16px;
+}
+#byt-watch-badge .byt-badge-mark[data-mark="sage"] svg {
+  width: 18px;
+  height: 18px;
 }
 /* Description: a glass card. */
 html.byt-watch ytd-watch-metadata #description {

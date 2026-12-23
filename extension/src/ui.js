@@ -279,12 +279,28 @@
   // Changes the badge's words with a smooth width change and a fade, so
   // a guess turning into "learn · 7" (or ~7 into 8) doesn't pop.
   const textOf = (badge) => badge.querySelector(":scope > .byt-badge-score");
+  // "learn · 7": the number gets its own span, so the video page can show
+  // it in the score's colour. The words read the same either way.
+  function writeLabel(span, text) {
+    const cut = text.indexOf(" · ");
+    if (cut < 0) {
+      span.textContent = text;
+      return;
+    }
+    const sep = document.createElement("span");
+    sep.className = "byt-badge-sep";
+    sep.textContent = " · ";
+    const num = document.createElement("span");
+    num.className = "byt-badge-num";
+    num.textContent = text.slice(cut + 3);
+    span.replaceChildren(text.slice(0, cut), sep, num);
+  }
   function setLabel(badge, text) {
     const span = textOf(badge);
     if (span.textContent === text) return;
     const animate = badge.isConnected && span.textContent && typeof badge.animate === "function" && badge.offsetWidth;
     const from = animate ? badge.offsetWidth : 0;
-    span.textContent = text;
+    writeLabel(span, text);
     if (!animate) return;
     const to = badge.offsetWidth;
     const ease = "cubic-bezier(0.2, 0.8, 0.2, 1)";
@@ -319,7 +335,7 @@
   function growFromPending(badge, text) {
     const pill = badge.isConnected && badge.offsetWidth ? badge.getBoundingClientRect() : null;
     badge.dataset.loading = "";
-    textOf(badge).textContent = text;
+    writeLabel(textOf(badge), text);
     if (!pill || typeof badge.animate !== "function") return;
     const done = badge.getBoundingClientRect();
     const left = Math.max(0, Math.min(done.width - pill.width, pill.left - done.left));

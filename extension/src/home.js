@@ -1636,7 +1636,7 @@
     // and keeps its buttons on the right.
     const likes = row.querySelector("#top-level-buttons-computed");
     const spot = likes ? likes.parentElement : row;
-    if (b && b.dataset.bytHomeId === it.id && b.parentElement === spot && b.bytScore === JSON.stringify(it.verdict)) return;
+    if (b && b.dataset.bytHomeId === it.id && b.parentElement === spot && b.bytScore === JSON.stringify(it.verdict)) return levelBadge(b, likes);
     if (b) b.remove();
     b = h("div", {
       id: WATCH_BADGE,
@@ -1646,6 +1646,22 @@
     BYT_UI.renderBadge(b, it.verdict);
     if (likes) likes.before(b);
     else row.prepend(b);
+    levelBadge(b, likes);
+  }
+  // The badge takes its height and its middle from YouTube's like button
+  // itself, so it lines up however YouTube spaces the row (signed in, it
+  // sat a few pixels off either way: Tom, 2026-12-23).
+  function levelBadge(b, likes) {
+    const like = likes && likes.querySelector("like-button-view-model button, segmented-like-dislike-button-view-model button, button");
+    if (!like) return;
+    const l = like.getBoundingClientRect();
+    if (!l.height) return;
+    const height = `${Math.round(l.height)}px`;
+    if (b.style.getPropertyValue("--byt-like-h") !== height) b.style.setProperty("--byt-like-h", height);
+    const r = b.getBoundingClientRect();
+    const now = parseFloat(b.style.getPropertyValue("--byt-like-y")) || 0;
+    const off = Math.round(now + (l.top + l.height / 2) - (r.top + r.height / 2));
+    if (Math.abs(off - now) >= 1) b.style.setProperty("--byt-like-y", `${off}px`);
   }
 
   // Two Sprout chips after YouTube's own (All, From the channel, Related…).
