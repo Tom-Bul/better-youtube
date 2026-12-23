@@ -16,13 +16,14 @@
     <section id="restore" class="restore">
       <div>
         <h2>Reinstalled? Bring back your scores</h2>
-        <p class="note">Sprout saves a backup of your scores, marks and library to <b>Downloads/better-youtube/backup.json</b> twice a day and a few minutes after every change you make. Removing the add-on wipes its data, so load that file here after reinstalling. Older copies, one per day, are in <b>Downloads/better-youtube/backups/</b>, in case the newest one isn't what you expect.</p>
+        <p class="note">Sprout saves a backup of your scores, marks and library to <b>Downloads/better-youtube/</b> twice a day and a few minutes after every change you make. The file is called <b>backup-</b>, then the name of your YouTube account. Backups from before December 23, 2026 are just called backup.json, and they still work. Removing the add-on wipes its data, so load that file here after reinstalling. Older copies, one per day, are in <b>Downloads/better-youtube/backups/</b>, in case the newest one isn't what you expect.</p>
         <p id="temporaryNote" class="warn" hidden>This copy was loaded from about:debugging, so it's temporary: Zen removes it, with its data, when it restarts. Your backup file stays safe in Downloads.</p>
       </div>
       <div class="restore-action">
-        <label class="button" for="backupFile">Choose backup.json</label>
+        <label class="button" for="backupFile">Choose your backup</label>
         <input type="file" id="backupFile" accept=".json,application/json" hidden>
         <p id="restoreResult" class="note" aria-live="polite"></p>
+        <button id="restoreAnyway" type="button" hidden>Restore it here anyway</button>
       </div>
     </section>
 
@@ -119,6 +120,7 @@
     </section>
   </main>
   <script src="../src/errors.js"></script>
+  <script src="../src/account.js"></script>
   <script src="../src/ui.js"></script>
   <script src="welcome.js"></script>
 </body>

@@ -7,7 +7,7 @@
 //
 // Works on YouTube's home grid and the list next to a video. Uses only
 // your own library ({type:"library"}), so nothing is sent anywhere.
-/* global browser, BYT, BYT_UI */
+/* global BYT_ACCOUNT, browser, BYT, BYT_UI */
 (function () {
   if (globalThis.BYT_SWAP) return;
   const POOL_EVERY_MS = 5 * 60 * 1000;
@@ -27,8 +27,8 @@
   async function loadPool(force) {
     if (loading) return loading;
     if (!force && pool.length && Date.now() - poolAt < POOL_EVERY_MS) return pool;
-    loading = browser.runtime
-      .sendMessage({ type: "library", minScore: 7, unwatchedOnly: true, sort: "score", limit: 400 })
+    loading = BYT_ACCOUNT
+      .send({ type: "library", minScore: 7, unwatchedOnly: true, sort: "score", limit: 400 })
       .then((answer) => {
         const items = (answer && (answer.items || answer.videos)) || [];
         pool = items.filter((it) => it && it.id && it.title && it.verdict && !it.verdict.music && it.verdict.kind !== "junk" && !(it.verdict.user === "hide" || it.verdict.user === "junk"));
@@ -82,14 +82,19 @@
     const [head, reason] = (card.dataset.bytReason || "").split("\n");
     const kind = (head || "").replace(/^Filtered · /, "");
     const music = !kind && card.dataset.bytMusic === "1";
-    const kicker = row ? ["Hidden", music ? "Music" : kind].filter(Boolean).join(" · ") : "Hidden by Sprout";
     const why = music ? "Your music switch hides music" : (reason || "").replace(/\.$/, "");
+    // Grid: why it's hidden shares the first line, so the peek is never
+    // taller than three lines; side list: it goes after the channel.
+    const kicker = el("span", "byt-swap-kicker", row ? ["Hidden", music ? "Music" : kind].filter(Boolean).join(" · ") : "Hidden");
+    if (!row && why) kicker.append(el("span", "byt-swap-why", ` · ${why}`));
+    peek.classList.remove("tight");
     peek.replaceChildren(
-      el("span", "byt-swap-kicker", kicker),
+      kicker,
       el("span", "byt-swap-title", card.dataset.bytTitle || "A filtered video"),
       el("span", "byt-swap-meta", row ? [card.dataset.bytChannel, why].filter(Boolean).join(" · ") : card.dataset.bytChannel || "")
     );
-    if (!row && why) peek.append(el("span", "byt-swap-reason", why));
+    // A row of short titles leaves little room: then one line of title.
+    if (peek.getBoundingClientRect().bottom > card.getBoundingClientRect().bottom + 2) peek.classList.add("tight");
   }
 
   function build(card, it) {

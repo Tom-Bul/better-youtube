@@ -119,9 +119,19 @@ watch history) when the add-on is removed, and an add-on loaded as
 1. Once, in `about:config`, set `extensions.webextensions.keepStorageOnUninstall`
    and `extensions.webextensions.keepUuidOnUninstall` to `true`. Data then
    survives removing and adding the add-on.
-2. Since 0.17.0 a backup goes to `Downloads/better-youtube/backup.json` twice
-   a day and a few minutes after you mark a video. Load it back from the
+2. A backup goes to `Downloads/better-youtube/backup-<account>.json` twice
+   a day and a few minutes after you mark a video. Before 0.34.0 the file was
+   just `backup.json`; it still loads. Load it back from the
    welcome page after a fresh install.
+
+## More than one YouTube account
+
+Each YouTube account has its own library, goals, marks, watch data, sharing
+and log (`src/account.js`). The first account that signs in keeps what was
+there before; other accounts start empty, and nothing is mixed. Signed out,
+Sprout uses a separate, empty library. Settings and the AI model are the same
+for everyone. All of it stays in the browser, so accounts aren't protected
+from someone who uses the same computer.
 
 ## Install in Zen / Firefox
 

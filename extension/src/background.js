@@ -1,9 +1,12 @@
-/* global BYT_FILTER, BYT_QUICK, BYT_LIBRARY, browser */
+/* global BYT_ACCOUNT, BYT_FILTER, BYT_QUICK, BYT_LIBRARY, browser */
 // Talks to Ollama on this computer. Content scripts send batches of videos,
 // we answer with a score for each, and remember scores so a video is only
 // ever rated once.
 
 const F = BYT_FILTER;
+// This account's part of storage.local (account.js). Never use
+// browser.storage.local here: that's everyone's.
+const store = BYT_ACCOUNT.store;
 const L = BYT_LIBRARY;
 const BATCH = 12;
 const TIMEOUT_MS = 90000;
@@ -22,7 +25,7 @@ const LOG_LIMIT = 300;
 let logEntries = [];
 // Entries written while the saved log was still loading (right as the
 // background wakes) are kept after it, not lost.
-let logLoaded = browser.storage.local.get({ log: [] }).then(({ log }) => {
+let logLoaded = store.get({ log: [] }).then(({ log }) => {
   logEntries = [...(Array.isArray(log) ? log : []), ...logEntries].slice(-LOG_LIMIT);
 });
 let logSaveTimer = null;
@@ -46,7 +49,7 @@ function log(entry) {
   if (!logSaveTimer) {
     logSaveTimer = setTimeout(() => {
       logSaveTimer = null;
-      browser.storage.local.set({ log: logEntries });
+      store.set({ log: logEntries });
     }, 1000);
   }
 }
@@ -90,7 +93,7 @@ async function getModel() {
 // All saved scores are kept in memory too, so answering "what do we
 // already know about these 30 videos" never waits on storage.
 let memory = new Map();
-const memoryLoaded = browser.storage.local.get(null).then((all) => {
+const memoryLoaded = store.get(null).then((all) => {
   const prefix = `s${SCORE_VERSION}:`;
   for (const [k, v] of Object.entries(all)) if (k.startsWith(prefix)) memory.set(k.slice(prefix.length), v);
   for (const [k, rec] of Object.entries(all)) {
@@ -151,7 +154,7 @@ async function writeCache(verdicts) {
     entries[cacheKey(id)] = saved;
     memory.set(id, saved);
   }
-  await browser.storage.local.set(entries);
+  await store.set(entries);
 }
 
 // ---------- Library ----------
@@ -170,14 +173,14 @@ function rememberSeen(videos, where) {
   if (!named.length) return Promise.resolve();
   return libraryWrite(async () => {
     const keys = named.map((v) => L.libKey(v.id));
-    const saved = await browser.storage.local.get(keys);
+    const saved = await store.get(keys);
     const now = Date.now();
     const out = {};
     for (const v of named) {
       const k = L.libKey(v.id);
       out[k] = L.mergeSeen(out[k] || saved[k], v, where, now);
     }
-    await browser.storage.local.set(out);
+    await store.set(out);
   });
 }
 
@@ -185,15 +188,15 @@ function rememberWatch(report) {
   if (!report || !report.id) return Promise.resolve({ ok: false });
   return libraryWrite(async () => {
     const k = L.watchKey(report.id);
-    const saved = (await browser.storage.local.get([k]))[k];
+    const saved = (await store.get([k]))[k];
     const record = L.mergeWatch(saved, report);
-    await browser.storage.local.set({ [k]: record });
+    await store.set({ [k]: record });
     // A video opened straight from a link was never seen on a card.
     if (report.title) {
       const lk = L.libKey(report.id);
-      const seen = (await browser.storage.local.get([lk]))[lk];
+      const seen = (await store.get([lk]))[lk];
       const card = { id: report.id, title: report.title, channel: report.channel, duration: report.durationText };
-      if (!seen) await browser.storage.local.set({ [lk]: L.mergeSeen(null, card, "direct") });
+      if (!seen) await store.set({ [lk]: L.mergeSeen(null, card, "direct") });
     }
   }).then(() => ({ ok: true }));
 }
@@ -202,9 +205,9 @@ function rememberWatch(report) {
 function rememberPage(id, page) {
   return libraryWrite(async () => {
     const k = L.libKey(id);
-    const rec = (await browser.storage.local.get([k]))[k];
+    const rec = (await store.get([k]))[k];
     if (!rec) return;
-    await browser.storage.local.set({
+    await store.set({
       [k]: { ...rec, category: page.category || rec.category, tags: (page.tags || []).slice(0, 12) },
     });
   });
@@ -228,11 +231,9 @@ async function themes() {
 // request took seconds, so the joined list is kept in memory and only
 // rebuilt after something in it changed (storage.onChanged tells us).
 const libCache = { items: null, themes: null, dirty: true, live: false };
-if (browser.storage.onChanged) {
-  libCache.live = true;
+{
   const scorePrefix = `s${SCORE_VERSION}:`;
-  browser.storage.onChanged.addListener((changes, area) => {
-    if (area !== "local") return;
+  libCache.live = BYT_ACCOUNT.onChanged((changes) => {
     for (const k of Object.keys(changes)) {
       if (k.startsWith(L.LIB) || k.startsWith(L.WATCH) || k.startsWith(scorePrefix)) {
         libCache.dirty = true;
@@ -246,7 +247,7 @@ async function libraryItems() {
   await libraryWrites;
   if (libCache.live && libCache.items && !libCache.dirty) return libCache.items;
   libCache.dirty = false; // changes from here on mark it again
-  const all = await browser.storage.local.get(null);
+  const all = await store.get(null);
   const items = [];
   for (const [k, rec] of Object.entries(all)) {
     if (!k.startsWith(L.LIB)) continue;
@@ -304,7 +305,7 @@ const channelKey = (name, model) =>
 async function channelGuesses(videos, model) {
   const named = videos.filter((v) => v.channel && v.channel.trim());
   if (!named.length) return {};
-  const stats = await browser.storage.local.get(named.map((v) => channelKey(v.channel, model)));
+  const stats = await store.get(named.map((v) => channelKey(v.channel, model)));
   const out = {};
   for (const v of named) {
     const s = stats[channelKey(v.channel, model)];
@@ -325,7 +326,7 @@ async function recordChannelScores(videos, verdicts, model) {
   }
   const keys = Object.keys(byChannel);
   if (!keys.length) return;
-  const stats = await browser.storage.local.get(keys);
+  const stats = await store.get(keys);
   const updated = {};
   for (const k of keys) {
     const s = stats[k] || { n: 0, sum: 0, sumSq: 0 };
@@ -336,7 +337,7 @@ async function recordChannelScores(videos, verdicts, model) {
     }
     updated[k] = s;
   }
-  await browser.storage.local.set(updated);
+  await store.set(updated);
 }
 
 let lastTrim = 0;
@@ -345,7 +346,7 @@ async function trimCache() {
   // most every 10 minutes, not on every request.
   if (Date.now() - lastTrim < 10 * 60 * 1000) return;
   lastTrim = Date.now();
-  const all = await browser.storage.local.get(null);
+  const all = await store.get(null);
   // Drop scores from older prompt versions, then the oldest beyond the limit.
   const stale = Object.keys(all).filter((k) => isScoreKey(k) && !isCurrentKey(k));
   // Your marks and the bigger model's scores outlive a new prompt version.
@@ -356,19 +357,19 @@ async function trimCache() {
     if (m && v && (v.user || v.refined) && !all[cacheKey(m[1])]) carried[m[1]] = v;
   }
   if (Object.keys(carried).length) await writeCache(carried);
-  if (stale.length) await browser.storage.local.remove(stale);
+  if (stale.length) await store.remove(stale);
   const seen = Object.keys(all).filter((k) => k.startsWith(L.LIB));
   if (seen.length > CACHE_LIMIT) {
     // Forget the videos seen longest ago, never ones you opened.
     seen.sort((a, b) => (all[a].lastSeen || 0) - (all[b].lastSeen || 0));
     const old = seen.slice(0, seen.length - CACHE_LIMIT).filter((k) => !all[L.watchKey(all[k].id)]);
-    await browser.storage.local.remove(old);
+    await store.remove(old);
   }
   const keys = Object.keys(all).filter((k) => k.startsWith(`s${SCORE_VERSION}:`) && !(all[k] && (all[k].user || all[k].refined)));
   if (keys.length <= CACHE_LIMIT) return;
   keys.sort((a, b) => (all[a].t || 0) - (all[b].t || 0));
   const dropped = keys.slice(0, keys.length - CACHE_LIMIT);
-  await browser.storage.local.remove(dropped);
+  await store.remove(dropped);
   for (const k of dropped) memory.delete(k.slice(`s${SCORE_VERSION}:`.length));
 }
 
@@ -381,7 +382,7 @@ async function recentCorrections() {
   return correctionsMemo;
 }
 async function loadCorrections() {
-  const all = await browser.storage.local.get(null);
+  const all = await store.get(null);
   const items = Object.keys(all)
     .filter((k) => k.startsWith("fb:"))
     .map((k) => all[k])
@@ -620,17 +621,17 @@ const PAGE_FETCHES_PER_DAY = 150;
 let pageBudget = null; // { day, n }
 async function pagesLeft() {
   const day = new Date().toISOString().slice(0, 10);
-  if (!pageBudget) pageBudget = (await browser.storage.local.get({ pageFetches: null })).pageFetches;
+  if (!pageBudget) pageBudget = (await store.get({ pageFetches: null })).pageFetches;
   return !pageBudget || pageBudget.day !== day ? PAGE_FETCHES_PER_DAY : Math.max(0, PAGE_FETCHES_PER_DAY - pageBudget.n);
 }
 async function takePageFetch() {
   const day = new Date().toISOString().slice(0, 10);
-  if (!pageBudget) pageBudget = (await browser.storage.local.get({ pageFetches: null })).pageFetches;
+  if (!pageBudget) pageBudget = (await store.get({ pageFetches: null })).pageFetches;
   if (!pageBudget || pageBudget.day !== day) pageBudget = { day, n: 0 };
   if (pageBudget.n >= PAGE_FETCHES_PER_DAY) return false;
   pageBudget.n++;
   if (pageBudget.n === PAGE_FETCHES_PER_DAY) log({ type: "page-limit", limit: PAGE_FETCHES_PER_DAY });
-  browser.storage.local.set({ pageFetches: pageBudget });
+  store.set({ pageFetches: pageBudget });
   return true;
 }
 
@@ -871,7 +872,7 @@ const Q = BYT_QUICK;
 const QUICK_VERSION = 4; // bump to make the word model start over
 let quickModel = null;
 let quickSaveTimer = null;
-const quickLoaded = browser.storage.local.get({ quick: null }).then(async ({ quick }) => {
+const quickLoaded = store.get({ quick: null }).then(async ({ quick }) => {
   if (quick && quick.docs && quick.version === QUICK_VERSION) {
     quickModel = quick;
     return;
@@ -893,7 +894,7 @@ function saveQuick() {
   quickSaveTimer = setTimeout(() => {
     quickSaveTimer = null;
     Q.prune(quickModel);
-    browser.storage.local.set({ quick: quickModel });
+    store.set({ quick: quickModel });
   }, 5000);
 }
 
@@ -1073,9 +1074,9 @@ let missedQueue = Promise.resolve();
 function changeMissed(change) {
   missedQueue = missedQueue
     .then(async () => {
-      const { missed = [] } = await browser.storage.local.get({ missed: [] });
+      const { missed = [] } = await store.get({ missed: [] });
       const next = change(Array.isArray(missed) ? missed : []);
-      if (next) await browser.storage.local.set({ missed: next.slice(-MISSED_LIMIT) });
+      if (next) await store.set({ missed: next.slice(-MISSED_LIMIT) });
     })
     .catch(() => {});
   return missedQueue;
@@ -1102,7 +1103,7 @@ async function catchUpMissed() {
   catchingUp = true;
   try {
     await missedQueue;
-    const { missed = [] } = await browser.storage.local.get({ missed: [] });
+    const { missed = [] } = await store.get({ missed: [] });
     if (!Array.isArray(missed) || !missed.length) return false;
     await memoryLoaded;
     const scored = (v) => {
@@ -1315,7 +1316,7 @@ async function nextReview() {
     .sort(([, a], [, b]) => b.score - a.score || (b.t || 0) - (a.t || 0))
     .slice(0, 40);
   if (!candidates.length) return null;
-  const libs = await browser.storage.local.get(candidates.map(([id]) => L.libKey(id)));
+  const libs = await store.get(candidates.map(([id]) => L.libKey(id)));
   for (const [id, verdict] of candidates) {
     const rec = libs[L.libKey(id)];
     if (rec && rec.title) {
@@ -1426,7 +1427,7 @@ async function recheckOld() {
         .slice(0, 40)
         .map(([id]) => id);
       if (!ids.length) return false;
-      const libs = await browser.storage.local.get(ids.map(L.libKey));
+      const libs = await store.get(ids.map(L.libKey));
       batch = [];
       for (const id of ids) {
         const rec = libs[L.libKey(id)];
@@ -1491,7 +1492,7 @@ async function scoutVote(anyCount) {
       .slice(0, 40)
       .map(([id]) => id);
     if (!ids.length || (!anyCount && ids.length < BATCH)) return false;
-    const libs = await browser.storage.local.get(ids.map(L.libKey));
+    const libs = await store.get(ids.map(L.libKey));
     const batch = [];
     for (const id of ids) {
       const rec = libs[L.libKey(id)];
@@ -1560,7 +1561,7 @@ async function backfillGoals() {
   if (!ids.length) return false;
   goalsRunning = true;
   try {
-    const libs = await browser.storage.local.get(ids.map(L.libKey));
+    const libs = await store.get(ids.map(L.libKey));
     const batch = [];
     for (const id of ids) {
       const rec = libs[L.libKey(id)];
@@ -1667,7 +1668,7 @@ async function saveAdjusted(video, verdict, vote, weight = 3) {
   await writeCache({ [video.id]: verdict });
   const record = markRecord(video, verdict, vote);
   if (record) {
-    await browser.storage.local.set({ [`fb:${video.id}`]: record });
+    await store.set({ [`fb:${video.id}`]: record });
     correctionsMemo = null;
   }
   backupSoon();
@@ -1677,7 +1678,7 @@ async function saveAdjusted(video, verdict, vote, weight = 3) {
 
 async function channelVideos(channel) {
   const name = String(channel || "").trim().toLowerCase();
-  const all = await browser.storage.local.get(null);
+  const all = await store.get(null);
   return Object.entries(all)
     .filter(([k, r]) => k.startsWith(L.LIB) && r && String(r.channel || "").trim().toLowerCase() === name)
     .map(([, r]) => ({ id: r.id, title: r.title, channel: r.channel, verdict: all[cacheKey(r.id)] }));
@@ -1722,7 +1723,7 @@ async function adjust(msg, tabId) {
     if (cur && cur.goals) verdict.goals = cur.goals;
     await saveAdjusted(video, verdict, verdict.music ? null : Q.labelForScore(verdict.score), 3);
   } else if (action === "reset") {
-    await browser.storage.local.remove(`fb:${video.id}`);
+    await store.remove(`fb:${video.id}`);
     correctionsMemo = null;
     if (ai && (ai.kind || ai.music || ai.score != null)) {
       verdict = { ...ai };
@@ -1731,7 +1732,7 @@ async function adjust(msg, tabId) {
       await writeCache({ [video.id]: verdict });
     } else {
       // No AI score was kept (an old vote): score it again.
-      await browser.storage.local.remove(cacheKey(video.id));
+      await store.remove(cacheKey(video.id));
       memory.delete(video.id);
       verdict = { score: 5, quick: F.OLD_MODEL };
     }
@@ -1742,22 +1743,22 @@ async function adjust(msg, tabId) {
     const previous = msg.previous ? { ...msg.previous } : null;
     if (previous) delete previous.checking; // a check that was running isn't anymore
     const record = previous && previous.user && !previous.byChannel ? markRecord(video, previous, voteFor(previous)) : null;
-    if (record) await browser.storage.local.set({ [`fb:${video.id}`]: record });
-    else await browser.storage.local.remove(`fb:${video.id}`);
+    if (record) await store.set({ [`fb:${video.id}`]: record });
+    else await store.remove(`fb:${video.id}`);
     correctionsMemo = null;
     backupSoon();
     if (previous) {
       verdict = previous;
       await writeCache({ [video.id]: verdict });
     } else {
-      await browser.storage.local.remove(cacheKey(video.id));
+      await store.remove(cacheKey(video.id));
       memory.delete(video.id);
       verdict = null;
     }
   } else if (action === "hideChannel") {
     const channel = video.channel;
     if (!channel || !channel.trim()) return { error: "no channel" };
-    await browser.storage.local.set({ [blockKey(channel)]: { channel, at: Date.now() } });
+    await store.set({ [blockKey(channel)]: { channel, at: Date.now() } });
     const hidden = {};
     for (const v of await channelVideos(channel)) {
       const before = v.verdict || null;
@@ -1774,13 +1775,13 @@ async function adjust(msg, tabId) {
     return { verdict: hidden[video.id], channelHidden: Object.keys(hidden).length };
   } else if (action === "unhideChannel") {
     const channel = msg.channel || video.channel;
-    await browser.storage.local.remove(blockKey(channel));
+    await store.remove(blockKey(channel));
     const back = {};
     for (const v of await channelVideos(channel)) {
       if (!v.verdict || !v.verdict.byChannel) continue;
       if (v.verdict.ai) back[v.id] = { ...v.verdict.ai };
       else {
-        await browser.storage.local.remove(cacheKey(v.id));
+        await store.remove(cacheKey(v.id));
         memory.delete(v.id);
         back[v.id] = { score: 5, quick: F.OLD_MODEL };
       }
@@ -1807,7 +1808,7 @@ async function hideBlocked(videos, known, old) {
 async function blockedVerdicts(videos) {
   const names = [...new Set(videos.map((v) => v.channel).filter((c) => c && c.trim()))];
   if (!names.length) return {};
-  const blocks = await browser.storage.local.get(names.map(blockKey));
+  const blocks = await store.get(names.map(blockKey));
   const out = {};
   for (const v of videos) {
     if (v.channel && blocks[blockKey(v.channel)]) out[v.id] = { score: 0, user: "hide", byChannel: true };
@@ -1819,9 +1820,9 @@ async function blockedVerdicts(videos) {
 // and Sage's scores stay; they're never redone.
 async function rescoreAll() {
   await memoryLoaded;
-  const all = await browser.storage.local.get(null);
+  const all = await store.get(null);
   const drop = Object.keys(all).filter((k) => isScoreKey(k) && !(k.startsWith(`s${SCORE_VERSION}:`) && keeps(all[k])));
-  await browser.storage.local.remove(drop);
+  await store.remove(drop);
   for (const k of drop) {
     const m = k.match(/^s\d+:(.+)$/);
     if (m) memory.delete(m[1]);
@@ -1836,7 +1837,7 @@ const keeps = (v) => !!v && (!!v.user || !!v.refined);
 // (an older "Re-score" wiped them), it's put back from there.
 async function restoreMarks() {
   await memoryLoaded;
-  const all = await browser.storage.local.get(null);
+  const all = await store.get(null);
   const back = {};
   for (const [k, fb] of Object.entries(all)) {
     if (!k.startsWith("fb:") || !fb || !fb.id) continue;
@@ -1873,7 +1874,18 @@ const marksRestored = restoreMarks().catch((e) => console.warn("restore marks", 
 // you mark a video. Firefox wipes an add-on's storage when it's removed,
 // and an add-on loaded as "temporary" is removed on every restart. The
 // panel can load the file back ("importBackup").
-const BACKUP_FILE = "better-youtube/backup.json";
+//
+// Each account has its own files, named after it (Tom, 2026-12-23):
+// backup-<account>.json. The backup.json from before accounts isn't
+// written any more once someone has signed in, and can still be restored.
+const BACKUP_DIR = "better-youtube";
+const backupFiles = (label, day) => {
+  const who = label ? `-${label}` : "";
+  return {
+    main: [`${BACKUP_DIR}/backup${who}.json`, `${BACKUP_DIR}/backups/backup${who}-${day}.json`],
+    newStart: [`${BACKUP_DIR}/backup-new-start${who}-${day}.json`],
+  };
+};
 const BACKUP_EVERY_MS = 12 * 3600 * 1000;
 const keepInBackup = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k === "share" || /^(lib|watch|fb|block|ch\d+):/.test(k);
 let installInfo = { temporary: false, reason: null };
@@ -1885,13 +1897,13 @@ if (browser.runtime.onInstalled) {
     if (browser.runtime.getBrowserInfo) {
       browser.runtime.getBrowserInfo().then((b) => log({ type: "browser", name: b.name, version: b.version, buildID: b.buildID })).catch(() => {});
     }
-    browser.storage.local.set({ install: { ...installInfo, at: Date.now() } });
+    store.set({ install: { ...installInfo, at: Date.now() } });
   });
 }
 
 async function backup(reason = "scheduled") {
   if (!browser.downloads || typeof URL.createObjectURL !== "function") return { ok: false, error: "no downloads" };
-  const all = await browser.storage.local.get(null);
+  const all = await store.get(null);
   const data = Object.fromEntries(Object.entries(all).filter(([k]) => keepInBackup(k)));
   const videos = Object.keys(data).filter((k) => k.startsWith(L.LIB)).length;
   const marks = Object.keys(data).filter((k) => k.startsWith("fb:")).length;
@@ -1903,18 +1915,19 @@ async function backup(reason = "scheduled") {
   // main file is left alone until you restore it on the welcome page or
   // press "Back up now" yourself. (Letting a new library take over once it
   // grew big could still bury a good backup that was never restored.)
-  const { lastBackupVideos = 0, backupMainOk = false } = await browser.storage.local.get({ lastBackupVideos: 0, backupMainOk: false });
+  const { lastBackupVideos = 0, backupMainOk = false } = await store.get({ lastBackupVideos: 0, backupMainOk: false });
   const fresh = !backupMainOk && reason !== "you asked";
   const shrunk = fresh || videos < lastBackupVideos * 0.5;
   const day = new Date().toISOString().slice(0, 10);
-  const files = shrunk ? [`better-youtube/backup-new-start-${day}.json`] : [BACKUP_FILE, `better-youtube/backups/backup-${day}.json`];
-  const body = JSON.stringify({ app: "better-youtube", version: browser.runtime.getManifest().version, at: new Date().toISOString(), data });
+  const who = await BYT_ACCOUNT.info();
+  const files = backupFiles(who.label, day)[shrunk ? "newStart" : "main"];
+  const body = JSON.stringify({ app: "better-youtube", version: browser.runtime.getManifest().version, at: new Date().toISOString(), ...(who.signedIn ? { account: { key: who.key, label: who.label } } : {}), data });
   const url = URL.createObjectURL(new Blob([body], { type: "application/json" }));
   try {
     for (const filename of files) {
       await browser.downloads.download({ url, filename, conflictAction: "overwrite", saveAs: false });
     }
-    await browser.storage.local.set({ lastBackup: Date.now(), ...(shrunk ? {} : { lastBackupVideos: videos, backupMainOk: true }) });
+    await store.set({ lastBackup: Date.now(), ...(shrunk ? {} : { lastBackupVideos: videos, backupMainOk: true }) });
     log({ type: "backup", reason, videos, marks, bytes: body.length, files });
     return { ok: true, videos, marks, files };
   } catch (e) {
@@ -1930,13 +1943,13 @@ async function backup(reason = "scheduled") {
 // Decided once per storage: the background restarts many times a day, and
 // by the second start a wiped library already has a few new videos in it
 // (found by the 0.28.0 check: that overwrote a good backup.json).
-browser.storage.local.get(null).then((all) => {
+store.get(null).then((all) => {
   if ("backupMainOk" in all) return;
-  browser.storage.local.set({ backupMainOk: Object.keys(all).some((k) => k.startsWith(L.LIB)) });
+  store.set({ backupMainOk: Object.keys(all).some((k) => k.startsWith(L.LIB)) });
 });
 
 async function backupIfDue() {
-  const { lastBackup = 0 } = await browser.storage.local.get({ lastBackup: 0 });
+  const { lastBackup = 0 } = await store.get({ lastBackup: 0 });
   if (Date.now() - lastBackup > BACKUP_EVERY_MS) await backup();
 }
 let markBackupTimer = null;
@@ -1948,15 +1961,15 @@ const MARK_BACKUP_DELAY_MS = 3 * 60000;
 function backupSoon() {
   if (globalThis.BYT_REVIEW_TIMING) return; // tests
   const at = Date.now() + MARK_BACKUP_DELAY_MS;
-  browser.storage.local.set({ backupDueAt: at });
+  store.set({ backupDueAt: at });
   if (browser.alarms) browser.alarms.create("backup-marks", { when: at });
   clearTimeout(markBackupTimer);
   markBackupTimer = setTimeout(runDueBackup, MARK_BACKUP_DELAY_MS);
 }
 async function runDueBackup() {
-  const { backupDueAt = 0 } = await browser.storage.local.get({ backupDueAt: 0 });
+  const { backupDueAt = 0 } = await store.get({ backupDueAt: 0 });
   if (!backupDueAt || Date.now() < backupDueAt - 1000) return;
-  await browser.storage.local.set({ backupDueAt: 0 });
+  await store.set({ backupDueAt: 0 });
   const r = await backup("your marks");
   if (!r.ok && r.error !== "nothing to back up") log({ type: "error", kind: "backup", error: r.error });
 }
@@ -1976,12 +1989,23 @@ if (!globalThis.BYT_REVIEW_TIMING) {
 // Loads a backup file's contents back. Nothing you have now is lost: a
 // saved score only replaces yours when the backup has your mark or Sage's
 // check and yours doesn't; library and watch records are merged.
-async function importBackup(file) {
+//
+// A backup made by another account isn't mixed in without asking: the
+// first answer is { otherAccount: true, from, to }, and the welcome page
+// sends it again with sure: true. Backups from before accounts are the
+// first account's (the owner's).
+async function importBackup(file, sure) {
   const data = file && file.app === "better-youtube" && file.data;
   if (!data || typeof data !== "object") {
     log({ type: "backup-restore-refused", app: file && file.app });
     return { ok: false, error: "not a Sprout backup" };
   }
+  const who = await BYT_ACCOUNT.info();
+  const from = file.account || null;
+  if (!sure && who.signedIn && (from ? from.key !== who.key : !who.owner)) {
+    return { ok: false, otherAccount: true, from: from ? from.label : "", to: who.label };
+  }
+  if (from && !who.signedIn) await BYT_ACCOUNT.claim(from);
   log({ type: "backup-restore-start", records: Object.keys(data).length, savedAt: file.savedAt || file.at || null });
   try {
     return await importBackupData(data);
@@ -1993,7 +2017,7 @@ async function importBackup(file) {
 
 async function importBackupData(data) {
   await memoryLoaded;
-  const all = await browser.storage.local.get(null);
+  const all = await store.get(null);
   const out = {};
   const scores = {};
   // Per kind of record: in the file, restored (was missing or worse here),
@@ -2035,7 +2059,7 @@ async function importBackupData(data) {
     } else count(k, "alreadyHere");
   }
   out.backupMainOk = true; // restored: the main backup file may be updated again
-  await browser.storage.local.set(out);
+  await store.set(out);
   if (Object.keys(scores).length) await writeCache(scores);
   correctionsMemo = null;
   const restored = {
@@ -2064,7 +2088,7 @@ async function feedback(video, vote, aiScore) {
   if (before.themes) verdict.themes = before.themes;
   if (before.goals) verdict.goals = before.goals;
   await writeCache({ [video.id]: verdict });
-  await browser.storage.local.set({
+  await store.set({
     [`fb:${video.id}`]: { ...video, vote, aiScore, at: new Date().toISOString() },
   });
   correctionsMemo = null;
@@ -2088,7 +2112,7 @@ async function status() {
   }
 }
 
-browser.runtime.onMessage.addListener((msg, sender) => {
+BYT_ACCOUNT.listen((msg, sender) => {
   const tabId = sender && sender.tab ? sender.tab.id : null;
   if (msg && msg.type === "lookup") {
     rememberSeen(msg.videos || [], msg.where || whereFrom(sender && (sender.url || (sender.tab && sender.tab.url))));
@@ -2107,9 +2131,11 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   if (msg && msg.type === "clearCache") return rescoreAll();
   if (msg && msg.type === "restoreMarks") return restoreMarks();
   if (msg && msg.type === "backup") return backup("you asked");
-  if (msg && msg.type === "importBackup") return importBackup(msg.file);
+  if (msg && msg.type === "importBackup") return importBackup(msg.file, msg.sure);
+  if (msg && msg.type === "accountInfo") return BYT_ACCOUNT.info();
+  if (msg && msg.type === "accountName") return BYT_ACCOUNT.setName(msg.name, msg.byHand).then(BYT_ACCOUNT.info);
   if (msg && msg.type === "install") {
-    return browser.storage.local.get({ install: null, lastBackup: 0 }).then(({ install, lastBackup }) => ({
+    return store.get({ install: null, lastBackup: 0 }).then(({ install, lastBackup }) => ({
       ...(install || installInfo),
       lastBackup,
     }));
@@ -2126,7 +2152,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   }
   if (msg && msg.type === "feedback") return feedback(msg.video, msg.vote, msg.aiScore);
   if (msg && msg.type === "getLog") {
-    return Promise.all([logLoaded, browser.storage.local.get(null)]).then(([, all]) => ({
+    return Promise.all([logLoaded, store.get(null)]).then(([, all]) => ({
       entries: logEntries,
       corrections: Object.keys(all)
         .filter((k) => k.startsWith("fb:"))
@@ -2136,7 +2162,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   }
   if (msg && msg.type === "clearLog") {
     logEntries = [];
-    return browser.storage.local.set({ log: [] }).then(() => ({ ok: true }));
+    return store.set({ log: [] }).then(() => ({ ok: true }));
   }
   return undefined;
 });

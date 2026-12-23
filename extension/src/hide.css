@@ -1021,23 +1021,19 @@ html[dark] .byt-swap-kicker {
 html[dark] .byt-swap-peek .byt-swap-title {
   color: #ffd6cf;
 }
-.byt-swap-reason {
-  align-self: flex-start;
-  max-width: 100%;
-  margin-top: 3px;
-  padding: 1px 9px;
-  border-radius: 999px;
-  border: 1px solid rgba(176, 65, 62, 0.4);
-  background: rgba(176, 65, 62, 0.14);
-  color: #9e3028;
-  font: 400 1.2rem/1.8rem "Roboto", "Arial", sans-serif;
+.byt-swap-kicker {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  box-sizing: border-box;
 }
-html[dark] .byt-swap-reason {
-  color: #f3b4a8;
+.byt-swap-why {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 1.2rem;
+}
+.byt-swap-peek.tight .byt-swap-title {
+  -webkit-line-clamp: 1;
 }
 .byt-swap[data-layout="row"] .byt-swap-kicker {
   font-size: 1rem;

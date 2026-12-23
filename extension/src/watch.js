@@ -1,4 +1,4 @@
-/* global browser */
+/* global BYT_ACCOUNT, browser */
 // Watch tracking for the home page: which videos you open and how far you
 // get. Sent to the background, which keeps it in this browser on your Mac
 // and nowhere else. Ads are not counted.
@@ -24,7 +24,7 @@
   }
 
   function send(report) {
-    browser.runtime.sendMessage({ type: "watch", report }).catch(() => {});
+    BYT_ACCOUNT.send({ type: "watch", report }).catch(() => {});
   }
 
   function flush(final) {

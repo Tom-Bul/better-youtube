@@ -129,25 +129,42 @@ if (globalThis.BYT_UI) {
   }
 }
 
-// Restore from a backup file (Downloads/better-youtube/backup.json).
+// Restore from a backup file (Downloads/better-youtube/backup-….json).
+// One from another YouTube account only goes in after a second click.
 const backupFile = document.getElementById("backupFile");
 const restoreResult = document.getElementById("restoreResult");
+const restoreAnyway = document.getElementById("restoreAnyway");
+let waitingFile = null;
+async function restore(file, sure) {
+  restoreAnyway.hidden = true;
+  waitingFile = null;
+  restoreResult.textContent = "Restoring…";
+  const r = await browser.runtime.sendMessage({ type: "importBackup", file, sure });
+  if (r && r.otherAccount) {
+    restoreResult.textContent = `Nothing was restored yet. This backup is from ${r.from ? `another YouTube account (${r.from})` : "before accounts, so it's the first account's"}, and you're in ${r.to}'s library. Restoring would mix the two.`;
+    restoreResult.className = "note bad";
+    waitingFile = file;
+    restoreAnyway.hidden = false;
+    return;
+  }
+  restoreResult.textContent = r && r.ok ? restoredText(r) : `That didn't work: ${(r && r.error) || "unknown error"}.`;
+  restoreResult.className = r && r.ok ? "note ok" : "note bad";
+}
 if (backupFile && typeof browser !== "undefined") {
   backupFile.addEventListener("change", async () => {
     const file = backupFile.files && backupFile.files[0];
     if (!file) return;
-    restoreResult.textContent = "Restoring…";
     try {
-      const data = JSON.parse(await file.text());
-      const r = await browser.runtime.sendMessage({ type: "importBackup", file: data });
-      restoreResult.textContent = r && r.ok ? restoredText(r) : `That didn't work: ${(r && r.error) || "unknown error"}.`;
-      restoreResult.className = r && r.ok ? "note ok" : "note bad";
+      await restore(JSON.parse(await file.text()), false);
     } catch (e) {
       if (globalThis.BYT_REPORT) globalThis.BYT_REPORT(`restore: ${e.message || e}`, e.stack);
       restoreResult.textContent = "That file isn't a Sprout backup.";
       restoreResult.className = "note bad";
     }
     backupFile.value = "";
+  });
+  restoreAnyway.addEventListener("click", () => {
+    if (waitingFile) restore(waitingFile, true).catch(() => (restoreResult.textContent = "That didn't work. Try again."));
   });
   browser.runtime
     .sendMessage({ type: "install" })

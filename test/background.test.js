@@ -93,7 +93,7 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
       tabs: { sendMessage: async () => {} },
     },
   });
-  for (const f of ["filter.js", "library.js", "quick.js", "background.js"]) {
+  for (const f of ["account.js", "filter.js", "library.js", "quick.js", "background.js"]) {
     vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
   }
   const send = (type, ...videos) => listener({ type, videos }, { tab: { id: 1 } });

@@ -1,4 +1,4 @@
-/* global BYT, BYT_UI, browser */
+/* global BYT_ACCOUNT, BYT, BYT_UI, browser */
 // "Your home page": when switched on (settings.myHome), youtube.com's home
 // shows shelves of the best videos the extension has already scored, plus
 // a sortable library. YouTube's own feed stays underneath, filtered as
@@ -169,8 +169,8 @@
     if (loading) return loading;
     if (!force && Date.now() - loadedAt < 30000) return;
     loading = Promise.all([
-      browser.runtime.sendMessage({ type: "library", limit: 5000 }),
-      browser.runtime.sendMessage({ type: "themes" }).catch(() => null),
+      BYT_ACCOUNT.send({ type: "library", limit: 5000 }),
+      BYT_ACCOUNT.send({ type: "themes" }).catch(() => null),
     ])
       .then(async ([answer, themes]) => {
         mine.items = (answer && (answer.items || answer.videos)) || [];
@@ -179,6 +179,8 @@
         await loadShared(force);
         useSource();
         if (state.goal && !goals.some((g) => g.theme === state.goal)) Object.assign(state, { goal: "", sub: "" });
+        // The same for an artist: picked in another account, in this tab.
+        if (state.artist && !items.some((it) => isMusic(it) && artistOf(it) === state.artist)) state.artist = "";
         loadedAt = Date.now();
       })
       .catch(() => {
@@ -193,7 +195,7 @@
   // The shared list, when there is one. Fails quietly: the switch just
   // stays hidden, or the Everyone side says it couldn't connect.
   async function loadShared(force) {
-    const status = await browser.runtime.sendMessage({ type: "shareStatus" }).catch(() => null);
+    const status = await BYT_ACCOUNT.send({ type: "shareStatus" }).catch(() => null);
     shareOk = !!(status && status.available);
     if (!shareOk) {
       state.source = "mine";
@@ -201,7 +203,7 @@
     }
     everyone.status = status;
     if (state.source !== "everyone") return; // the server is only asked once you look
-    const answer = await browser.runtime.sendMessage({ type: "sharedVideos", force: !!force }).catch(() => null);
+    const answer = await BYT_ACCOUNT.send({ type: "sharedVideos", force: !!force }).catch(() => null);
     if (!answer) return;
     everyone.error = answer.ok ? null : answer.error || "offline";
     if (answer.ok || !everyone.at || answer.error === "not joined") {
@@ -947,7 +949,9 @@
 
   function topBar() {
     const music = musicOnly() ? items.filter((it) => isMusic(it) && !hiddenByYou(it)).length : 0;
-    const hello = musicOnly()
+    const hello = BYT_ACCOUNT.isGuest() && !everyoneOn()
+      ? "You're signed out of YouTube. Sign in to see your own library."
+      : musicOnly()
       ? everyoneOn()
         ? "Music stays on your own page."
         : music
@@ -1344,7 +1348,8 @@
     if (!document.hidden && onHome()) show(false);
   });
 
-  browser.storage.onChanged.addListener(async (changes, area) => {
+  browser.storage.onChanged.addListener(async (all, area) => {
+    const changes = area === "local" ? BYT_ACCOUNT.changes(all) : all;
     // Your videos just went out while you look at the list.
     const list = area === "local" && changes.shared && changes.shared.newValue;
     const joined = area === "local" && changes.share && changes.share.newValue && changes.share.newValue.joined && notJoined();
