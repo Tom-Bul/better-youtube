@@ -1521,13 +1521,49 @@
   // (Tom: "the whole page showing videos from that period"). Cards say
   // "5 hours ago"; older ones get data-byt-old and home.css hides them.
   // Cards with no age (live now, Shorts shelves, ads) stay.
+  // With most cards hidden the end of the feed stays in view, so YouTube
+  // would load page after page by itself, and Scout would score them all.
+  // After FEED_STEP more cards the loading waits for the button.
+  const FEED_STEP = 72;
+  const feedStop = { since: "", limit: 0, had: 0 };
+  function holdFeed(on, cards) {
+    const browse = document.querySelector('ytd-browse[page-subtype="home"]');
+    let more = document.getElementById("byt-feed-more");
+    if (!on || feedStop.since !== state.since || cards < feedStop.had) Object.assign(feedStop, { since: on ? state.since : "", limit: cards + FEED_STEP });
+    feedStop.had = cards;
+    const stop = on && cards >= feedStop.limit;
+    document.documentElement.classList.toggle("byt-feed-stop", stop);
+    if (!stop || !browse) {
+      if (more) more.remove();
+      return;
+    }
+    if (!more) {
+      more = h(
+        "button",
+        {
+          id: "byt-feed-more",
+          type: "button",
+          className: "byt-home-more",
+          onclick: () => {
+            feedStop.limit = document.querySelectorAll(FEED_CARDS).length + FEED_STEP;
+            timeFeed();
+          },
+        },
+        "Look for more in YouTube's feed"
+      );
+    }
+    if (more.parentElement !== browse || more !== browse.lastElementChild) browse.append(more);
+  }
+  const FEED_CARDS = 'ytd-browse[page-subtype="home"] ytd-rich-item-renderer';
   let feedTimer = 0;
   function timeFeed() {
     feedTimer = 0;
     const on = onHome() && !state.feedOnly && state.since !== "any" && sinceOk();
     const start = on ? sinceStart() : 0;
     const parse = globalThis.BYT_LIBRARY && BYT_LIBRARY.parseAge;
-    for (const card of document.querySelectorAll('ytd-browse[page-subtype="home"] ytd-rich-item-renderer')) {
+    const cards = document.querySelectorAll(FEED_CARDS);
+    holdFeed(on, cards.length);
+    for (const card of cards) {
       let old = false;
       if (on && parse) {
         const meta = card.querySelector("#metadata-line, yt-content-metadata-view-model");

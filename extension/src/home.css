@@ -1305,3 +1305,22 @@ html.byt-music-only .byt-home-since-note button {
 html.byt-myhome ytd-browse[page-subtype="home"] ytd-rich-item-renderer[data-byt-old] {
   display: none !important;
 }
+/* Most of the feed hidden by the time switch: YouTube stops loading more by
+   itself until the button is pressed (holdFeed in home.js). */
+#byt-feed-more {
+  margin: 24px auto 40px;
+  color: #0f0f0f;
+  border-color: rgba(0, 0, 0, 0.2);
+  font-family: "Roboto", "Arial", sans-serif;
+}
+html[dark] #byt-feed-more,
+html.byt-myhome #byt-feed-more {
+  color: #f1f1f1;
+  border-color: rgba(255, 255, 255, 0.3);
+}
+#byt-feed-more:hover {
+  background: rgba(128, 128, 128, 0.2);
+}
+html.byt-feed-stop ytd-browse[page-subtype="home"] ytd-continuation-item-renderer {
+  display: none !important;
+}
