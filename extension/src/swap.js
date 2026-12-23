@@ -102,7 +102,9 @@
     // bottom-left up, and ends with its top-right corner folded over in
     // green: the sign that Sprout put it there (hide.css).
     const pic = el("span", "byt-swap-pic");
-    pic.append(thumb, el("span", "byt-swap-fold"));
+    const fold = el("span", "byt-swap-fold");
+    fold.append(el("span", "byt-swap-flap"));
+    pic.append(thumb, fold);
     a.append(pic, text);
     // The same badge as everywhere else, so you know why it's good.
     if (settings.showScores && globalThis.BYT_UI && BYT_UI.renderBadge) {
