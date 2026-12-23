@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Sprout",
-  "version": "0.33.0",
+  "version": "0.34.0",
   "description": "Sprout makes YouTube serve your growth: a local AI hides junk recommendations, and Shorts, autoplay and other attention traps go away.",
   "icons": {
     "48": "icons/icon.svg",
@@ -26,6 +26,7 @@
       ],
       "js": [
         "src/errors.js",
+        "src/account.js",
         "src/settings.js",
         "src/filter.js",
         "src/library.js",
@@ -70,6 +71,7 @@
   },
   "background": {
     "scripts": [
+      "src/account.js",
       "src/filter.js",
       "src/quick.js",
       "src/library.js",

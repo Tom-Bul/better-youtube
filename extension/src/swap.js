@@ -7,7 +7,7 @@
 //
 // Works on YouTube's home grid and the list next to a video. Uses only
 // your own library ({type:"library"}), so nothing is sent anywhere.
-/* global browser, BYT, BYT_UI */
+/* global BYT_ACCOUNT, browser, BYT, BYT_UI */
 (function () {
   if (globalThis.BYT_SWAP) return;
   const POOL_EVERY_MS = 5 * 60 * 1000;
@@ -27,8 +27,8 @@
   async function loadPool(force) {
     if (loading) return loading;
     if (!force && pool.length && Date.now() - poolAt < POOL_EVERY_MS) return pool;
-    loading = browser.runtime
-      .sendMessage({ type: "library", minScore: 7, unwatchedOnly: true, sort: "score", limit: 400 })
+    loading = BYT_ACCOUNT
+      .send({ type: "library", minScore: 7, unwatchedOnly: true, sort: "score", limit: 400 })
       .then((answer) => {
         const items = (answer && (answer.items || answer.videos)) || [];
         pool = items.filter((it) => it && it.id && it.title && it.verdict && !it.verdict.music && it.verdict.kind !== "junk" && !(it.verdict.user === "hide" || it.verdict.user === "junk"));

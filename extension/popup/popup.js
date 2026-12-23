@@ -267,11 +267,29 @@ browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
     if (r && r.ok) $("backupInfo").textContent = `Just now: ${r.videos} videos and ${r.marks} of your marks.`;
   });
 
+  $("accountName").addEventListener("change", async () => {
+    showAccount(await browser.runtime.sendMessage({ type: "accountName", name: $("accountName").value, byHand: true }).catch(() => null));
+  });
+  browser.runtime.sendMessage({ type: "accountInfo" }).then(showAccount).catch(() => {});
+
   showStatus(settings);
   showReview();
   showInstall();
   showShare();
 });
+
+// ---------- Which account ----------
+// Hidden until someone has signed in to YouTube with Sprout on.
+function showAccount(who) {
+  if (!who || !who.signedIn) return;
+  $("accountRow").hidden = false;
+  $("accountName").value = who.guest ? "" : who.name;
+  $("accountName").placeholder = who.label;
+  $("accountName").disabled = who.guest;
+  $("accountInfo").textContent = who.guest
+    ? "Nobody is signed in to YouTube. Sign in to see your library."
+    : `Each YouTube account has its own library. This one's backup is backup-${who.label}.json.`;
+}
 
 // ---------- Sharing ----------
 // Hidden until the shared list exists. Joining lets you see everyone's
@@ -320,8 +338,8 @@ async function showShare() {
 }
 
 // Kept up to date while the panel is open.
-browser.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes.share) showShare();
+BYT_ACCOUNT.onChanged((changes) => {
+  if (changes.share) showShare();
 });
 
 async function showSharePreview() {

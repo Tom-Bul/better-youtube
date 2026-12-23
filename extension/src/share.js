@@ -1,4 +1,4 @@
-/* global BYT_FILTER, BYT_LIBRARY, F, L, cacheKey, aiPart, blockKey, log, memoryLoaded, memory, browser, askOllama, getModel, getReview, reviewModelInstalled, reviewInstalled, scheduleReview, pump, waiting, deepQueue, aiDownSince, UNREACHABLE, running:writable, runningDeep:writable, BATCH, REVIEW_REST_MS */
+/* global BYT_ACCOUNT, store, BYT_FILTER, BYT_LIBRARY, F, L, cacheKey, aiPart, blockKey, log, memoryLoaded, memory, browser, askOllama, getModel, getReview, reviewModelInstalled, reviewInstalled, scheduleReview, pump, waiting, deepQueue, aiDownSince, UNREACHABLE, running:writable, runningDeep:writable, BATCH, REVIEW_REST_MS */
 // Sharing: sends the good videos (6 and up) your AI found to Sprout's shared
 // list, when you switch it on, and reads the good videos of everyone.
 //
@@ -162,14 +162,14 @@
   // be taken back at any time.
   const CONSENT = ["websiteContent", "browsingActivity"];
 
-  const getShare = async () => (await browser.storage.local.get({ share: {} })).share || {};
+  const getShare = async () => (await store.get({ share: {} })).share || {};
   // One change at a time: each reads the record before writing it, and two
   // at once could switch sharing back on.
   let changes = Promise.resolve();
   const setShare = (change) => {
     const job = async () => {
       const next = { ...(await getShare()), ...change };
-      await browser.storage.local.set({ share: next });
+      await store.set({ share: next });
       return next;
     };
     return (changes = changes.then(job, job));
@@ -216,7 +216,7 @@
   // your AI finds aren't good, so the server can weigh that too.
   async function gather() {
     await memoryLoaded;
-    const all = await browser.storage.local.get(null);
+    const all = await store.get(null);
     const sent = all.shareSent || {};
     const unasked = [];
     const half = [];
@@ -289,7 +289,7 @@
           else if (second) entries[neutralKey(lib.id)] = { ...neutral, fast: a.kind || "music", fastScore: a.score, fastQuality: a.quality || null, fastModel: model, fastPv: F.PROMPT_VERSION };
           else entries[neutralKey(lib.id)] = { ...a, model, level: sage ? 2 : 1, ...(sage ? { refined: model } : {}), pv: F.PROMPT_VERSION, t: Date.now() };
         }
-        await browser.storage.local.set(entries);
+        await store.set(entries);
         sendWhenReady().catch((e) => console.warn("sharing", e));
       } catch (e) {
         // Cancelled, or the AI is off: these get their turn later.
@@ -317,7 +317,7 @@
 
   // When it last ran and how much went out today are saved: Firefox puts
   // the background to sleep between uses, which clears its memory.
-  const getRun = async () => (await browser.storage.local.get({ shareRun: {} })).shareRun || {};
+  const getRun = async () => (await store.get({ shareRun: {} })).shareRun || {};
   async function send() {
     let share = await getShare();
     if (!SERVER || !share.on || !share.joined || !share.token) return;
@@ -339,7 +339,7 @@
         for (const r of videos) sent[r.id] = r.low ? LOW : S.fingerprint(r);
         done += videos.length;
         today.videos += videos.length;
-        await browser.storage.local.set({ shareSent: sent, shareRun: today });
+        await store.set({ shareSent: sent, shareRun: today });
         await setShare({ lastSent: Date.now(), error: null });
       }
     } catch (e) {
@@ -347,7 +347,7 @@
       stop = error === "not joined";
       if (error === "enough for today") {
         today.videos = PER_DAY; // the rest goes out tomorrow
-        await browser.storage.local.set({ shareRun: today });
+        await store.set({ shareRun: today });
       }
       await setShare({ error, ...(stop ? { joined: false, on: false } : {}) });
       log({ type: "error", kind: "sharing", error });
@@ -356,8 +356,8 @@
     if (!done) return;
     log({ type: "shared", videos: done, waiting: queue.length - done });
     // The saved copy of the list lacks these: the next look asks again.
-    const { shared } = await browser.storage.local.get({ shared: null });
-    if (shared) await browser.storage.local.set({ shared: { ...shared, stale: true } });
+    const { shared } = await store.get({ shared: null });
+    if (shared) await store.set({ shared: { ...shared, stale: true } });
   }
 
   // The first videos go out as soon as they have a neutral score, so you
@@ -391,7 +391,7 @@
         lastRun = run.at; // the background slept since: due ten minutes after that round
         return;
       }
-      await browser.storage.local.set({ shareRun: { ...run, at: Date.now() } });
+      await store.set({ shareRun: { ...run, at: Date.now() } });
       await send();
     }).catch((e) => console.warn("sharing", e));
   }
@@ -451,7 +451,7 @@
       try {
         const { removed } = await request("forget", { token: share.token });
         await changes;
-        await browser.storage.local.remove(["share", "shareSent", "shareRun", "shared"]);
+        await store.remove(["share", "shareSent", "shareRun", "shared"]);
         scores = null;
         log({ type: "shared-deleted", videos: removed });
         return { ok: true, removed };
@@ -464,7 +464,7 @@
   async function shareStatus() {
     if (!SERVER) return { available: false, on: false, joined: false, sent: 0, waiting: 0, checking: 0, lastSent: null, people: null, error: null };
     await stoppedByFirefox(await getShare());
-    const [share, found, { shared }, next] = await Promise.all([getShare(), gather(), browser.storage.local.get({ shared: null }), nextRound()]);
+    const [share, found, { shared }, next] = await Promise.all([getShare(), gather(), store.get({ shared: null }), nextRound()]);
     const waiting = toSend(found).length;
     return {
       available: true,
@@ -498,11 +498,11 @@
   // For one that's newly listed, yours is told again.
   async function sayAgain(before, now) {
     const old = new Set(before.map((v) => v.id));
-    const { shareSent: sent = {} } = await browser.storage.local.get({ shareSent: {} });
+    const { shareSent: sent = {} } = await store.get({ shareSent: {} });
     const again = now.filter((v) => !old.has(v.id) && sent[v.id] === LOW);
     if (!again.length) return;
     for (const v of again) delete sent[v.id];
-    await browser.storage.local.set({ shareSent: sent });
+    await store.set({ shareSent: sent });
   }
   // On YouTube, a video without a score of your own shows what the shared
   // list says, as a first guess: your own AI and marks take its place. The
@@ -516,7 +516,7 @@
   async function sharedScores(ids) {
     if (!SERVER || !ids.length || !(await getShare()).joined) return {};
     if (!scores) {
-      const { shared } = await browser.storage.local.get({ shared: null });
+      const { shared } = await store.get({ shared: null });
       scores = new Map(((shared && shared.videos) || []).map((v) => [v.id, v]));
       scoresAt = shared ? shared.at : 0;
     }
@@ -533,7 +533,7 @@
   async function readShared(force) {
     const share = await getShare();
     if (!share.joined || !share.token) return { shared: null, error: "not joined" };
-    const { shared } = await browser.storage.local.get({ shared: null });
+    const { shared } = await store.get({ shared: null });
     const keep = shared && shared.videos.length ? READ_EVERY_MS : READ_EMPTY_MS;
     if (!force && shared && !shared.stale && Date.now() - shared.at < keep) return { shared, error: null };
     try {
@@ -547,7 +547,7 @@
         next = page.next;
       } while (next && videos.length < MAX_VIDEOS);
       const fresh = { at: Date.now(), people, videos: videos.slice(0, MAX_VIDEOS) };
-      await browser.storage.local.set({ shared: fresh });
+      await store.set({ shared: fresh });
       scores = null;
       if (shared) inTurn(() => sayAgain(shared.videos, fresh.videos));
       return { shared: fresh, error: null };
@@ -556,7 +556,7 @@
       if (error === "not joined") {
         // The server doesn't know this Sprout (any more).
         await setShare({ joined: false, on: false, error });
-        await browser.storage.local.remove("shared");
+        await store.remove("shared");
         scores = null;
         return { shared: null, error };
       }
@@ -569,7 +569,7 @@
     reading ||= readShared(force).finally(() => (reading = null));
     const { shared, error } = await reading;
     if (!shared) return { ok: false, items: [], people: 0, updatedAt: null, error };
-    const all = await browser.storage.local.get(null);
+    const all = await store.get(null);
     const items = [];
     for (const v of shared.videos) {
       const own = all[cacheKey(v.id)];
@@ -581,7 +581,7 @@
     return { ok: true, items, people: shared.people, updatedAt: shared.at, error };
   }
 
-  browser.runtime.onMessage.addListener((msg) => {
+  BYT_ACCOUNT.listen((msg) => {
     sendIfDue();
     if (!msg) return undefined;
     if (msg.type === "shareStatus") return shareStatus();

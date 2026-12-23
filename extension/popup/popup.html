@@ -136,6 +136,10 @@
         <span><strong>Re-score Scout's guesses</strong><small>Your marks and Sage's scores are kept.</small></span>
         <button id="clearCache" type="button">Re-score</button>
       </li>
+      <li class="row" id="accountRow" hidden>
+        <span><strong>This library's name</strong><small id="accountInfo">Each YouTube account has its own library. The name is used for its backup files.</small></span>
+        <input id="accountName" type="text" maxlength="40" spellcheck="false" autocomplete="off" aria-label="This library's name">
+      </li>
       <li class="row">
         <span><strong>Backup</strong><small id="backupInfo">Saved to Downloads/better-youtube automatically.</small><small id="temporary" hidden>This copy was loaded from about:debugging. If Zen ever drops it, restore from the backup.</small></span>
         <button id="backupNow" type="button">Back up now</button>
@@ -156,6 +160,7 @@
   </details>
 
   <script src="../src/errors.js"></script>
+  <script src="../src/account.js"></script>
   <script src="../src/settings.js"></script>
   <script src="../src/filter.js"></script>
   <script src="popup.js"></script>

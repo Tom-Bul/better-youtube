@@ -1,4 +1,4 @@
-/* global browser */
+/* global BYT_ACCOUNT, browser */
 // What Better YouTube draws on YouTube itself: the score badge on each
 // video, the "why it was filtered" text, and the small status chip.
 // Scoring lives elsewhere (ai-content.js, background.js); this file only
@@ -373,7 +373,7 @@
 
   async function send(message) {
     try {
-      return await browser.runtime.sendMessage(message);
+      return await BYT_ACCOUNT.send(message);
     } catch (e) {
       return null;
     }
@@ -556,7 +556,7 @@
   async function pollReview() {
     let r = null;
     try {
-      r = await browser.runtime.sendMessage({ type: "reviewStatus" });
+      r = await BYT_ACCOUNT.send({ type: "reviewStatus" });
     } catch (e) {
       r = null;
     }

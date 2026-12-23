@@ -1,4 +1,4 @@
-/* global BYT, BYT_FILTER, BYT_LIBRARY, BYT_UI, browser */
+/* global BYT_ACCOUNT, BYT, BYT_FILTER, BYT_LIBRARY, BYT_UI, browser */
 // Finds the video cards on the page (home feed, "up next", search, channel
 // pages) and scores them in two phases:
 //  1. instantly: saved scores, the channel's record, and the quick pass
@@ -246,7 +246,7 @@
     // Saved scores straight from storage, before anything else: no waiting
     // for the background script to wake up.
     try {
-      const saved = await browser.storage.local.get(batch.map((v) => BYT_FILTER.scoreKey(v.id)));
+      const saved = await BYT_ACCOUNT.read(batch.map((v) => BYT_FILTER.scoreKey(v.id)));
       let found = 0;
       for (const v of batch) {
         const hit = saved[BYT_FILTER.scoreKey(v.id)];
@@ -263,7 +263,7 @@
     try {
       // Where you are now: YouTube changes pages without reloading, so the
       // background can't tell from the tab's first address.
-      answer = await browser.runtime.sendMessage({ type: "lookup", videos: batch, where: BYT_LIBRARY.whereFromPath(location.pathname) });
+      answer = await BYT_ACCOUNT.send({ type: "lookup", videos: batch, where: BYT_LIBRARY.whereFromPath(location.pathname) });
     } catch (e) {
       answer = null;
     }
@@ -302,7 +302,7 @@
     renderStatus();
     let answer;
     try {
-      answer = await browser.runtime.sendMessage({ type: "classify", videos: batch });
+      answer = await BYT_ACCOUNT.send({ type: "classify", videos: batch });
     } catch (e) {
       answer = { error: `can't reach the extension's background (${e.message || e})` };
     }
@@ -333,7 +333,7 @@
       retryTimer = null;
       let up = false;
       try {
-        up = !!(await browser.runtime.sendMessage({ type: "aiUp" })).up;
+        up = !!(await BYT_ACCOUNT.send({ type: "aiUp" })).up;
       } catch (e) {
         up = false;
       }
@@ -507,6 +507,7 @@
   // Full checks finish in the background, one video at a time, and their
   // scores arrive here.
   browser.runtime.onMessage.addListener((msg) => {
+    if (BYT_ACCOUNT.isQuiet()) return undefined; // for whoever is signed in now
     if (msg && msg.type === "ai-back") {
       if (stats.error) aiBack();
       return undefined;
