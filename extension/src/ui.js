@@ -685,6 +685,7 @@
     const n = stats.hidden;
     const videos = (k) => `${k} video${k === 1 ? "" : "s"}`;
     chip.dataset.state = busy || sorting ? "busy" : "ok";
+    chip.dataset.count = String(n || 0);
     chip.dataset.clickable = filterMode === "hide" && n ? "1" : "";
     let mainText = "Nothing hidden here";
     let moreText = "No junk on this page so far";

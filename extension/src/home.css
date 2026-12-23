@@ -1486,7 +1486,13 @@ html.byt-watch ytd-watch-flexy #columns {
 }
 /* Room under the floating island. */
 html.byt-watch ytd-watch-flexy[default-layout] #columns {
-  padding-top: 8px;
+  padding-top: 22px;
+}
+/* YouTube's ambient light around the player is cut off in a straight
+   line, which shows as hard edges on the green (Tom, 2026-12-23): the
+   Aurora glow takes its place. */
+html.byt-watch :is(#cinematics, #cinematics-container, #cinematics-full-bleed-container, [id*="cinematic"], [class*="cinematic"], [class*="Cinematic"]) {
+  display: none !important;
 }
 /* The player: softer corners and a shadow, nothing inside it. */
 html.byt-watch ytd-watch-flexy[default-layout] #ytd-player,
@@ -1523,15 +1529,20 @@ html.byt-watch ytd-watch-metadata #actions {
 /* Sprout's badge for this video, before the likes. */
 html.byt-show-scores #byt-watch-badge > .byt-badge {
   position: static;
-  height: 36px;
-  border-radius: 18px;
+  height: 40px;
+  margin: 0;
+  border-radius: 20px;
   padding-right: 4px;
   font-size: 1.4rem;
 }
+/* As tall as YouTube's like button, so it lines up however the row
+   aligns its parts. */
 #byt-watch-badge {
   flex: none;
   align-self: center;
-  display: flex;
+  height: 40px;
+  vertical-align: middle;
+  display: inline-flex;
   align-items: center;
   margin-right: 8px;
 }
@@ -1565,8 +1576,19 @@ html.byt-watch ytd-comments#comments ytd-comments-header-renderer {
 #byt-next-chips {
   display: inline-flex;
   gap: 8px;
-  margin-left: 4px;
+  margin-right: 12px;
+  padding-right: 12px;
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
   vertical-align: top;
+}
+#byt-next-chips.alone {
+  border-right: 0;
+}
+/* Beside a video the corner pill would lie over Up next's titles: it only
+   shows when it has something to say. */
+html.byt-watch #byt-status[data-state="ok"][data-count="0"] {
+  opacity: 0;
+  pointer-events: none;
 }
 #byt-next-chips .byt-next-chip {
   height: 32px;

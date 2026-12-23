@@ -1664,7 +1664,9 @@
       look ? chip("kind", cap(look.name), `Only ${look.name} videos in Up next`) : null,
       chip("library", "Your library", "Good videos you've saved, instead of YouTube's list")
     );
-    if (cloud) holder.append(row);
+    // First in YouTube's row: it's often full, and the end scrolls out of
+    // sight (Tom, 2026-12-23).
+    if (cloud) holder.prepend(row);
     else {
       row.classList.add("alone");
       holder.prepend(row);
