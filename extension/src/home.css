@@ -1454,3 +1454,10 @@ html.byt-music-only #byt-home .byt-home-timeby-word,
 html.byt-music-only #byt-home .byt-home-timeby-menu button.on {
   color: #c9a8ff;
 }
+/* In the library, Mine | Everyone sits left of the time switch: a thin
+   line between them keeps "whose videos" apart from "which time". */
+.byt-home-switches > .byt-home-source + .byt-home-since-wrap {
+  margin-left: 6px;
+  padding-left: 16px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
