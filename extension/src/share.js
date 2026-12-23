@@ -201,6 +201,15 @@
     return CONSENT.every((c) => given.includes(c));
   }
 
+  // Sharing stops when Firefox no longer has your OK. Removing the add-on to
+  // load a new version drops it too, so the panel and the Everyone page say
+  // that sharing stopped and how to go on.
+  async function stoppedByFirefox(share) {
+    if (!share.on || (await consented())) return false;
+    await setShare({ on: false, error: "permission taken back" });
+    return true;
+  }
+
   // unasked: videos that still need a neutral score. half: Sage's alone, and
   // Scout's could raise it. out: what's shared now.
   // sent: hashes of what the server has. low: videos on the shared list that
@@ -312,10 +321,7 @@
   async function send() {
     let share = await getShare();
     if (!SERVER || !share.on || !share.joined || !share.token) return;
-    if (!(await consented())) {
-      await setShare({ on: false, error: "permission taken back" });
-      return;
-    }
+    if (await stoppedByFirefox(share)) return;
     const found = await gather();
     const { sent } = found;
     const queue = toSend(found);
@@ -457,6 +463,7 @@
 
   async function shareStatus() {
     if (!SERVER) return { available: false, on: false, joined: false, sent: 0, waiting: 0, checking: 0, lastSent: null, people: null, error: null };
+    await stoppedByFirefox(await getShare());
     const [share, found, { shared }, next] = await Promise.all([getShare(), gather(), browser.storage.local.get({ shared: null }), nextRound()]);
     const waiting = toSend(found).length;
     return {
