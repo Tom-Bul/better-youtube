@@ -142,6 +142,8 @@ browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
   $("myHome").checked = settings.myHome;
   $("myHome").addEventListener("change", (e) => save("myHome", e.target.checked));
 
+  $("swapFiltered").checked = settings.swapFiltered;
+  $("swapFiltered").addEventListener("change", (e) => save("swapFiltered", e.target.checked));
   $("showScores").checked = settings.showScores;
   $("showScores").addEventListener("change", (e) => save("showScores", e.target.checked));
 
@@ -281,6 +283,9 @@ const SHARE_ERRORS = {
   "no permission": "Sharing needs your OK in Firefox's prompt. Turn the switch on again to see it.",
   "not joined": "Type the join code first.",
   removed: "This Sprout was taken off the shared list, so it can't see or share videos there.",
+  "code used up": "This join code is already in use on 5 Sprouts. Ask for a new one.",
+  "enough for today": "You've shared as much as fits in one day. The rest goes out tomorrow.",
+  busy: "The shared list is taking a break. It'll try again on its own.",
   "slow down": "Too many tries at once. Wait a few minutes and try again.",
   "permission taken back": "Sharing stopped because the permission was taken back in Firefox. Turn it on again to share.",
 };

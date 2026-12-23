@@ -33,7 +33,7 @@ function area(store) {
 }
 
 // slow: which step of the full check takes long ("page", "transcript", "model").
-function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null } = {}) {
+function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null } = {}) {
   const calls = [];
   const formats = [];
   const reviewOrder = [];
@@ -81,8 +81,9 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
   };
   const context = vm.createContext({
     BYT_REVIEW_TIMING: { idle: 0, rest: 0 },
-    console, setTimeout, clearTimeout, AbortController, AbortSignal, btoa, fetch, URL,
+    console, setTimeout, clearTimeout, AbortController, AbortSignal, btoa, fetch, URL, Blob,
     browser: {
+      ...(saved ? { downloads: { download: async (o) => saved.push(o.filename) } } : {}),
       storage: { local: area(local), sync: area(sync) },
       runtime: {
         getURL: (p) => p,
@@ -461,9 +462,9 @@ test("videos are remembered with the page the content script says it's on", asyn
 
 test("past the day's limit of video pages, full checks run without opening the page", async () => {
   const day = new Date().toISOString().slice(0, 10);
-  const app = start({ local: { pageFetches: { day, n: 150 } } });
+  const app = start({ local: { pageFetches: { day, n: 150 } }, deepKind: "junk:low" });
   await app.send("classify", video("p1"));
-  await until(() => app.calls.includes("model"));
+  await until(() => app.local["s6:p1"] && app.local["s6:p1"].deep);
   assert.ok(!app.calls.includes("page"), app.calls.join());
 });
 
@@ -519,4 +520,20 @@ test("a full check opens the video's page only when its first look could change 
   await until(() => flips.local["s6:f"] && flips.local["s6:f"].deep);
   assert.ok(flips.calls.includes("page"));
   assert.strictEqual(flips.local["s6:f"].page, true);
+});
+
+test("after a fresh start the good backup file is left alone, even after the background restarts", async () => {
+  const local = {};
+  start({ local }); // storage was wiped: nothing in the library
+  await until(() => "backupMainOk" in local);
+  assert.strictEqual(local.backupMainOk, false);
+  local["lib:n1"] = { id: "n1", title: "New" }; // a few new videos meanwhile
+  const saved = [];
+  const again = start({ local, saved }); // Firefox wakes the background again
+  await sleep(50);
+  assert.strictEqual(local.backupMainOk, false); // still waiting for a restore
+  const res = await again.listener({ type: "backup" }, {}); // "Back up now" may replace it
+  assert.ok(res.ok, JSON.stringify(res));
+  assert.ok(saved.includes("better-youtube/backup.json"), saved.join());
+  assert.strictEqual(local.backupMainOk, true);
 });

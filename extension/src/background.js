@@ -593,10 +593,10 @@ let lastError = null;
 
 // ---------- Full check ----------
 // The video's own page has what the card doesn't: the full description,
-// the uploader's tags, YouTube's category and the captions. Together with
-// the thumbnail (read by the model's vision) they go into one more, slower
-// look at the video, run in the background with your normal YouTube
-// session, one video at a time.
+// the uploader's tags and YouTube's category. A full check is one more,
+// slower look at the video with its thumbnail (read by the model's vision),
+// one video at a time in the background. The page is opened, with your
+// normal YouTube session, only when it could change the result.
 const FETCH_TIMEOUT_MS = 8000;
 async function fetchWithTimeout(url, { signal, ...init } = {}) {
   const abort = new AbortController();
@@ -907,8 +907,19 @@ async function learn(videos, verdicts, weight = 1) {
   saveQuick();
 }
 
+// What the shared list says, for videos without a score of your own
+// (share.js; nothing unless you joined).
+const sharedGuesses = async (ids) => {
+  try {
+    return globalThis.BYT_SHARED ? await globalThis.BYT_SHARED(ids) : {};
+  } catch (e) {
+    console.warn("shared scores", e);
+    return {};
+  }
+};
+
 // Instant answers for a page's videos: saved scores, the channel shortcut,
-// then the quick pass. Never waits for the AI model.
+// the shared list, then the quick pass. Never waits for the AI model.
 async function lookup(videos, tabId) {
   const unique = [...new Map(videos.map((v) => [v.id, v])).values()];
   const model = await getModel();
@@ -923,17 +934,19 @@ async function lookup(videos, tabId) {
   }
   await quickLoaded;
   const quick = {};
+  const shared = await sharedGuesses(rest.map((v) => v.id));
   for (const v of rest) {
     // A score from the previous model beats a guess from the title's words.
     const q =
       old[v.id] ||
       (musicChannel(v.channel) ? { score: 5, music: true, kind: "music", rule: "music channel" } : null) ||
+      shared[v.id] ||
       Q.quickVerdict(quickModel, v);
     if (q) quick[v.id] = q;
   }
   const counts = { rule: 0, words: 0 };
   for (const [id, q] of Object.entries(quick)) {
-    if (q.quick === F.OLD_MODEL) continue;
+    if (q.quick === F.OLD_MODEL || q.quick === "shared") continue;
     counts[q.quick || "rule"]++;
     if (!q.quick) {
       known[id] = q; // final, e.g. music mixes
@@ -1333,14 +1346,8 @@ async function runNextReview() {
   if (await recheckOld()) return; // old scores, sorted into the new categories
   if (await scoutVote(false)) return; // a full batch of Scout's second votes
   if (await backfillGoals()) return; // ran one; pump comes back here
-  // Sage's second looks open the video's page: with none left for today,
-  // they wait for tomorrow instead of looking with less.
-  if (!(await pagesLeft())) {
-    if (await scoutVote(true)) return;
-    setActivity({ state: "idle" });
-    if (!REVIEW_TIMING.idle && REVIEW_TIMING.idle !== 0) scheduleReview(30 * 60000);
-    return;
-  }
+  // Sage no longer needs a video page for each look (see deepCheck), so it
+  // keeps working after the day's pages are used up.
   reviewStarting = true;
   let item = null;
   let review = null;
@@ -1689,10 +1696,12 @@ async function adjust(msg, tabId) {
 
   if (action === "nudge") {
     const delta = msg.delta > 0 ? 1 : -1;
-    const score = clampScore(((cur && cur.score) ?? 5) + delta);
-    verdict = { ...base, ...(cur && cur.kind ? { kind: cur.kind } : {}), score, user: delta > 0 ? "up" : "down", userScore: score };
-    if (cur && cur.themes) verdict.themes = cur.themes;
-    if (cur && cur.goals) verdict.goals = cur.goals;
+    // Counted from what the badge showed, which may be the shared list's.
+    const seen = cur || (await sharedGuesses([video.id]))[video.id];
+    const score = clampScore(((seen && seen.score) ?? 5) + delta);
+    verdict = { ...base, ...(seen && seen.kind ? { kind: seen.kind } : {}), score, user: delta > 0 ? "up" : "down", userScore: score };
+    if (seen && seen.themes) verdict.themes = seen.themes;
+    if (seen && seen.goals) verdict.goals = seen.goals;
     delete verdict.music;
     const clear = Q.labelForScore(score);
     await saveAdjusted(video, verdict, clear || (delta > 0 ? "good" : "junk"), clear ? 2 : 1);
@@ -1891,10 +1900,11 @@ async function backup(reason = "scheduled") {
   // backup: then it goes to a separate file. A dated copy is also kept
   // for each day.
   // After a fresh start (storage was empty: the add-on was removed), the
-  // main file is left alone until you restore it on the welcome page, or
-  // the new library has grown past 300 videos.
+  // main file is left alone until you restore it on the welcome page or
+  // press "Back up now" yourself. (Letting a new library take over once it
+  // grew big could still bury a good backup that was never restored.)
   const { lastBackupVideos = 0, backupMainOk = false } = await browser.storage.local.get({ lastBackupVideos: 0, backupMainOk: false });
-  const fresh = !backupMainOk && videos < 300;
+  const fresh = !backupMainOk && reason !== "you asked";
   const shrunk = fresh || videos < lastBackupVideos * 0.5;
   const day = new Date().toISOString().slice(0, 10);
   const files = shrunk ? [`better-youtube/backup-new-start-${day}.json`] : [BACKUP_FILE, `better-youtube/backups/backup-${day}.json`];
@@ -1904,7 +1914,7 @@ async function backup(reason = "scheduled") {
     for (const filename of files) {
       await browser.downloads.download({ url, filename, conflictAction: "overwrite", saveAs: false });
     }
-    await browser.storage.local.set({ lastBackup: Date.now(), ...(shrunk ? {} : { lastBackupVideos: videos }) });
+    await browser.storage.local.set({ lastBackup: Date.now(), ...(shrunk ? {} : { lastBackupVideos: videos, backupMainOk: true }) });
     log({ type: "backup", reason, videos, marks, bytes: body.length, files });
     return { ok: true, videos, marks, files };
   } catch (e) {
@@ -1917,8 +1927,12 @@ async function backup(reason = "scheduled") {
 
 // Data that survived from before (the library wasn't empty when the
 // add-on started) may update the main backup file.
+// Decided once per storage: the background restarts many times a day, and
+// by the second start a wiped library already has a few new videos in it
+// (found by the 0.28.0 check: that overwrote a good backup.json).
 browser.storage.local.get(null).then((all) => {
-  if (Object.keys(all).some((k) => k.startsWith(L.LIB))) browser.storage.local.set({ backupMainOk: true });
+  if ("backupMainOk" in all) return;
+  browser.storage.local.set({ backupMainOk: Object.keys(all).some((k) => k.startsWith(L.LIB)) });
 });
 
 async function backupIfDue() {

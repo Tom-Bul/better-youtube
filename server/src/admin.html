@@ -21,7 +21,11 @@
   :focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
   #search { margin-bottom: 10px; }
   #enter { max-width: 420px; }
-  #enter form { display: flex; gap: 8px; }
+  form { display: flex; gap: 8px; margin-bottom: 10px; }
+  #friends form { max-width: 480px; }
+  #fresh { padding: 14px 16px; margin-bottom: 10px; border: 1px solid var(--mint); border-radius: 12px; }
+  #fresh p { margin: 6px 0 0; }
+  #fresh code { margin-right: 10px; font: 600 20px/1.6 ui-monospace, monospace; user-select: all; }
   #say { min-height: 24px; margin-top: 12px; }
   #say.bad { color: var(--red); }
   ul { list-style: none; margin: 0; padding: 0; }
@@ -31,6 +35,10 @@
   li strong { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   li small { color: var(--soft); }
   a { color: inherit; }
+  @media (max-width: 640px) {
+    li { flex-wrap: wrap; gap: 10px; }
+    li > div { flex: 1 1 calc(100% - 100px); }
+  }
 </style>
 </head>
 <body>
@@ -44,8 +52,22 @@
 </section>
 <p id="say" role="status"></p>
 <main id="list" hidden>
+  <section id="friends">
+    <h2>Friends</h2>
+    <p>Make a join code for each friend. Switch it off, and their Sprouts can't see the list any more and what only they shared is gone from it. Switch it on, and it's all back. Keep the JOIN_CODE from Cloudflare to yourself.</p>
+    <form id="inviteForm">
+      <input id="friend" maxlength="40" placeholder="Your friend's name" aria-label="Your friend's name" autocomplete="off" required>
+      <button class="main">Make a code</button>
+    </form>
+    <div id="fresh" role="status" hidden>
+      <div id="freshFor"></div>
+      <code id="freshCode"></code><button id="copy" type="button">Copy</button>
+      <p>Send it now, because it's only shown this once. It works on up to 5 of their Sprouts.</p>
+    </div>
+    <ul id="invites"></ul>
+  </section>
   <h2>Sprouts</h2>
-  <p>Removing a Sprout takes off everything only it shared, and it can't see the list or share again. Someone who knows the join code could start over with a new Sprout, so change JOIN_CODE in Cloudflare too.</p>
+  <p>Every browser that joined. Someone whose average is far above the others, or who says no to most videos, spoils the list for everyone. Removing a Sprout takes off everything only it shared, and it can't see the list or share again. To stop a friend for good, switch off their code: with it, they could start over with a new Sprout.</p>
   <ul id="sprouts"></ul>
   <h2 id="videosTitle">Videos</h2>
   <p>A removed video or channel stays off, even when a Sprout shares it again.</p>
@@ -73,6 +95,8 @@
   };
   const ERRORS = {
     "wrong code": "That code didn't work. It's the ADMIN_CODE secret in Cloudflare: 16 or more characters, and not the same as the join code.",
+    "too many codes": "There are 200 codes already. Switch off one that nobody used to delete it.",
+    busy: "The server is taking a break, probably because the day's free limit is used up. It's back after midnight UTC.",
     "slow down": "Too many tries at once. Wait a minute and try again.",
   };
   async function ask(action, body) {
@@ -94,14 +118,22 @@
       videos.push(...page.videos);
       next = page.next;
     }
-    data = { videos, sprouts: first.sprouts, removedVideos: first.removedVideos, removedChannels: first.removedChannels };
+    data = { videos, invites: first.invites, sprouts: first.sprouts, removedVideos: first.removedVideos, removedChannels: first.removedChannels };
     render();
   }
 
   // Everything is written as text, never as HTML: titles come from strangers.
   const el = (tag, text, more) => Object.assign(document.createElement(tag), text == null ? {} : { textContent: text }, more);
   const day = (t) => new Date(t).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
-  const nameOf = (id) => `Sprout ${id.slice(0, 6)}`;
+  const inviteOf = (id) => {
+    const s = data.sprouts.find((x) => x.id === id);
+    return s && s.invite ? data.invites.find((i) => i.id === s.invite) : null;
+  };
+  // A friend can have several, so part of the Sprout's own code goes along.
+  const nameOf = (id) => {
+    const invite = inviteOf(id);
+    return invite ? `${invite.name} (${id.slice(0, 4)})` : `Sprout ${id.slice(0, 6)}`;
+  };
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const videoLink = (id, title) => el("a", title, { href: `https://www.youtube.com/watch?v=${id}`, target: "_blank", rel: "noreferrer noopener" });
   const picture = (id) => el("img", null, { src: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, alt: "", loading: "lazy" });
@@ -146,6 +178,18 @@
   function render() {
     $("enter").hidden = true;
     $("list").hidden = false;
+    $("invites").replaceChildren(
+      ...data.invites.map((i) =>
+        row(
+          i.name,
+          [`made ${day(i.made)}`, i.sprouts ? plural(i.sprouts, "Sprout") : "nobody is using it", i.off && `off since ${day(i.off)}`].filter(Boolean).join(" · "),
+          i.off
+            ? [act("Switch on", null, "invite", { id: i.id, removed: false }, `${i.name}'s code works again. Their Sprouts have to type it once more.`)]
+            : [act(i.sprouts ? "Switch off" : "Delete", i.sprouts ? "Switch it off?" : "Delete it?", "invite", { id: i.id, removed: true }, i.sprouts ? `${i.name}'s code is off.` : `${i.name}'s code is deleted.`)]
+        )
+      )
+    );
+    if (!data.invites.length) $("invites").append(el("li", "No codes yet."));
     $("sprouts").replaceChildren(
       ...data.sprouts.map((s) => {
         const look = el("button", only === s.id ? "Show all" : "Its videos", { type: "button" });
@@ -156,8 +200,10 @@
         };
         return row(
           nameOf(s.id),
-          [s.joined && `joined ${day(s.joined)}`, plural(s.videos, "video"), s.removed && `removed ${day(s.removed)}`].filter(Boolean).join(" · "),
-          s.removed
+          [s.joined && `joined ${day(s.joined)}`, plural(s.videos, "video") + (s.videos ? `, ${s.average} on average` : ""), s.noes && `said no to ${s.noes} that others like`, s.removed && `removed ${day(s.removed)}`].filter(Boolean).join(" · "),
+          s.removed && inviteOf(s.id) && inviteOf(s.id).off
+            ? [] // back when the code is switched on
+            : s.removed
             ? [act("Put back", null, "sprout", { id: s.id, removed: false }, `${nameOf(s.id)} is back. It has to join again to share new videos.`)]
             : [look, act("Remove", "Remove it?", "sprout", { id: s.id, removed: true }, `${nameOf(s.id)} was removed.`)]
         );
@@ -215,6 +261,34 @@
       say(err.message, true);
     }
     $("open").disabled = false;
+  };
+  $("inviteForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const name = $("friend").value.trim();
+    const button = e.submitter || $("inviteForm").querySelector("button");
+    button.disabled = true;
+    try {
+      const { invite } = await ask("invite", { name });
+      $("friend").value = "";
+      $("freshFor").textContent = `Join code for ${name}`;
+      $("freshCode").textContent = invite;
+      $("copy").textContent = "Copy";
+      $("fresh").hidden = false;
+      say("");
+      await load();
+    } catch (err) {
+      say(err.message, true);
+    }
+    button.disabled = false;
+  };
+  $("copy").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($("freshCode").textContent);
+      $("copy").textContent = "Copied";
+    } catch {
+      getSelection().selectAllChildren($("freshCode"));
+      $("copy").textContent = "Press Ctrl or ⌘ + C";
+    }
   };
   $("search").oninput = () => {
     shown = STEP;

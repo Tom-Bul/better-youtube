@@ -29,6 +29,22 @@ export const isToken = (t) => typeof t === "string" && TOKEN.test(t);
 export const isVideoId = (v) => typeof v === "string" && VIDEO_ID.test(v);
 export const isChannel = (c) => typeof c === "string" && c.length > 0 && c.length <= 200;
 
+// A friend's own code, such as K7QM-3XTR-9WPA-HC4N. No letters or digits that
+// look alike, and typing it in small letters or without the lines is fine.
+const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+export function makeCode() {
+  let code = "";
+  while (code.length < 16) {
+    for (const b of crypto.getRandomValues(new Uint8Array(32))) {
+      if (b < 248 && code.length < 16) code += LETTERS[b % 31]; // 248 = 8 * 31: every letter as likely
+    }
+  }
+  return code.match(/.{4}/g).join("-");
+}
+export const plainCode = (c) => (typeof c === "string" ? c.slice(0, 100).toUpperCase().replace(/[^A-Z0-9]/g, "") : "");
+const INVITE = /^[a-f0-9-]{36}$/;
+export const isInvite = (i) => typeof i === "string" && INVITE.test(i);
+
 // One line of plain text: no control or text-direction characters.
 export function text(value, max) {
   if (typeof value !== "string") return "";

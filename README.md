@@ -51,14 +51,14 @@ Scoring runs in two phases:
    first, using title, channel, length, views, age and description, plus
    your latest marks as examples. Models answer in one short line per video
    (`v0 learn:mid history`), JSON only as a fallback, which keeps answers fast. Its score replaces any quick guess.
-3. **Full check, in the background:** for videos in the uncertain middle
-   (scores 1–7), the extension reads the video's own page (full
-   description, tags, YouTube category), the start of its transcript and
-   its thumbnail (through the model's vision), and asks again about that
-   one video. The result counts twice as much as the card score and is
-   saved, so it only ever happens once per video. Videos about to be hidden
-   go first. A full check never makes on-screen videos wait: it is
-   cancelled and retried later whenever they need the model.
+3. **Full check, in the background:** the AI looks at one video at a time
+   again, now with its thumbnail (through the model's vision). The video's
+   own page (full description, tags, YouTube category) is opened only when
+   that look could change the result, and at most 150 times a day.
+   Transcripts aren't read. The result is saved, so it only happens once
+   per video. Videos about to be hidden go first. A full check never makes
+   on-screen videos wait: it is cancelled and retried later whenever they
+   need the model.
 
 Saved scores remember which model gave them. After switching models, the
 old scores still show at once, as provisional ("~7"), until the new model

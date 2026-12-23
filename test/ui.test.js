@@ -11,6 +11,13 @@ test("badge text", () => {
   assert.strictEqual(UI.label({ score: 8, kind: "learn", user: "up" }), "learn · 8");
 });
 
+test("a score from the shared list says so", () => {
+  const v = { score: 8, kind: "learn", quality: "high", quick: "shared" };
+  assert.deepStrictEqual([UI.label(v), UI.markOf(v), UI.band(v)], ["learn · ~8", "shared", "good"]);
+  assert.match(UI.tooltip(v), /^Learn \(from others\): From the shared list/);
+  assert.ok(!/Scout/.test(UI.tooltip(v)));
+});
+
 test("colour bands", () => {
   assert.strictEqual(UI.band({ score: 8 }), "good");
   assert.strictEqual(UI.band({ score: 4 }), "neutral");
@@ -35,7 +42,9 @@ test("fully checked videos get a tick", () => {
   assert.strictEqual(UI.label({ score: 8, deep: true }), "8/10");
   assert.strictEqual(UI.label({ score: 6, kind: "news" }), "news · 6");
   assert.strictEqual(UI.label({ score: 6, kind: "news", fromChannel: true }), "news · 6");
-  assert.match(UI.tooltip({ score: 8, deep: true, model: "m" }), /Scored by Scout, the quick AI, with the video page/);
+  // The tooltip names only what the check really used.
+  assert.match(UI.tooltip({ score: 8, deep: true, page: true, thumbnail: true, model: "m" }), /Scored by Scout, the quick AI, with the video page and thumbnail\./);
+  assert.match(UI.tooltip({ score: 8, deep: true, page: false, thumbnail: true, model: "m" }), /Scored by Scout, the quick AI, with the thumbnail\./);
 });
 
 test("kinds show as an icon and a word", () => {
