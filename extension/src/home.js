@@ -73,9 +73,30 @@
     { key: "short", label: "Shortest first" },
   ];
   const PAGE = 48;
-  // Goal colours for the Aurora look: fresh greens and teals, with warm
-  // ones mixed in so the page stays cheerful.
-  const GOAL_COLORS = ["#6ee7a0", "#4fd1c5", "#a3e36b", "#f2c66d", "#ff9e7a", "#9ad7ff", "#c9b2ff", "#7ee0d0"];
+  // Each goal has its own colour, the same wherever it sits in the list
+  // (Tom, 2026-12-23: with all goals open, colours repeated). The goals
+  // are a fixed list (filter.js GOALS): 14 hues round the colour wheel,
+  // strong for the goals most people have and soft for the rest, so no two
+  // look alike. A theme outside the list gets a soft one from its name.
+  const GOAL_HUES = {
+    technology: [180, 1], philosophy: [77, 1], history: [26, 1], psychology: [309, 1], science: [129, 1], games: [0, 1],
+    programming: [206, 1], "self-improvement": [51, 1], "politics & society": [334, 1], engineering: [231, 1],
+    filmmaking: [283, 1], business: [103, 1], space: [257, 1], cooking: [154, 1],
+    "art & design": [309, 0], maths: [257, 0], entertainment: [0, 0], "writing & books": [51, 0], nature: [129, 0],
+    "health & fitness": [154, 0], money: [103, 0], "music making": [283, 0], languages: [206, 0], "crafts & diy": [26, 0],
+    sports: [231, 0], travel: [180, 0], other: [140, -1],
+  };
+  function goalColor(name) {
+    const key = String(name || "").toLowerCase();
+    let hue = GOAL_HUES[key];
+    if (!hue) {
+      let hash = 0;
+      for (const c of key) hash = (hash * 31 + c.codePointAt(0)) >>> 0;
+      hue = [hash % 360, 0];
+    }
+    const [h, strong] = hue;
+    return strong > 0 ? `hsl(${h} 80% 64%)` : strong === 0 ? `hsl(${h} 55% 80%)` : `hsl(${h} 8% 72%)`;
+  }
 
   let settings = BYT.withDefaults({});
   let items = [];
@@ -594,7 +615,7 @@
             "aria-pressed": state.goal === g.theme ? "true" : "false",
             title: `${g.videos} good video${g.videos === 1 ? "" : "s"} on ${g.theme}`,
             // Each goal keeps its own colour (Aurora look, home.css).
-            style: `--byt-goal:${GOAL_COLORS[sorted.indexOf(g) % GOAL_COLORS.length]}`,
+            style: `--byt-goal:${goalColor(g.theme)}`,
             onclick: () => pick(g.theme),
           },
           cap(g.theme),
