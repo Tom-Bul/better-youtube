@@ -428,7 +428,7 @@ let activity = { state: "idle", since: Date.now() };
 function setActivity(next) {
   activity = { ...next, since: Date.now() };
 }
-const TASK_NAMES = { "scout-vote": "second vote", "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", goals: "goals", "second-opinion": "score", neutral: "shared score" };
+const TASK_NAMES = { "scout-vote": "second vote", "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", "junk-check": "junk check", goals: "goals", "second-opinion": "score", neutral: "shared score" };
 
 async function askOllama(videos, model, opts = {}) {
   try {
@@ -933,6 +933,7 @@ async function lookup(videos, tabId) {
   const model = await getModel();
   const { known, old } = await readScores(unique.map((v) => v.id), model);
   noteSeenOld(unique);
+  noteSeen(unique);
   await hideBlocked(unique, known, old);
   let rest = unique.filter((v) => !known[v.id]);
   const guessed = await channelGuesses(rest, model);
@@ -1311,8 +1312,9 @@ const SAGE_MIN_SCORE = 5;
 // the ones that are now learn, make or think.
 const staleRefined = (v) =>
   !!v.refined && (v.pv || 1) < F.PROMPT_VERSION && F.GROWTH.includes(F.modernKind(v.kind, v.goals));
+// One that Sage freed from its card (junkCheck) still gets the full look.
 const wantsReview = (saved, v = F.unjunk(saved)) =>
-  !!v && (!v.refined || staleRefined(v)) && !v.user && !v.music && v.kind !== "music" && !v.rule && !v.quick && !v.checking &&
+  !!v && (!v.refined || staleRefined(v) || (!!v.second && v.kind !== "junk")) && !v.user && !v.music && v.kind !== "music" && !v.rule && !v.quick && !v.checking &&
   Number.isFinite(v.score) && v.score >= SAGE_MIN_SCORE;
 
 // The best-scored unreviewed videos we know a title for.
@@ -1333,6 +1335,59 @@ async function nextReview() {
     reviewSkip.add(id);
   }
   return nextReview();
+}
+
+// ---------- Sage on what Scout calls junk ----------
+// Scout hides some good videos at first sight, mostly ones with loud titles
+// in other languages than English. Sage looks once at the card's text and
+// has the last word: on 23 good and 42 junk videos Scout had hidden, it
+// freed 19 and 11 (2026-12-23). Only videos you're being shown now, before
+// Sage's other work. The thumbnail made Sage see junk more often, not less.
+const seenNow = new Map(); // id -> video, latest last
+function noteSeen(videos) {
+  for (const v of videos) {
+    if (!v.title) continue;
+    seenNow.delete(v.id);
+    seenNow.set(v.id, v);
+  }
+  while (seenNow.size > 200) seenNow.delete(seenNow.keys().next().value);
+}
+const wantsJunkCheck = (saved, strictness, v = F.unjunk(saved)) =>
+  !!v && v.kind === "junk" && !v.refined && !v.second && !(v.deep && v.page) && (v.pv || 1) >= F.PROMPT_VERSION &&
+  !v.user && !v.rule && !v.quick && !v.fromChannel && !v.byChannel && F.shouldHide(v, strictness);
+async function nextJunkCheck() {
+  await memoryLoaded;
+  const strictness = await getStrictness();
+  for (const video of [...seenNow.values()].reverse()) {
+    const verdict = memory.get(video.id);
+    if (wantsJunkCheck(verdict, strictness) && !reviewSkip.has(video.id)) return { video, verdict, tabId: null, card: true };
+  }
+  return null;
+}
+async function junkCheck({ video, verdict, review }, signal) {
+  notifyTab(null, { [video.id]: { ...verdict, checking: true } });
+  const a = (await askOllama([video], review.model, { kind: "junk-check", keepAlive: "10m", fast: "junk", signal }))[video.id];
+  if (!a) throw new Error("no answer about this junk");
+  if (signal.aborted) throw new Error("cancelled");
+  const current = memory.get(video.id);
+  if (!current || current.user || current.refined) return notifyTab(null, { [video.id]: current || verdict }); // marked meanwhile
+  const goals = a.goals || verdict.goals;
+  const result = F.capScore({
+    ...(a.kind === "junk" ? verdict : { ...a, ...(verdict.themes ? { themes: verdict.themes } : {}) }),
+    ...(goals ? { goals } : {}),
+    second: true,
+    model: review.model,
+    refined: review.model,
+    pv: F.PROMPT_VERSION,
+    fast: "junk", // so it can't become a 9: that takes both AIs
+    fastScore: verdict.score,
+    fastQuality: verdict.quality || null,
+    fastModel: verdict.model,
+    fastPv: verdict.pv || 1,
+  });
+  await writeCache({ [video.id]: result });
+  if (!result.music) learn([video], { [video.id]: result });
+  notifyTab(null, { [video.id]: result });
 }
 
 function scheduleReview(ms) {
@@ -1368,7 +1423,7 @@ async function runNextReview() {
     review = await getReview();
     if (review.on && Date.now() >= sageRestsUntil && review.model !== (await getModel()) && (await reviewModelInstalled(review.model))) {
       review = { ...review, model: reviewInstalled.name || review.model };
-      item = await nextReview();
+      item = (await nextJunkCheck()) || (await nextReview());
     }
   } finally {
     reviewStarting = false;
@@ -1386,7 +1441,7 @@ async function runNextReview() {
   runningDeep = { abort, item };
   let rest = REVIEW_REST_MS;
   try {
-    await deepCheck({ ...item, review }, abort.signal);
+    await (item.card ? junkCheck : deepCheck)({ ...item, review }, abort.signal);
     reviewsDone++;
   } catch (e) {
     if (abort.signal.aborted) {
