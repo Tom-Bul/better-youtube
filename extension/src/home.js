@@ -112,6 +112,10 @@
       .replace(/\s*-\s*Topic$/i, "")
       .replace(/VEVO$/, "")
       .trim();
+  // "HansZimmerVEVO" and "Hans Zimmer" are one artist: compared without
+  // spaces or case, shown by the name that has spaces.
+  const artistKey = (it) => artistOf(it).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const artistNames = new Map();
   const hiddenByYou = (it) => !!it.verdict && (it.verdict.user === "hide" || it.verdict.user === "junk");
   const kind = (it) => (it.verdict && it.verdict.kind) || null;
   const score = (it) => (it.verdict && typeof it.verdict.score === "number" ? it.verdict.score : -1);
@@ -125,7 +129,7 @@
   // ties in interest order. Picking a goal doesn't change the order.
   const byCount = (list) => list.map((x, i) => [x, i]).sort((a, b) => (b[0].videos || 0) - (a[0].videos || 0) || a[1] - b[1]).map(([x]) => x);
   function onGoal(it) {
-    if (musicOnly()) return !state.artist || artistOf(it) === state.artist;
+    if (musicOnly()) return !state.artist || artistKey(it) === state.artist;
     if (!state.goal) return true;
     const themes = themesOf(it);
     if (state.sub) return themes.includes(state.sub);
@@ -180,7 +184,7 @@
         useSource();
         if (state.goal && !goals.some((g) => g.theme === state.goal)) Object.assign(state, { goal: "", sub: "" });
         // The same for an artist: picked in another account, in this tab.
-        if (state.artist && !items.some((it) => isMusic(it) && artistOf(it) === state.artist)) state.artist = "";
+        if (state.artist && !items.some((it) => isMusic(it) && artistKey(it) === state.artist)) state.artist = "";
         loadedAt = Date.now();
       })
       .catch(() => {
@@ -454,7 +458,14 @@
   // been shown the most music from (two songs or more).
   function artistStrip() {
     const count = new Map();
-    for (const it of items) if (isMusic(it) && !hiddenByYou(it) && artistOf(it)) count.set(artistOf(it), (count.get(artistOf(it)) || 0) + 1);
+    for (const it of items) {
+      const key = isMusic(it) && !hiddenByYou(it) && artistKey(it);
+      if (!key) continue;
+      count.set(key, (count.get(key) || 0) + 1);
+      const name = artistOf(it);
+      const had = artistNames.get(key);
+      if (!had || name.split(" ").length > had.split(" ").length) artistNames.set(key, name);
+    }
     const all = [...count].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
     if (!all.length) return null;
     const SHOW = 6;
@@ -482,7 +493,7 @@
             style: `--byt-goal:${MUSIC_COLORS[i % MUSIC_COLORS.length]}`,
             onclick: () => pick(artist),
           },
-          artist,
+          artistNames.get(artist) || artist,
           h("span", { className: "byt-home-goal-n" }, `${n} songs and mixes`)
         )
       ),
@@ -919,7 +930,7 @@
             )
       ),
       h("p", { className: "byt-home-count" }, musicOnly()
-          ? `${list.length} song${list.length === 1 ? "" : "s"} and mixes${state.artist ? ` by ${state.artist}` : ""}`
+          ? `${list.length} song${list.length === 1 ? "" : "s"} and mixes${state.artist ? ` by ${artistNames.get(state.artist) || state.artist}` : ""}`
           : `${list.length} of ${total} ${everyoneOn() ? "shared" : "saved"} videos${state.goal ? ` on ${state.sub || state.goal}` : ""}`),
       list.length
         ? h("div", { className: "byt-home-grid" }, list.slice(0, state.shown).map(card))
