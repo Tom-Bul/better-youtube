@@ -770,6 +770,10 @@ html:has(ytd-app[fullscreen]) #byt-toast {
 [data-byt-swapped="1"] > :not(.byt-swap) {
   visibility: hidden;
 }
+/* Two badges on top of each other: only the good video's shows. */
+[data-byt-swapped="1"] > .byt-badge {
+  display: none !important;
+}
 /* Pointing at the folded corner peels the page back: the filtered video
    underneath shows as it is, with a button to bring it back. */
 [data-byt-swapped="1"]:has(.byt-swap-corner:hover) > :not(.byt-swap) {
@@ -868,6 +872,15 @@ html[dark] .byt-swap {
   height: calc(var(--byt-fold-to) + 14px);
   cursor: pointer;
 }
+/* On the small cards next to a video the open badge reaches into the corner.
+   So there it opens only when you point at the badge itself, and while
+   you're on it or its menu, the corner keeps out. */
+.byt-swap[data-layout="row"] .byt-swap-thumb:not(:has(> .byt-badge:hover, > .byt-badge:focus-within, > .byt-menu)) > .byt-badge .byt-badge-votes {
+  display: none;
+}
+.byt-swap:has(.byt-badge:hover, .byt-menu) .byt-swap-corner {
+  pointer-events: none;
+}
 .byt-swap-corner:hover {
   width: var(--byt-fold-peel, 50%);
   height: var(--byt-fold-peel, 50%);
@@ -886,6 +899,7 @@ html[dark] .byt-swap {
   white-space: nowrap;
   cursor: pointer;
   opacity: 0;
+  pointer-events: none; /* unseen, it would still catch the pointer past the corner */
   transition: opacity 0.2s 0.15s;
 }
 .byt-swap[data-layout="row"] .byt-swap-back {
@@ -896,6 +910,7 @@ html[dark] .byt-swap {
 }
 .byt-swap-corner:hover .byt-swap-back {
   opacity: 1;
+  pointer-events: auto;
 }
 .byt-swap-back:hover,
 .byt-swap-back:focus-visible {
