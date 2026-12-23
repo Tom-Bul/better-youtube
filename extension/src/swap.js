@@ -75,7 +75,6 @@
     const thumb = el("span", "byt-swap-thumb");
     const img = el("img");
     img.alt = "";
-    img.loading = "lazy";
     img.src = `https://i.ytimg.com/vi/${encodeURIComponent(it.id)}/mqdefault.jpg`;
     img.addEventListener("error", () => img.remove());
     thumb.append(img);
@@ -84,7 +83,8 @@
     text.append(el("span", "byt-swap-title", it.title));
     text.append(el("span", "byt-swap-meta", [it.channel, "from your library"].filter(Boolean).join(" · ")));
     const why = (card.dataset.bytReason || "").split("\n")[0];
-    const note = el("span", "byt-swap-note", why ? `Swapped in for: ${why.replace(/^Filtered · /, "")}` : "Swapped in for a filtered video");
+    const note = el("span", "byt-swap-note");
+    note.append(el("span", "byt-swap-why", why ? `Swapped in for: ${why.replace(/^Filtered · /, "")}` : "Swapped in for a filtered video"));
     const show = el("button", "byt-swap-show", "Show it");
     show.type = "button";
     show.title = "Show the video that was filtered";
@@ -94,10 +94,16 @@
       card.dataset.bytSwapped = "off";
       a.remove();
       if (card.dataset.bytVerdict === "junk") card.dataset.bytVerdict = "revealed";
+      else delete card.dataset.bytMusic; // music the switch hides: show this one
     });
     note.append(show);
     thumb.append(note);
-    a.append(thumb, text);
+    // The good video is laid over the filtered one like a page, from the
+    // bottom-left up, and ends with its top-right corner folded over in
+    // green: the sign that Sprout put it there (hide.css).
+    const pic = el("span", "byt-swap-pic");
+    pic.append(thumb, el("span", "byt-swap-fold"));
+    a.append(pic, text);
     // The same badge as everywhere else, so you know why it's good.
     if (settings.showScores && globalThis.BYT_UI && BYT_UI.renderBadge) {
       Object.assign(thumb.dataset, { bytVerdict: "keep", bytHomeId: it.id, bytTitle: it.title, bytChannel: it.channel || "" });
@@ -107,7 +113,8 @@
         /* no badge then */
       }
     }
-    a.addEventListener("click", (e) => e.stopPropagation(), true);
+    // Not in the capture phase: that would stop "Show it" from ever hearing its click.
+    a.addEventListener("click", (e) => e.stopPropagation());
     return a;
   }
 
