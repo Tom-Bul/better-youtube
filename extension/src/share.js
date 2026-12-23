@@ -578,15 +578,24 @@
     }
   }
 
-  async function sharedVideos({ force } = {}) {
+  // savedOnly: for the swaps on YouTube, which ask often. The server is left
+  // alone while the saved list is less than six hours old.
+  async function sharedVideos({ force, savedOnly } = {}) {
     if (!SERVER) return { ok: false, items: [], people: 0, updatedAt: null, error: "not available" };
-    reading ||= readShared(force).finally(() => (reading = null));
-    // A slow server doesn't hold up the page: the saved list first. A newer
-    // one is saved when it comes, which the page notices.
-    const saved = force ? null : (await store.get({ shared: null })).shared;
-    const { shared, error } = await (saved && saved.videos.length
-      ? Promise.race([reading, new Promise((done) => setTimeout(done, WAIT_FOR_LIST_MS, { shared: saved, error: null }))])
-      : reading);
+    const { shared: list, sharedAt } = await store.get({ shared: null, sharedAt: 0 });
+    let answer;
+    if (savedOnly && list && Date.now() - Math.max(list.at, sharedAt) < REFRESH_MS) {
+      answer = (await getShare()).joined ? { shared: list, error: null } : { shared: null, error: "not joined" };
+    } else {
+      reading ||= readShared(force).finally(() => (reading = null));
+      // A slow server doesn't hold up the page: the saved list first. A newer
+      // one is saved when it comes, which the page notices.
+      const saved = force ? null : list;
+      answer = await (saved && saved.videos.length
+        ? Promise.race([reading, new Promise((done) => setTimeout(done, WAIT_FOR_LIST_MS, { shared: saved, error: null }))])
+        : reading);
+    }
+    const { shared, error } = answer;
     if (!shared) return { ok: false, items: [], people: 0, updatedAt: null, error };
     const all = await store.get(null);
     const sent = all.shareSent || {};

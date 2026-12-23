@@ -488,6 +488,16 @@ test("each look at Everyone asks whether the list changed, and only gets it agai
   await look();
   assert.strictEqual(net.reads.length, 2);
 
+  // Swaps on YouTube ask often: they get the saved list, and the server isn't asked.
+  later();
+  assert.strictEqual((await app.send("sharedVideos", { savedOnly: true })).items.length, 2);
+  assert.strictEqual(net.reads.length, 2);
+  // Six hours on, they do bring a new one.
+  app.local.shared.at -= 7 * 3600000;
+  app.local.sharedAt -= 7 * 3600000;
+  await app.send("sharedVideos", { savedOnly: true });
+  assert.strictEqual(net.reads.length, 3);
+
   // Someone else shares two videos. One is in your library too, but it isn't yours.
   net.videos.push(entry("seen", { sprouts: 1 }), entry("no", { sprouts: 3 }));
   net.version = 1001;
