@@ -736,7 +736,30 @@
     place(to);
   }
 
-  const api = { sageText, toast, act, renderPending, KIND_LOOK, ICONS, iconOf, iconChip, tone, markOf, SCOUT, SAGE, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, springThumb, lastStatus: null };
+  // Sprout's mark, growing (Tom picked "draw and unfold", 2026-12-23): the
+  // stem draws itself, then each leaf pops open with the shared spring.
+  // One inline SVG anywhere: growSprout() returns it; hide.css animates
+  // .byt-grow (and the boot cover in home.css uses the same steps).
+  function growSprout() {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("class", "byt-grow");
+    svg.setAttribute("aria-hidden", "true");
+    for (const [cls, d] of [
+      ["byt-grow-stem", "M12 21v-8.5"],
+      ["byt-grow-leaf byt-grow-r", "M12 12.5C12 8 15 5 20.5 4.5 20.5 9.5 17 12.5 12 12.5z"],
+      ["byt-grow-leaf byt-grow-l", "M12 15c0-3.6-2.6-6-7.5-6.2C4.5 12.6 7.2 15 12 15z"],
+    ]) {
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("class", cls);
+      path.setAttribute("d", d);
+      svg.append(path);
+    }
+    return svg;
+  }
+
+  const api = { growSprout, sageText, toast, act, renderPending, KIND_LOOK, ICONS, iconOf, iconChip, tone, markOf, SCOUT, SAGE, kindOf, kindName, isStale, band, label, why, tooltip, filteredText, renderBadge, renderStatus, springThumb, lastStatus: null };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_UI = api;
 })(globalThis);

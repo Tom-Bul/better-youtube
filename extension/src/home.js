@@ -675,7 +675,7 @@
       ? h(
           "div",
           { className: "byt-home-early" },
-          h("span", { className: "byt-home-early-ic" }, sprout()),
+          h("span", { className: "byt-home-early-ic" }, BYT_UI.growSprout ? BYT_UI.growSprout() : sprout()),
           h(
             "span",
             null,
@@ -687,7 +687,7 @@
         ? h(
             "div",
             { className: "byt-home-early" },
-            h("span", { className: "byt-home-early-ic" }, sprout()),
+            h("span", { className: "byt-home-early-ic" }, BYT_UI.growSprout ? BYT_UI.growSprout() : sprout()),
             h(
               "span",
               null,
