@@ -64,6 +64,18 @@
     return e;
   }
 
+  // Peeling cuts the filtered card to the corner you see (below). It's made
+  // whole again when you point away, and when the swap goes away under the
+  // pointer, which sends no pointerleave.
+  function uncut(card) {
+    for (const part of card.children) if (part.style.clipPath) part.style.removeProperty("clip-path");
+  }
+  function takeOff(a) {
+    const card = a.parentElement;
+    a.remove();
+    if (card) uncut(card);
+  }
+
   function build(card, it) {
     const r = card.getBoundingClientRect();
     // The list next to a video has wide, short cards: picture on the left.
@@ -101,8 +113,7 @@
       e.preventDefault();
       e.stopPropagation();
       card.dataset.bytSwapped = "off";
-      for (const part of card.children) part.style.removeProperty("clip-path");
-      a.remove();
+      takeOff(a);
       if (card.dataset.bytVerdict === "junk") card.dataset.bytVerdict = "revealed";
       else delete card.dataset.bytMusic; // music the switch hides: show this one
     });
@@ -123,9 +134,7 @@
         part.style.clipPath = `polygon(${x - size}px ${y}px, ${x}px ${y}px, ${x}px ${y + size}px)`;
       }
     });
-    corner.addEventListener("pointerleave", () => {
-      for (const part of card.children) if (part !== a) part.style.removeProperty("clip-path");
-    });
+    corner.addEventListener("pointerleave", () => uncut(card));
     corner.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -162,7 +171,7 @@
     for (const a of document.querySelectorAll(".byt-swap")) {
       const card = a.parentElement;
       if (card && !card.matches(FILTERED)) {
-        a.remove();
+        takeOff(a);
         if (card.dataset.bytSwapped === "1") delete card.dataset.bytSwapped;
       }
     }
@@ -180,7 +189,7 @@
     }, 250);
   }
   function clearAll() {
-    for (const a of document.querySelectorAll(".byt-swap")) a.remove();
+    for (const a of document.querySelectorAll(".byt-swap")) takeOff(a);
     for (const c of document.querySelectorAll("[data-byt-swapped]")) delete c.dataset.bytSwapped;
   }
 
