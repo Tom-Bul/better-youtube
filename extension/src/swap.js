@@ -75,7 +75,6 @@
     const thumb = el("span", "byt-swap-thumb");
     const img = el("img");
     img.alt = "";
-    img.loading = "lazy";
     img.src = `https://i.ytimg.com/vi/${encodeURIComponent(it.id)}/mqdefault.jpg`;
     img.addEventListener("error", () => img.remove());
     thumb.append(img);
@@ -99,7 +98,12 @@
     });
     note.append(show);
     thumb.append(note);
-    a.append(thumb, text);
+    // The good video is laid over the filtered one like a page, from the
+    // bottom-left up, and ends with its top-right corner folded over in
+    // green: the sign that Sprout put it there (hide.css).
+    const pic = el("span", "byt-swap-pic");
+    pic.append(thumb, el("span", "byt-swap-fold"));
+    a.append(pic, text);
     // The same badge as everywhere else, so you know why it's good.
     if (settings.showScores && globalThis.BYT_UI && BYT_UI.renderBadge) {
       Object.assign(thumb.dataset, { bytVerdict: "keep", bytHomeId: it.id, bytTitle: it.title, bytChannel: it.channel || "" });
