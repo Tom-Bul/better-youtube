@@ -214,14 +214,14 @@
     return it.ageText;
   }
   const sinceOk = () => SINCE.some((x) => x.key === state.since);
-  function sinceStart() {
-    if (state.since === "today") {
+  function sinceStart(since = state.since) {
+    if (since === "today") {
       const d = new Date();
       d.setHours(0, 0, 0, 0);
       return d.getTime();
     }
-    if (state.since === "12h") return Date.now() - 12 * 3600e3;
-    if (state.since === "6h") return Date.now() - 6 * 3600e3;
+    if (since === "12h") return Date.now() - 12 * 3600e3;
+    if (since === "6h") return Date.now() - 6 * 3600e3;
     return 0;
   }
   function inTime(it) {
@@ -444,6 +444,7 @@
     const it = items.find((x) => x.id === id);
     if (!it || !verdict) return;
     it.verdict = verdict;
+    mkFor = null; // the kinds of music are worked out again, your pick may have changed them
     // Every copy of the video on the page shows the change at once…
     for (const other of document.querySelectorAll(`#${ROOT_ID} [data-byt-home-id="${CSS.escape(id)}"]`)) {
       BYT_UI.renderBadge(other, verdict);
@@ -656,8 +657,12 @@
   }
   const sinceOf = () => SINCE.find((x) => x.key === state.since) || SINCE[0];
   const timeWords = () => (state.since === "any" || !sinceOk() ? "" : state.since === "today" ? " from today" : ` from ${sinceOf().words}`);
-  // The next wider window, for "Show today instead".
-  const wider = () => SINCE[Math.max(0, SINCE.findIndex((x) => x.key === state.since) - 1)];
+  // The next wider window, for "Show today instead". Before noon "today" is
+  // shorter than 12 hours, and before six shorter than 6.
+  function wider() {
+    const start = sinceStart();
+    return SINCE.filter((x) => sinceStart(x.key) < start).sort((a, b) => sinceStart(b.key) - sinceStart(a.key))[0] || SINCE[0];
+  }
   // With the switch on, a goal counts only its videos from that time.
   function goalCount(g) {
     if (!sinceOk() || state.since === "any") return g.videos;
@@ -917,6 +922,8 @@
       .filter(Boolean)
       .map((def) => shelf(def, used))
       .filter(Boolean);
+    // Up to five good videos can all sit in the picks, with no shelf left.
+    const bare = !top && !shelves.length;
     if (musicOnly() && everyoneOn()) {
       return h(
         "div",
@@ -925,8 +932,10 @@
         h("p", null, "Only videos with a score go to everyone's list, and music never gets one. Your own music is under Mine.")
       );
     }
-    if (!shelves.length && state.since !== "any" && sinceOk()) return sinceNote(0);
-    if (musicOnly() && !shelves.length) {
+    // Only when the switch is what empties the page: a new library, or
+    // Everyone before you joined, has its own message below.
+    if (bare && state.since !== "any" && sinceOk() && items.some((it) => !hiddenByYou(it) && musicOk(it) && kind(it) !== "junk" && onPick(it))) return sinceNote(0);
+    if (musicOnly() && bare) {
       return h(
         "div",
         { className: "byt-home-empty" },
@@ -934,7 +943,7 @@
         h("p", null, state.artist || state.mkind ? "Pick something else, or clear it." : "Music YouTube shows you lands here. Play something, or search for an artist.")
       );
     }
-    if (everyoneOn() && !shelves.length && !state.goal) {
+    if (everyoneOn() && bare && !state.goal) {
       return h(
         "div",
         { className: "byt-home-empty" },
@@ -942,10 +951,10 @@
         h("p", null, everyone.error ? sayError(everyone.error) : sharing() ? sayComing(everyone.status) : "Videos appear here once Sprouts start sharing. You can share yours in Sprout's panel.")
       );
     }
-    if (!shelves.length && state.goal) {
+    if (bare && state.goal) {
       return h("div", { className: "byt-home-empty" }, h("p", null, "Nothing left to watch on this goal yet. Pick another, or browse YouTube's feed below."));
     }
-    if (!shelves.length) {
+    if (bare) {
       return h(
         "div",
         { className: "byt-home-empty" },

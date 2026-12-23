@@ -480,6 +480,21 @@
     if (v.user) menu.append(item("Back to the AI's score", "reset", {}, "quiet"));
     card.append(menu);
     openMenu = menu;
+    placeMenu(menu, card);
+  }
+  // On top of the page (a popover), under the badge: the rows and the small
+  // cards on the Sprout page cut off whatever sticks out of them. It moves
+  // up when there's no room below, and still scrolls with the page.
+  function placeMenu(menu, card) {
+    const badge = card.querySelector(":scope > .byt-badge");
+    if (!menu.showPopover || !badge) return;
+    menu.popover = "manual";
+    menu.showPopover();
+    const at = badge.getBoundingClientRect();
+    const left = Math.max(8, Math.min(at.left, document.documentElement.clientWidth - menu.offsetWidth - 8));
+    const top = Math.max(8, Math.min(at.bottom + 6, innerHeight - menu.offsetHeight - 8));
+    menu.style.left = `${left + scrollX}px`;
+    menu.style.top = `${top + scrollY}px`;
   }
 
   if (typeof document !== "undefined") {
