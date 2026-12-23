@@ -651,7 +651,7 @@ html.byt-myhome #frosted-glass {
   box-shadow: none !important;
   border: 0 !important;
 }
-ytd-masthead #container {
+html ytd-masthead #container {
   transition: margin 0.45s var(--byt-spring), width 0.45s var(--byt-spring), height 0.45s var(--byt-spring), border-radius 0.45s var(--byt-spring), background-color 0.3s ease, box-shadow 0.3s ease;
 }
 html.byt-myhome ytd-masthead #container {
@@ -1218,8 +1218,8 @@ html.byt-myhome.byt-music-only #byt-island-nav .byt-home-tab.on {
 html.byt-myhome.byt-music-only #byt-home .byt-home-goal:not(.small) .byt-home-goal-n {
   color: #b9a6d3;
 }
+/* (The island's own transition, above, already includes its colour.) */
 html.byt-myhome #byt-home,
-html.byt-myhome ytd-app,
-html.byt-myhome ytd-masthead #container {
+html.byt-myhome ytd-app {
   transition: background-color 0.4s ease;
 }

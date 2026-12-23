@@ -82,14 +82,19 @@
     const [head, reason] = (card.dataset.bytReason || "").split("\n");
     const kind = (head || "").replace(/^Filtered · /, "");
     const music = !kind && card.dataset.bytMusic === "1";
-    const kicker = row ? ["Hidden", music ? "Music" : kind].filter(Boolean).join(" · ") : "Hidden by Sprout";
     const why = music ? "Your music switch hides music" : (reason || "").replace(/\.$/, "");
+    // Grid: why it's hidden shares the first line, so the peek is never
+    // taller than three lines; side list: it goes after the channel.
+    const kicker = el("span", "byt-swap-kicker", row ? ["Hidden", music ? "Music" : kind].filter(Boolean).join(" · ") : "Hidden");
+    if (!row && why) kicker.append(el("span", "byt-swap-why", ` · ${why}`));
+    peek.classList.remove("tight");
     peek.replaceChildren(
-      el("span", "byt-swap-kicker", kicker),
+      kicker,
       el("span", "byt-swap-title", card.dataset.bytTitle || "A filtered video"),
       el("span", "byt-swap-meta", row ? [card.dataset.bytChannel, why].filter(Boolean).join(" · ") : card.dataset.bytChannel || "")
     );
-    if (!row && why) peek.append(el("span", "byt-swap-reason", why));
+    // A row of short titles leaves little room: then one line of title.
+    if (peek.getBoundingClientRect().bottom > card.getBoundingClientRect().bottom + 2) peek.classList.add("tight");
   }
 
   function build(card, it) {
