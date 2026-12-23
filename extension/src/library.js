@@ -96,6 +96,12 @@
     return before < earliest ? latest : before;
   }
 
+  // When YouTube last put the video in front of you by itself: on its home
+  // page or next to a video, not because you searched or opened a channel.
+  // Records from before 0.36 only know when and where it was last seen.
+  const RECOMMENDED = new Set(["home", "sidebar"]);
+  const lastShown = (rec) => (rec && (rec.lastShown || (RECOMMENDED.has(rec.lastWhere) && rec.lastSeen))) || null;
+
   // Merges one sighting of a card into its record.
   function mergeSeen(record, video, where, now = Date.now()) {
     const r = record ? { ...record, where: { ...(record.where || {}) } } : { id: video.id, firstSeen: now, seenCount: 0, where: {} };
@@ -117,6 +123,9 @@
       r.ageText = age.text;
       r.uploadedAt = uploadTime(r.uploadedAt, age, now);
     }
+    const shownBefore = lastShown(record);
+    if (RECOMMENDED.has(where)) r.lastShown = now;
+    else if (shownBefore) r.lastShown = shownBefore;
     r.lastSeen = now;
     r.seenCount = (r.seenCount || 0) + 1;
     r.where[where] = (r.where[where] || 0) + 1;
@@ -229,7 +238,7 @@
   const api = {
     rankThemes,
     LIB, WATCH, libKey, watchKey, whereFromPath, publicPlace, seconds, parseViews, parseAge,
-    mergeSeen, mergeWatch, isWatched, isAbandoned, watchedFraction, query, day,
+    mergeSeen, lastShown, mergeWatch, isWatched, isAbandoned, watchedFraction, query, day,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_LIBRARY = api;

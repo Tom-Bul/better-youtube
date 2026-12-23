@@ -78,3 +78,17 @@ test("the upload time stays as exact as the best reading of it", () => {
   rec = seen(seen(null, 0, "3 years ago"), 1, "2 hours ago");
   assert.strictEqual(rec.uploadedAt, up - H);
 });
+
+test("shown to you means recommended: search and channel pages don't count", () => {
+  const see = (rec, where, t) => L.mergeSeen(rec, { id: "a", title: "A" }, where, t);
+  assert.strictEqual(L.lastShown(see(null, "search", 1)), null);
+  let rec = see(see(null, "home", 1), "search", 5);
+  assert.deepStrictEqual([L.lastShown(rec), rec.lastSeen], [1, 5]);
+  rec = see(rec, "sidebar", 9);
+  assert.strictEqual(L.lastShown(rec), 9);
+  // A record from before lastShown existed keeps its time when found again.
+  const old = { id: "a", title: "A", seenCount: 1, where: { home: 1 }, lastWhere: "home", lastSeen: 3 };
+  assert.strictEqual(L.lastShown(old), 3);
+  assert.strictEqual(L.lastShown(see(old, "search", 7)), 3);
+  assert.strictEqual(L.lastShown({ ...old, lastWhere: "channel" }), null);
+});

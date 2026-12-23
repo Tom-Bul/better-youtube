@@ -1,4 +1,4 @@
-/* global BYT_ACCOUNT, BYT, BYT_UI, browser */
+/* global BYT_ACCOUNT, BYT, BYT_LIBRARY, BYT_UI, browser */
 // "Your home page": when switched on (settings.myHome), youtube.com's home
 // shows shelves of the best videos the extension has already scored, plus
 // a sortable library. YouTube's own feed stays underneath, filtered as
@@ -225,13 +225,13 @@
     return 0;
   }
   // What the switch counts from (Tom picked "A · Word in front",
-  // 2026-12-23): when YouTube last showed you the video (lastSeen, which
-  // every sighting updates), or when it came out (uploadedAt). Everyone's
+  // 2026-12-23): when YouTube last recommended you the video (its
+  // home page or next to a video, not search), or when it came out (uploadedAt). Everyone's
   // list was never shown to you, so there it's always "Uploaded".
   const byShown = () => state.timeBy !== "uploaded" && !everyoneOn();
   function inTime(it) {
     if (!sinceOk() || state.since === "any") return true;
-    const at = byShown() ? it.lastSeen : it.uploadedAt;
+    const at = byShown() ? BYT_LIBRARY.lastShown(it) : it.uploadedAt;
     return typeof at === "number" && at >= sinceStart();
   }
   function onGoal(it) {
