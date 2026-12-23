@@ -977,7 +977,7 @@
         : everyone.people > 1
           ? `${items.length} videos shared by ${everyone.people} Sprouts. Best scores first.`
           : !onlyYou()
-            ? `${items.length} video${items.length === 1 ? "" : "s"} from 1 other Sprout. Yours join in once you share.`
+            ? `${items.length} video${items.length === 1 ? "" : "s"} from 1 other Sprout. Yours join in once ${sharing() ? "your AI has checked them" : "you share"}.`
           : items.length > 1
             ? `${items.length} videos here so far, all shared by you.`
             : "Right now it's only you. Your scores are the first ones here.";
