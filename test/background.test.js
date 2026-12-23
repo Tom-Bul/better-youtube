@@ -33,7 +33,7 @@ function area(store) {
 }
 
 // slow: which step of the full check takes long ("page", "transcript", "model").
-function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, refuse = null, cardKind = {}, says = null, marked = null, plainFails = false } = {}) {
+function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, refuse = null, cardKind = {}, says = null, marked = null, plainFails = false, plainWaits = null, plainMisses = 0 } = {}) {
   const calls = [];
   const formats = [];
   const reviewOrder = [];
@@ -66,17 +66,18 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
       formats.push(body.format ? "json" : "lines");
       const said = withMarks && marked ? marked : deep ? deepKind || kind : cardKind[body.model] || kind;
       if (!deep) calls.push(withMarks ? "with marks" : "without marks");
+      if (!deep && !withMarks && plainWaits) await plainWaits;
       if (!body.format) {
         // Plain lines, as the prompt asks; a model that can't follow them babbles.
         const n = body.messages[1].content.match(/^v\d+:/gm).length;
-        const lines = [...Array(n).keys()].map((i) => `v${i} ${said} history`);
+        const lines = [...Array(n).keys()].map((i) => `v${i} ${said} history`).slice(!deep && !withMarks ? plainMisses : 0);
         if (deep) lines.push("themes: Roman History, roman history, Guitar!");
         const content = noLines ? "Sure! Here is what I think about these videos." : lines.join("\n");
         return { ok: true, json: async () => ({ message: { content } }) };
       }
       const keys = Object.keys(body.format.properties);
       const answer = (k) => (k === "themes" ? ["Roman History", "roman history", "Guitar!"] : k.startsWith("g") ? "history" : said);
-      const content = JSON.stringify(Object.fromEntries(keys.map((k) => [k, answer(k)])));
+      const content = !withMarks && plainMisses ? "{}" : JSON.stringify(Object.fromEntries(keys.map((k) => [k, answer(k)])));
       return { ok: true, json: async () => ({ message: { content } }) };
     }
     if (url.includes("timedtext")) {
@@ -791,6 +792,12 @@ test("junk needs two yeses: asked again without your marks, and the second answe
   const answer = await fails.send("classify", video("a"));
   assert.deepStrictEqual([answer.verdicts.a.kind, answer.error], ["junk", null]);
 
+  // One line of the second answer is missing, also when asked for again: that
+  // video keeps its first answer.
+  const misses = start({ local: { ...MARK }, marked: "junk:low", kind: "think:mid", plainMisses: 1 });
+  const partly = (await misses.send("classify", video("a"), video("b"))).verdicts;
+  assert.deepStrictEqual([partly.a.kind, partly.b.kind], ["junk", "think"]);
+
   // Without any marks it would be the same question.
   const none = start({ kind: "junk:low" });
   await none.send("classify", video("a"));
@@ -798,10 +805,13 @@ test("junk needs two yeses: asked again without your marks, and the second answe
 });
 
 test("a mark made while Scout is asked again wins", async () => {
-  const app = start({ local: { ...MARK }, marked: "junk:low", kind: "think:mid" });
+  let answerNow;
+  const plainWaits = new Promise((resolve) => (answerNow = resolve));
+  const app = start({ local: { ...MARK }, marked: "junk:low", kind: "think:mid", plainWaits });
   const asked = app.send("classify", video("a"));
-  await until(() => app.calls.includes("with marks"));
+  await until(() => app.calls.includes("without marks")); // being asked, no answer yet
   await app.listener({ type: "adjust", video: video("a"), action: "kind", kind: "learn" }, {});
+  answerNow();
   const { verdicts } = await asked;
   assert.deepStrictEqual([verdicts.a.user, verdicts.a.kind, app.local["s6:a"].kind], ["kind", "learn", "learn"]);
 });
