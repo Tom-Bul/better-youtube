@@ -794,32 +794,32 @@ html[dark] .byt-swap {
   --byt-fold-to: 22px;
 }
 /* The folded corner: one length drives both the page's cut and the green
-   flap, so the flap is always the page's corner, mirrored over the fold. */
-@property --byt-fold {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 30px;
+   flap, so the flap is always the page's corner, mirrored over the fold.
+   The clip itself is animated: Firefox ignores @property in an add-on's
+   stylesheet, so an animated length would jump straight to its end. */
+@keyframes byt-fold-page {
+  from { clip-path: polygon(0 0, calc(100% - var(--byt-fold-from)) 0, 100% var(--byt-fold-from), 100% 100%, 0 100%); }
 }
-@keyframes byt-fold {
-  from { --byt-fold: var(--byt-fold-from); }
-  to { --byt-fold: var(--byt-fold-to); }
+@keyframes byt-fold-flap {
+  from { clip-path: polygon(calc(100% - var(--byt-fold-from)) 0, calc(100% - var(--byt-fold-from)) var(--byt-fold-from), 100% var(--byt-fold-from)); }
 }
 .byt-swap-pic {
   position: relative;
   flex: none;
   width: 100%;
   aspect-ratio: 16 / 9;
-  --byt-fold: var(--byt-fold-to);
-  clip-path: polygon(0 0, calc(100% - var(--byt-fold)) 0, 100% var(--byt-fold), 100% 100%, 0 100%);
-  animation: byt-fold 1.15s cubic-bezier(0.25, 0.8, 0.25, 1) both;
+  clip-path: polygon(0 0, calc(100% - var(--byt-fold-to)) 0, 100% var(--byt-fold-to), 100% 100%, 0 100%);
+  animation: byt-fold-page 1.15s cubic-bezier(0.25, 0.8, 0.25, 1) backwards;
 }
 .byt-swap[data-layout="row"] .byt-swap-pic {
   width: auto;
   height: 100%;
   max-width: 45%;
 }
+/* !important: it carries a verdict for its badge, and scored cards are made
+   position: relative by a stronger rule, which leaves it with no size. */
 .byt-swap-thumb {
-  position: absolute;
+  position: absolute !important;
   inset: 0;
   border-radius: 12px;
   overflow: hidden;
@@ -832,16 +832,27 @@ html[dark] .byt-swap {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  --byt-fold: var(--byt-fold-to);
   background: linear-gradient(225deg, #8af0b8 0%, #3fd38a 45%, #1f9e63 100%);
-  clip-path: polygon(calc(100% - var(--byt-fold)) 0, calc(100% - var(--byt-fold)) var(--byt-fold), 100% var(--byt-fold));
-  animation: byt-fold 1.15s cubic-bezier(0.25, 0.8, 0.25, 1) both;
+  clip-path: polygon(calc(100% - var(--byt-fold-to)) 0, calc(100% - var(--byt-fold-to)) var(--byt-fold-to), 100% var(--byt-fold-to));
+  animation: byt-fold-flap 1.15s cubic-bezier(0.25, 0.8, 0.25, 1) backwards;
+}
+/* The badge's menu is taller than the picture: nothing cuts it while open. */
+.byt-swap:has(.byt-menu) {
+  z-index: 50;
+}
+.byt-swap:has(.byt-menu) .byt-swap-pic {
+  z-index: 1;
+  clip-path: none;
+}
+.byt-swap:has(.byt-menu) .byt-swap-thumb {
+  overflow: visible;
 }
 /* The title fades in as the page settles. */
 .byt-swap-text {
   animation: byt-fade-in 0.6s 0.55s ease both;
 }
 .byt-swap-thumb img {
+  border-radius: inherit;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -887,6 +898,7 @@ html[dark] .byt-swap-meta {
 }
 /* What it replaced: a strip on the picture, only when you point at it. */
 .byt-swap-note {
+  border-radius: inherit;
   position: absolute;
   left: 0;
   right: 0;

@@ -149,6 +149,15 @@ html[dark] #byt-mypage {
   overflow: hidden;
 }
 
+/* Everyone's side: up to three rows, so every kind still shows near the
+   top; "Show all" has the rest. */
+.byt-home-row.open {
+  grid-template-rows: auto auto auto;
+}
+.byt-home-row.open > * {
+  margin-bottom: 24px;
+}
+
 /* Cards, shaped like YouTube's. */
 .byt-home-card {
   position: relative;
