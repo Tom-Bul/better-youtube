@@ -183,6 +183,8 @@
   function swapAll() {
     if (!settings.swapFiltered) return;
     if (!pool.length) return;
+    // Music only: a swap would bring in a video that isn't music.
+    if (settings.musicMode === "only") return;
     for (const card of document.querySelectorAll(FILTERED)) {
       if (card.dataset.bytSwapped) continue;
       const r = card.getBoundingClientRect();
@@ -208,7 +210,7 @@
     queued = true;
     setTimeout(async () => {
       queued = false;
-      if (!settings.swapFiltered) return clearAll();
+      if (!settings.swapFiltered || settings.musicMode === "only") return clearAll();
       await loadPool();
       swapAll();
     }, 250);

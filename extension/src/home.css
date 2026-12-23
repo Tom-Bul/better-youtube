@@ -1170,3 +1170,56 @@ html.byt-booting.byt-boot-done::after {
     animation: none;
   }
 }
+
+/* ---------- Music mode: the same page at night, in purple ----------
+   With the music switch on Music, the glow, the glass and the cards turn
+   dark violet, the colour of the music badge (Tom, 2026-12-23). */
+html.byt-myhome.byt-music-only {
+  --byt-aurora-bg: #110a1b;
+}
+html.byt-myhome.byt-music-only ytd-app {
+  background:
+    radial-gradient(60% 640px at 12% 80px, rgba(170, 120, 255, 0.24), transparent 70%),
+    radial-gradient(50% 560px at 88% 0, rgba(255, 110, 190, 0.14), transparent 70%),
+    var(--byt-aurora-bg) !important;
+}
+html.byt-myhome.byt-music-only #byt-home {
+  --byt-text: #f0e9fa;
+  --byt-muted: #b9a6d3;
+  --byt-raised: #33224d;
+  --byt-field: #1a1029;
+  --byt-bg: #110a1b;
+  --byt-accent: #c9a2ff;
+  --byt-card: #1c1230;
+}
+html.byt-myhome.byt-music-only #byt-home .byt-home-thumb {
+  background: #2a1b42;
+}
+html.byt-myhome.byt-music-only ytd-masthead #container {
+  background: rgba(30, 17, 48, 0.66);
+  box-shadow: 0 0 0 1px rgba(200, 160, 255, 0.18), 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+html.byt-myhome.byt-music-only.byt-island-small ytd-masthead #container {
+  background: rgba(24, 13, 40, 0.8);
+}
+html.byt-myhome.byt-music-only ytd-masthead :is(.ytSearchboxComponentInputBox, ytd-searchbox #container),
+html.byt-myhome.byt-music-only ytd-masthead :is(.ytSearchboxComponentSearchButton, #search-icon-legacy) {
+  border-color: rgba(200, 160, 255, 0.16) !important;
+}
+html.byt-myhome.byt-music-only #byt-island-nav {
+  --byt-thumb-bg: rgba(190, 150, 255, 0.18);
+}
+html.byt-myhome.byt-music-only #byt-island-nav .byt-home-tab {
+  color: #ece3f8;
+}
+html.byt-myhome.byt-music-only #byt-island-nav .byt-home-tab.on {
+  color: #d9c2ff !important;
+}
+html.byt-myhome.byt-music-only #byt-home .byt-home-goal:not(.small) .byt-home-goal-n {
+  color: #b9a6d3;
+}
+html.byt-myhome #byt-home,
+html.byt-myhome ytd-app,
+html.byt-myhome ytd-masthead #container {
+  transition: background-color 0.4s ease;
+}
