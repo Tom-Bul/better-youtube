@@ -835,7 +835,7 @@ html[dark] .byt-swap {
 .byt-swap[data-layout="row"][data-thumb="1"] .byt-swap-box {
   width: var(--byt-swap-thumb-w);
   height: auto;
-  max-width: none;
+  max-width: 70%;
   align-self: flex-start;
 }
 .byt-swap-pic {

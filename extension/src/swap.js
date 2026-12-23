@@ -129,6 +129,29 @@
     if (peek.getBoundingClientRect().bottom > card.getBoundingClientRect().bottom + 2) peek.classList.add("tight");
   }
 
+  // In the side list the picture is as wide as YouTube's own next to it
+  // (Tom, 2026-12-23: it was smaller, so the titles didn't line up).
+  // Measured again when the card changes size: YouTube's picture can keep its
+  // width while the card grows (a narrow window puts the list under the video).
+  function fitPicture(a, card) {
+    // The picture itself, not its link (that carries the gap too).
+    const pic = ["yt-thumbnail-view-model", "ytd-thumbnail", "a#thumbnail", "[class*='ContentImage']"].map((q) => card.querySelector(q)).find(Boolean);
+    const p = pic && pic.getBoundingClientRect();
+    if (!p || p.width <= 60) return;
+    a.style.setProperty("--byt-swap-thumb-w", `${p.width.toFixed(1)}px`);
+    // And the same gap before the title.
+    const title = card.querySelector("h3, #video-title");
+    const gap = title ? Math.round(title.getBoundingClientRect().left - p.right) : 0;
+    if (gap > 0 && gap < 30) a.style.setProperty("--byt-swap-gap", `${gap}px`);
+    a.dataset.thumb = "1";
+  }
+  const sizes =
+    typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver((list) => {
+          for (const { target } of list) if (target.parentElement) fitPicture(target, target.parentElement);
+        });
+
   function build(card, it) {
     const r = card.getBoundingClientRect();
     // The list next to a video has wide, short cards: picture on the left.
@@ -136,21 +159,9 @@
     const a = el("a", "byt-swap");
     a.href = `/watch?v=${encodeURIComponent(it.id)}`;
     a.dataset.layout = row ? "row" : "grid";
-    // In the side list the picture is as wide as YouTube's own next to it
-    // (Tom, 2026-12-23: it was smaller, so the titles didn't line up). As
-    // a share of the card, so it follows the window.
     if (row) {
-      // The picture itself, not its link (that carries the gap too).
-      const pic = ["yt-thumbnail-view-model", "ytd-thumbnail", "a#thumbnail", "[class*='ContentImage']"].map((q) => card.querySelector(q)).find(Boolean);
-      const p = pic && pic.getBoundingClientRect();
-      if (p && p.width > 60 && r.width > 0) {
-        a.style.setProperty("--byt-swap-thumb-w", `${Math.min(70, (p.width / r.width) * 100).toFixed(2)}%`);
-        // And the same gap before the title.
-        const title = card.querySelector("h3, #video-title");
-        const gap = title ? Math.round(title.getBoundingClientRect().left - p.right) : 0;
-        if (gap > 0 && gap < 30) a.style.setProperty("--byt-swap-gap", `${gap}px`);
-        a.dataset.thumb = "1";
-      }
+      fitPicture(a, card);
+      if (sizes) sizes.observe(a);
     }
     a.dataset.bytSwapId = it.id;
     const thumb = el("span", "byt-swap-thumb");
