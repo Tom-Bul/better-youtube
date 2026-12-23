@@ -979,6 +979,11 @@ html[dark] .byt-swap-meta {
 .byt-swap-text {
   position: relative;
 }
+/* In the side list the text would be only as wide as the good video's own
+   title, and a short one would squeeze the hidden video's. */
+.byt-swap[data-layout="row"] .byt-swap-text {
+  flex: 1;
+}
 .byt-swap-peek {
   position: absolute;
   top: 0;
