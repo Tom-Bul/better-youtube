@@ -652,7 +652,7 @@ html.byt-myhome #frosted-glass {
   border: 0 !important;
 }
 ytd-masthead #container {
-  transition: margin 0.5s var(--byt-spring), width 0.5s var(--byt-spring), border-radius 0.5s var(--byt-spring), background-color 0.3s ease, box-shadow 0.3s ease;
+  transition: margin 0.45s var(--byt-spring), width 0.45s var(--byt-spring), height 0.45s var(--byt-spring), border-radius 0.45s var(--byt-spring), background-color 0.3s ease, box-shadow 0.3s ease;
 }
 html.byt-myhome ytd-masthead #container {
   box-sizing: border-box;
@@ -664,6 +664,15 @@ html.byt-myhome ytd-masthead #container {
   background: rgba(14, 34, 24, 0.66);
   box-shadow: 0 0 0 1px rgba(140, 240, 190, 0.16), 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   backdrop-filter: blur(16px) saturate(140%);
+}
+/* Scrolling down it tucks in a little; scrolling up or pointing at it
+   brings it back. It's fixed, so nothing on the page moves. */
+html.byt-myhome.byt-island-small ytd-masthead #container:not(:hover):not(:focus-within) {
+  width: calc(100% - 160px) !important;
+  height: 50px !important;
+  margin: 6px 80px 0 !important;
+  border-radius: 25px;
+  background: rgba(10, 28, 20, 0.78);
 }
 /* Inside it everything is the same glass family. */
 html.byt-myhome ytd-masthead :is(.ytSearchboxComponentInputBox, ytd-searchbox #container) {
@@ -735,6 +744,7 @@ html.byt-myhome #byt-mypage {
   }
 }
 @media (max-width: 700px) {
+  html.byt-myhome.byt-island-small ytd-masthead #container:not(:hover):not(:focus-within),
   html.byt-myhome ytd-masthead #container {
     width: calc(100% - 16px) !important;
     margin: 8px 8px 0 !important;
