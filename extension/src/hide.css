@@ -982,3 +982,13 @@ html[dark] .byt-swap-meta {
     animation-delay: 0s;
   }
 }
+
+/* YouTube's "What did you think of this video?" star survey takes a whole
+   row of the home feed and leaves a big gap (Tom, 2026-12-23). Sprout
+   already asks the better question with − / +. */
+ytd-inline-survey-renderer,
+ytd-rating-survey-renderer,
+ytd-rich-section-renderer:has(ytd-inline-survey-renderer, ytd-rating-survey-renderer, [class*="survey" i], [id*="survey" i]),
+ytd-item-section-renderer:has(> #contents > ytd-inline-survey-renderer) {
+  display: none !important;
+}
