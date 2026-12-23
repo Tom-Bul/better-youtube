@@ -632,18 +632,121 @@ html.byt-myhome {
   --yt-spec-base-background: var(--byt-aurora-bg);
   --yt-spec-general-background-a: var(--byt-aurora-bg);
 }
-html.byt-myhome body,
-html.byt-myhome ytd-app,
-html.byt-myhome ytd-browse[page-subtype="home"] {
+html.byt-myhome body {
   background: var(--byt-aurora-bg) !important;
 }
-/* The top bar turns into tinted glass over the glow. */
+html.byt-myhome ytd-page-manager,
+html.byt-myhome ytd-browse[page-subtype="home"] {
+  background: transparent !important;
+}
+/* The floating island (Tom picked it, 2026-12-23): YouTube's top bar
+   lifts off the page into one glass capsule, the glow runs to the top
+   behind it, and the page scrolls under it. */
 html.byt-myhome ytd-masthead,
 html.byt-myhome ytd-masthead #background,
 html.byt-myhome #masthead-container,
 html.byt-myhome #frosted-glass {
-  background: rgba(8, 20, 15, 0.72) !important;
-  backdrop-filter: blur(14px);
+  background: transparent !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+ytd-masthead #container {
+  transition: margin 0.5s var(--byt-spring), width 0.5s var(--byt-spring), border-radius 0.5s var(--byt-spring), background-color 0.3s ease, box-shadow 0.3s ease;
+}
+html.byt-myhome ytd-masthead #container {
+  box-sizing: border-box;
+  width: calc(100% - 40px) !important;
+  height: 60px !important;
+  margin: 10px 20px 0 !important;
+  padding: 0 10px 0 6px !important;
+  border-radius: 30px;
+  background: rgba(14, 34, 24, 0.66);
+  box-shadow: 0 0 0 1px rgba(140, 240, 190, 0.16), 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+/* Inside it everything is the same glass family. */
+html.byt-myhome ytd-masthead :is(.ytSearchboxComponentInputBox, ytd-searchbox #container) {
+  background: rgba(0, 0, 0, 0.25) !important;
+  border-color: rgba(140, 240, 190, 0.14) !important;
+}
+html.byt-myhome ytd-masthead :is(.ytSearchboxComponentSearchButton, #search-icon-legacy) {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-color: rgba(140, 240, 190, 0.14) !important;
+}
+html.byt-myhome #byt-music {
+  background: rgba(255, 255, 255, 0.06);
+}
+html.byt-myhome #byt-mypage {
+  height: 44px;
+  border-radius: 22px;
+  margin-left: 2px;
+}
+/* Where you are on your page: Mine, Everyone, Library. */
+#byt-island-nav {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  margin-left: 12px;
+  padding: 3px;
+  border-radius: 999px;
+  --byt-thumb-bg: rgba(110, 231, 160, 0.16);
+}
+#byt-island-nav .byt-thumb {
+  border-radius: 999px;
+}
+#byt-island-nav .byt-home-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  color: #dfeee5;
+  font: 500 1.45rem/1 "Roboto", "Arial", sans-serif !important;
+  white-space: nowrap;
+}
+#byt-island-nav .byt-home-tab:hover {
+  color: #fff;
+}
+#byt-island-nav .byt-home-tab.on {
+  color: #8ff0b8 !important;
+}
+#byt-island-nav svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#byt-island-nav .byt-home-tab:focus-visible {
+  outline: 2px solid #6ee7a0;
+  outline-offset: 1px;
+}
+/* A narrower window keeps the icons and drops the words. */
+@media (max-width: 1180px) {
+  #byt-island-nav .byt-home-tab {
+    padding: 0 11px;
+  }
+  #byt-island-nav .byt-home-tab span {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  html.byt-myhome ytd-masthead #container {
+    width: calc(100% - 16px) !important;
+    margin: 8px 8px 0 !important;
+  }
+  #byt-island-nav {
+    margin-left: 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ytd-masthead #container {
+    transition: none;
+  }
 }
 html.byt-myhome #byt-home {
   --byt-text: #e8f5ee;
@@ -660,19 +763,14 @@ html.byt-myhome #byt-home {
   position: relative;
   isolation: isolate;
 }
-/* The glow: two soft lights behind the top of the page. */
-html.byt-myhome #byt-home::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  left: -24px;
-  right: -24px;
-  top: -80px;
-  height: 640px;
+/* The glow: two soft lights at the top of the page. They sit on
+   YouTube's app frame, not on our page, so they reach up behind the
+   floating top bar (YouTube's page box cuts off anything above it). */
+html.byt-myhome ytd-app {
   background:
-    radial-gradient(60% 70% at 12% 10%, rgba(110, 231, 160, 0.22), transparent 70%),
-    radial-gradient(50% 60% at 88% 0%, rgba(56, 189, 190, 0.18), transparent 70%);
-  pointer-events: none;
+    radial-gradient(60% 640px at 12% 80px, rgba(110, 231, 160, 0.22), transparent 70%),
+    radial-gradient(50% 560px at 88% 0, rgba(56, 189, 190, 0.18), transparent 70%),
+    var(--byt-aurora-bg) !important;
 }
 html.byt-myhome #byt-home h1,
 html.byt-myhome #byt-home h2 {

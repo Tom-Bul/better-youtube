@@ -844,25 +844,6 @@
   }
 
   function topBar() {
-    const tab = (view, label) =>
-      h(
-        "button",
-        {
-          type: "button",
-          className: `byt-home-tab${state.view === view ? " on" : ""}`,
-          onclick: () => {
-            state.view = view;
-            saveState();
-            render();
-          },
-        },
-        label
-      );
-    // The chosen tab's background slides over (springThumb, ui.js).
-    requestAnimationFrame(() => {
-      const nav = document.querySelector(`#${ROOT_ID} .byt-home-tabs`);
-      if (nav) BYT_UI.springThumb(nav, "home-tabs");
-    });
     const hello = !everyoneOn()
       ? goals.length
         ? `You've grown most in ${cap(goals[0].theme)} lately. Here's where to go next.`
@@ -882,7 +863,9 @@
       state.view === "library"
         ? h("div", { className: "byt-home-hello" }, h("h1", null, everyoneOn() ? "Everyone's library" : "Your library"))
         : h("div", { className: "byt-home-hello" }, h("h1", null, greeting()), h("p", null, hello)),
-      h("div", { className: "byt-home-switches" }, shareOk ? sourceSwitch() : null, h("nav", { className: "byt-home-tabs" }, tab("home", "Shelves"), tab("library", "Library")))
+      // Mine / Everyone / Library live in the floating top bar now
+      // (islandNav); the library still lets you pick whose library.
+      state.view === "library" && shareOk ? h("div", { className: "byt-home-switches" }, sourceSwitch()) : null
     );
   }
 
@@ -929,16 +912,61 @@
     return h("nav", { className: "byt-home-source", "aria-label": "Whose videos" }, btn("mine", "Mine", PERSON), btn("everyone", "Everyone", PEOPLE));
   }
 
+  // The floating top bar (Tom picked "Floating island", 2026-12-23):
+  // on your page YouTube's bar becomes a glass capsule (home.css), and
+  // where you are on your page sits in it, next to the Sprout button.
+  const ISLAND_ID = "byt-island-nav";
+  const BOOKS = ["M5 4h4v16H5z", "M10 4h4v16h-4z", "M15.5 4.6l3.8-1 3.7 14.5-3.8 1z"];
+  const TILES = ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"];
+  async function go(source, view) {
+    if (state.source === source && state.view === view) return;
+    const newSource = state.source !== source;
+    Object.assign(state, { source, view }, newSource ? { goal: "", sub: "", shown: PAGE } : {});
+    saveState();
+    if (newSource && source === "everyone") await loadShared(false);
+    if (newSource) useSource();
+    render();
+    window.scrollTo(0, 0);
+  }
+  function islandNav() {
+    const start = document.querySelector("ytd-masthead #start");
+    let nav = document.getElementById(ISLAND_ID);
+    if (!start || !document.getElementById(ROOT_ID)) {
+      if (nav) nav.remove();
+      return;
+    }
+    const where = state.view === "library" ? "library" : state.source === "everyone" && shareOk ? "everyone" : "mine";
+    const btn = (key, label, paths, onclick) => {
+      const b = h("button", { type: "button", className: `byt-home-tab${where === key ? " on" : ""}`, "aria-pressed": String(where === key), title: label, onclick }, icon(paths), h("span", null, label));
+      return b;
+    };
+    const items = shareOk
+      ? [
+          btn("mine", "Mine", PERSON, () => go("mine", "home")),
+          btn("everyone", "Everyone", PEOPLE, () => go("everyone", "home")),
+          btn("library", "Library", BOOKS, () => go(state.source, "library")),
+        ]
+      : [btn("mine", "Shelves", TILES, () => go("mine", "home")), btn("library", "Library", BOOKS, () => go("mine", "library"))];
+    if (!nav) {
+      nav = h("nav", { id: ISLAND_ID, "aria-label": "Your Sprout page" });
+      const mark = document.getElementById(BUTTON_ID);
+      if (mark) mark.after(nav);
+      else start.append(nav);
+    }
+    nav.replaceChildren(...items);
+    requestAnimationFrame(() => BYT_UI.springThumb(nav, "island"));
+  }
+
   // YouTube's fixed top bar would cover our title and tabs: start below
   // it. (The frosted strip for the feed's chips is shrunk in home.css.)
   function clearTopBar(el) {
-    const bars = [...document.querySelectorAll("ytd-masthead, #masthead-container")]
+    const bars = [...document.querySelectorAll("ytd-masthead, #masthead-container, ytd-masthead #container")]
       .map((b) => b.getBoundingClientRect())
       .filter((r) => r.height > 0 && r.top <= 1);
     if (!bars.length) return;
     const coverBottom = Math.max(...bars.map((r) => r.bottom));
     const top = el.getBoundingClientRect().top + window.scrollY; // where we start on the page
-    el.style.paddingTop = `${Math.max(24, Math.round(coverBottom - top + 20))}px`;
+    el.style.paddingTop = `${Math.max(24, Math.round(coverBottom - top + 26))}px`;
   }
 
   function onHome() {
@@ -1059,6 +1087,7 @@
     b.title = on
       ? "Back to YouTube's home"
       : "Your page: the best videos you've been shown";
+    islandNav();
   }
 
   // ---------- Music switch ----------
