@@ -84,7 +84,8 @@
     text.append(el("span", "byt-swap-title", it.title));
     text.append(el("span", "byt-swap-meta", [it.channel, "from your library"].filter(Boolean).join(" · ")));
     const why = (card.dataset.bytReason || "").split("\n")[0];
-    const note = el("span", "byt-swap-note", why ? `Swapped in for: ${why.replace(/^Filtered · /, "")}` : "Swapped in for a filtered video");
+    const note = el("span", "byt-swap-note");
+    note.append(el("span", "byt-swap-why", why ? `Swapped in for: ${why.replace(/^Filtered · /, "")}` : "Swapped in for a filtered video"));
     const show = el("button", "byt-swap-show", "Show it");
     show.type = "button";
     show.title = "Show the video that was filtered";
@@ -108,7 +109,8 @@
         /* no badge then */
       }
     }
-    a.addEventListener("click", (e) => e.stopPropagation(), true);
+    // Not in the capture phase: that would stop "Show it" from ever hearing its click.
+    a.addEventListener("click", (e) => e.stopPropagation());
     return a;
   }
 

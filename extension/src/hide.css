@@ -862,11 +862,16 @@ html[dark] .byt-swap-meta {
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.85) 35%);
   color: #ddd;
   font: 400 1.2rem/1.6rem "Roboto", "Arial", sans-serif;
+  display: flex;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   opacity: 0;
   transition: opacity 0.2s;
+}
+/* The reason is cut short when it is long, never the button. */
+.byt-swap-why {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .byt-swap:hover .byt-swap-note,
 .byt-swap:focus-visible .byt-swap-note {
@@ -874,6 +879,7 @@ html[dark] .byt-swap-meta {
 }
 .byt-swap-show {
   all: unset;
+  flex: none;
   margin-left: 6px;
   text-decoration: underline;
   cursor: pointer;

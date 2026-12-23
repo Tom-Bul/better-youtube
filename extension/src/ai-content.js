@@ -127,14 +127,16 @@
     // The same goes for music that the music switch hides.
     // Music only counts as going out while the switch hides it; when you
     // flip the switch yourself, music goes cleanly (musicSwitched below).
-    const musicOut = music && settings.musicMode === "hide";
+    // "Show it" on a swapped card (swap.js) shows this one, music or not.
+    const shown = card.dataset.bytSwapped === "off";
+    const musicOut = music && !shown && settings.musicMode === "hide";
     const wasOut = card.dataset.bytVerdict === "junk" || card.dataset.bytMusic === "1";
     if ((junk || musicOut) && !wasOut) {
       if (seenOrAbove(card)) card.dataset.bytSoft = "1";
       else delete card.dataset.bytSoft;
     }
     if (!junk && !music) delete card.dataset.bytSoft;
-    card.dataset.bytMusic = music ? "1" : "";
+    card.dataset.bytMusic = music && !shown ? "1" : "";
     card.dataset.bytVerdict = junk ? "junk" : "keep";
     card.dataset.bytReason = junk ? BYT_UI.filteredText(v) : "";
   }
