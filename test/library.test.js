@@ -62,3 +62,19 @@ test("only public places count as shown", () => {
   assert.deepStrictEqual(L.mergeSeen(once, { id: "a", shownOn: null }, "other", 2).shown, { home: 1 });
   assert.strictEqual(L.mergeSeen(null, { id: "b", title: "B" }, "home", 1).shown, undefined);
 });
+
+test("the upload time stays as exact as the best reading of it", () => {
+  const H = 3600e3;
+  const up = 1e12;
+  const seen = (rec, hours, meta) => L.mergeSeen(rec, { id: "a", title: "A", meta }, "home", up + hours * H);
+  let rec = seen(null, 5.5, "5 hours ago");
+  assert.strictEqual(rec.uploadedAt, up + 0.5 * H);
+  rec = seen(rec, 47, "1 day ago"); // alone it would say 23 hours too late
+  assert.strictEqual(rec.uploadedAt, up + 0.5 * H);
+  assert.strictEqual(rec.ageText, "1 day ago");
+  rec = seen(rec, 48.1, "2 days ago"); // closer still
+  assert.strictEqual(rec.uploadedAt, up + 0.1 * H);
+  // The first reading was wrong: the new one can't be true together with it.
+  rec = seen(seen(null, 0, "3 years ago"), 1, "2 hours ago");
+  assert.strictEqual(rec.uploadedAt, up - H);
+});

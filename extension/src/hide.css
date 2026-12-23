@@ -539,6 +539,14 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-
   animation: byt-menu-in 0.4s var(--byt-spring) both;
   cursor: default;
 }
+.byt-menu:popover-open {
+  inset: auto;
+  margin: 0;
+  border: 0;
+  box-sizing: border-box;
+  max-height: calc(100vh - 16px);
+  overflow: hidden auto;
+}
 @keyframes byt-menu-in {
   from { opacity: 0; transform: translateY(-6px) scale(0.9); }
   40% { opacity: 1; }

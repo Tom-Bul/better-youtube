@@ -74,14 +74,26 @@
     y: 3.1536e10, yr: 3.1536e10, year: 3.1536e10,
   };
   // "3 days ago", "4d ago", "8mo ago", "Streamed 2 weeks ago" ->
-  // { text, ms } where ms is how long ago, or null.
+  // { text, ms, per } where ms is how long ago at least (YouTube rounds
+  // down) and per the unit it was said in, or null.
   function parseAge(meta) {
     const m = String(meta || "").match(/(\d+)\s*(seconds?|sec|minutes?|min|hours?|hrs?|h|days?|d|weeks?|wks?|w|months?|mo|years?|yrs?|y)\s+ago/i);
     if (!m) return null;
     const unit = m[2].toLowerCase().replace(/s$/, "");
     const per = UNIT[unit];
     if (!per) return null;
-    return { text: m[0], ms: Number(m[1]) * per };
+    return { text: m[0], ms: Number(m[1]) * per, per };
+  }
+
+  // Each sighting says the video came out at now - ms or up to one unit
+  // before that. So the earliest time any of them gave is the closest:
+  // "1 day ago", 47 hours after an upload, doesn't undo an earlier "5 hours
+  // ago". Only when the two can't both be true is the new one taken.
+  function uploadTime(before, age, now) {
+    const latest = now - age.ms;
+    if (!Number.isFinite(before) || before >= latest) return latest;
+    const earliest = latest - age.per - age.ms * 0.1 - 3.6e6; // months and years aren't exact
+    return before < earliest ? latest : before;
   }
 
   // Merges one sighting of a card into its record.
@@ -103,7 +115,7 @@
     }
     if (age) {
       r.ageText = age.text;
-      r.uploadedAt = now - age.ms;
+      r.uploadedAt = uploadTime(r.uploadedAt, age, now);
     }
     r.lastSeen = now;
     r.seenCount = (r.seenCount || 0) + 1;
