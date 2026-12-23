@@ -83,7 +83,7 @@ function start({ local = {}, sync = {}, neutral = () => "learn:mid", consent = [
       alarms: { create: (name, info) => (data.alarms[name] = info), onAlarm: { addListener: (f) => (data.alarm = f) } },
     },
   });
-  for (const f of ["account.js", "filter.js", "library.js", "quick.js", "background.js", "share.js"]) vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
+  for (const f of ["account.js", "filter.js", "library.js", "quick.js", "musickind.js", "background.js", "share.js"]) vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
   const send = async (type, more) => {
     const answers = listeners.map((l) => l({ type, ...more }, {})).filter((a) => a !== undefined);
     assert.strictEqual(answers.length, 1, `${type} needs exactly one answer`);
@@ -118,7 +118,7 @@ test("shares only good neutral scores, made without your marks", async () => {
     "lib:taste": lib("taste"), "s6:taste": { ...learn, score: 8, quality: "high", refined: "x" }, // you like it, others wouldn't
     "lib:marked": lib("marked"), "s6:marked": { score: 1, user: "hide", ai: { ...learn }, aiScore: 7 },
     "lib:low": lib("low"), "s6:low": { ...learn, kind: "light", score: 4 },
-    "lib:song": lib("song"), "s6:song": { score: 5, kind: "music", music: true, model: "m" },
+    "lib:song": lib("song"), "s6:song": { score: 5, kind: "music", music: true, pv: 3, model: "m" },
     "lib:opened": lib("opened", { where: { direct: 2, other: 1, home: 1 }, shown: undefined }), "s6:opened": { ...learn },
     "watch:good": { id: "good", opens: 3, played: 500, maxPos: 590, durationSec: 600 },
   };

@@ -60,3 +60,13 @@ test("a vague title takes its channel's kind", () => {
   assert.deepStrictEqual(got.get("a"), { kind: "jazz", how: "title" });
   assert.deepStrictEqual(got.get("d"), { kind: "other", how: "none" });
 });
+
+test("Scout's answer: lines or JSON, spelled its own way; unknown kinds are left out", () => {
+  const vs = ["a", "b", "c", "d", "e"].map((id) => ({ id, title: id, channel: "x" }));
+  const say = (content) => M.parseResponse(vs, { message: { content } });
+  assert.deepStrictEqual(say("v0 jazz\n**v1**: Hip-Hop\nv2 - lo-fi\nv3 polka\nv4 (other)"), {
+    a: { musicKind: "jazz" }, b: { musicKind: "hiphop" }, c: { musicKind: "lofi" }, e: { musicKind: "other" },
+  });
+  assert.deepStrictEqual(say('{"v0": "soundtrack", "v1": "rock"}'), { a: { musicKind: "soundtracks" }, b: { musicKind: "rock" } });
+  assert.deepStrictEqual(say(undefined), {});
+});

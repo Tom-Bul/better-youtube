@@ -60,7 +60,67 @@
   }
   const nameOf = (key) => (KINDS.find((k) => k.key === key) || { name: "Other music" }).name;
 
-  const api = { musicKind, musicKinds, nameOf, KINDS: KINDS.map(({ key, name }) => ({ key, name })) };
+  const isKind = (key) => key === "other" || KINDS.some((k) => k.key === key);
+
+  // What the rules can't tell, Scout is asked once (background.js,
+  // nameMusic): a short prompt of its own, one line per video.
+  const PROMPT = `You sort music videos by kind, from the title and the channel. Pick the one kind that fits best:
+soundtracks: music from films, series and games, also covers of it.
+live: a concert, a live session, a set played for an audience.
+lofi: lo-fi and chill beats.
+jazz: jazz, bossa nova, swing.
+classical: classical, choral and early music, solo piano pieces.
+ambient: calm or atmospheric music to rest, sleep or meditate to, nature sounds.
+focus: playlists made for working or studying.
+electronic: techno, house, trance, synth music.
+hiphop: hip-hop and rap.
+rock: rock, metal, punk, indie.
+other: anything else (pop, folk, world music), or when the title and channel don't tell.
+Use what you know about the artist. Don't guess from a mood alone: then it is other.`;
+  const LINES = `
+Answer with one line per video and nothing else: its key and the kind. Like this:
+v0 jazz
+v1 other`;
+  const JSON_NOTE = `
+Reply with JSON only, like {"v0": "jazz", "v1": "other"}.`;
+  const clean = (text, max) => String(text || "").replace(/\s+/g, " ").trim().slice(0, max);
+
+  function buildRequest(videos, model, opts = {}) {
+    const keys = videos.map((v, i) => `v${i}`);
+    const format = {
+      type: "object",
+      properties: Object.fromEntries(keys.map((k) => [k, { type: "string", enum: [...KINDS.map((x) => x.key), "other"] }])),
+      required: keys,
+    };
+    return {
+      model,
+      stream: false,
+      think: false,
+      ...(opts.json ? { format } : {}),
+      keep_alive: "30m",
+      // The same context size as for scoring: another one reloads the model.
+      options: { temperature: 0, num_ctx: 4096, num_predict: 60 + (opts.json ? 16 : 10) * videos.length },
+      messages: [
+        { role: "system", content: PROMPT + (opts.json ? JSON_NOTE : LINES) },
+        { role: "user", content: videos.map((v, i) => `${keys[i]}: "${clean(v.title, 150)}" (${clean(v.channel, 40) || "unknown channel"})`).join("\n") },
+      ],
+    };
+  }
+
+  // Returns { [id]: { musicKind } }; lines with an unknown kind are left out.
+  function parseResponse(videos, body) {
+    const content = body && body.message && body.message.content;
+    const out = {};
+    if (typeof content !== "string") return out;
+    for (const [, i, said] of content.matchAll(/\bv(\d+)[^\p{L}\p{N}\n]*(\p{L}[\p{L} -]*)/giu)) {
+      const word = said.toLowerCase().replace(/[^a-z]/g, "").replace(/^soundtrack$/, "soundtracks");
+      const video = videos[Number(i)];
+      if (video && !out[video.id] && isKind(word)) out[video.id] = { musicKind: word };
+    }
+    return out;
+  }
+
+  const api = { musicKind, musicKinds, nameOf, isKind, buildRequest, parseResponse, KINDS: KINDS.map(({ key, name }) => ({ key, name })) };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_MUSICKIND = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

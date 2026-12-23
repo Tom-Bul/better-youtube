@@ -1219,6 +1219,9 @@ html.byt-myhome ytd-app {
 /* Music mode: kinds of music as the cards, what's left over last and
    quieter, and a row of artists you come back to underneath. */
 html.byt-myhome #byt-home .byt-home-goal.rest:not(.small) {
+  flex: none;
+  max-width: none;
+  white-space: nowrap;
   border-style: dashed;
   background: rgba(255, 255, 255, 0.02);
 }

@@ -33,7 +33,7 @@ function area(store) {
 }
 
 // slow: which step of the full check takes long ("page", "transcript", "model").
-function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, refuse = null, cardKind = {} } = {}) {
+function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, refuse = null, cardKind = {}, says = null } = {}) {
   const calls = [];
   const formats = [];
   const reviewOrder = [];
@@ -52,6 +52,12 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
       if (refused) {
         calls.push(`refused:${body.model}`);
         return { ok: false, status: 500, text: async () => JSON.stringify({ error: refused }) };
+      }
+      if (/^You sort music videos/.test(body.messages[0].content)) {
+        calls.push("music-kinds");
+        const titles = body.messages[1].content.split("\n");
+        const content = titles.map((l, i) => `v${i} ${(says && says[l.match(/"([^"]*)"/)[1]]) || "other"}`).join("\n");
+        return { ok: true, json: async () => ({ message: { content } }) };
       }
       const deep = /full check of one video/.test(body.messages[0].content);
       if (body.model === "gemma4:e4b-it-qat") reviewOrder.push(body.messages[1].content.match(/v0: "([^"]*)"/)[1].toLowerCase());
@@ -100,7 +106,7 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
       tabs: { sendMessage: async () => {} },
     },
   });
-  for (const f of ["account.js", "filter.js", "library.js", "quick.js", "background.js"]) {
+  for (const f of ["account.js", "filter.js", "library.js", "quick.js", "musickind.js", "background.js"]) {
     vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
   }
   const send = (type, ...videos) => listener({ type, videos }, { tab: { id: 1 } });
@@ -281,7 +287,7 @@ test("the review model re-checks the best scores first once the fast one is idle
   const local = {
     "s6:low": { score: 5, kind: "light", pv: 3, model: "gemma4:e2b-it-qat", t: 1 },
     "s6:junk": { score: 4, kind: "light", pv: 3, model: "gemma4:e2b-it-qat", t: 1 },
-    "s6:song": { score: 5, kind: "music", music: true, model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:song": { score: 5, kind: "music", music: true, pv: 3, model: "gemma4:e2b-it-qat", t: 1 },
     "lib:junk": { id: "junk", title: "Junk" },
     "lib:song": { id: "song", title: "Song" },
     "s6:top": { score: 8, kind: "learn", quality: "high", pv: 3, model: "gemma4:e2b-it-qat", t: 1 },
@@ -686,4 +692,79 @@ test("after a fresh start the good backup file is left alone, even after the bac
   assert.ok(res.ok, JSON.stringify(res));
   assert.ok(saved.includes("better-youtube/backup.json"), saved.join());
   assert.strictEqual(local.backupMainOk, true);
+});
+
+const SCOUT = "gemma4:e2b-it-qat";
+const song = (more = {}) => ({ score: 5, kind: "music", music: true, model: SCOUT, pv: 3, t: 1, ...more });
+
+test("Scout names the music the rules can't, once, without touching the score", async () => {
+  const local = {
+    "s6:a": song(), "lib:a": { id: "a", title: "Night walk", channel: "Someone" },
+    "s6:b": song(), "lib:b": { id: "b", title: "Unknown thing", channel: "Nobody" },
+    "s6:c": song(), "lib:c": { id: "c", title: "Late night jazz", channel: "Bar" }, // the rules know
+    "s6:d": song({ user: "kind", musicKind: "rock" }), "lib:d": { id: "d", title: "Mine", channel: "Me" },
+    "s6:e": song(), "lib:e": { id: "e", title: "Named before", channel: "Old" }, "mk:e": { kind: "live" },
+  };
+  const before = JSON.stringify(local["s6:a"]);
+  const app = start({ local, sync: { myHome: true }, says: { "Night walk": "jazz" } });
+  await until(() => app.local["mk:b"]);
+  assert.strictEqual(app.local["mk:a"].kind, "jazz");
+  assert.strictEqual(app.local["mk:b"].kind, "other");
+  assert.ok(!app.local["mk:c"] && !app.local["mk:d"]);
+  assert.strictEqual(app.local["mk:e"].kind, "live");
+  assert.strictEqual(JSON.stringify(app.local["s6:a"]), before);
+  const lib = await app.listener({ type: "library" }, {});
+  assert.strictEqual(lib.items.find((i) => i.id === "a").musicKind, "jazz");
+  // Woken again, it asks nothing more.
+  const again = start({ local, sync: { myHome: true } });
+  await sleep(100);
+  assert.ok(!again.calls.includes("music-kinds"));
+});
+
+test("music isn't named while the Sprout page is off", async () => {
+  const app = start({ local: { "s6:a": song(), "lib:a": { id: "a", title: "Night walk", channel: "Someone" } } });
+  await sleep(100);
+  assert.ok(!app.calls.includes("music-kinds"));
+});
+
+test("your own kind of music is kept, undone, and put back when the score is lost", async () => {
+  const app = start({ kind: "music" });
+  const v = { id: "a", title: "Night walk", channel: "Someone" };
+  await app.send("classify", v);
+  await until(() => app.local["s6:a"]);
+  const previous = { ...app.local["s6:a"] };
+  const adjust = (m) => app.listener({ type: "adjust", video: v, ...m }, {});
+  assert.ok((await adjust({ action: "kind", kind: "music", musicKind: "polka" })).error);
+  assert.ok((await adjust({ action: "kind", kind: "learn", musicKind: "jazz" })).error);
+  const { verdict } = await adjust({ action: "kind", kind: "music", musicKind: "jazz" });
+  assert.strictEqual(`${verdict.user} ${verdict.kind} ${verdict.musicKind} ${verdict.music}`, "kind music jazz true");
+  // The score is lost: the mark comes back from its record.
+  delete app.local["s6:a"];
+  const again = start({ local: app.local });
+  await until(() => again.local["s6:a"]);
+  assert.strictEqual(again.local["s6:a"].musicKind, "jazz");
+  assert.strictEqual(again.local["s6:a"].user, "kind");
+  // Undo, and another category, both drop it.
+  await adjust({ action: "restore", previous });
+  assert.ok(!app.local["s6:a"].musicKind && !app.local["fb:a"]);
+  await adjust({ action: "kind", kind: "music", musicKind: "jazz" });
+  assert.ok(!(await adjust({ action: "kind", kind: "learn" })).verdict.musicKind);
+});
+
+test("old music is looked at again only where nothing says it's music, and is never hidden by it", async () => {
+  const old = song({ pv: 2 });
+  const local = () => ({
+    "s6:a": { ...old }, "lib:a": { id: "a", title: "New phone, first impressions", channel: "Gadgets" },
+    "s6:b": { ...old }, "lib:b": { id: "b", title: "Late night jazz", channel: "Bar" },
+    "s6:c1": { ...old }, "lib:c1": { id: "c1", title: "Track one", channel: "Songs" },
+    "s6:c2": { ...old }, "lib:c2": { id: "c2", title: "Track two", channel: "Songs" },
+    "s6:d": { ...old, user: "kind" }, "lib:d": { id: "d", title: "Mine", channel: "Me" },
+  });
+  const app = start({ local: local(), kind: "news:mid" });
+  await until(() => app.local["s6:a"].kind === "news");
+  await sleep(50);
+  for (const id of ["b", "c1", "c2", "d"]) assert.strictEqual(app.local[`s6:${id}`].pv, 2, id);
+  const junk = start({ local: local(), kind: "junk:low" });
+  await until(() => junk.local["s6:a"].pv === 3);
+  assert.strictEqual(junk.local["s6:a"].kind, "music");
 });

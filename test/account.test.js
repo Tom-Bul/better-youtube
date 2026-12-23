@@ -53,7 +53,7 @@ function run(local, { slowAi = 0 } = {}) {
     },
   });
   context.URL = Object.assign(function () {}, { createObjectURL: () => "blob:x", revokeObjectURL() {} });
-  for (const f of ["account.js", "filter.js", "library.js", "quick.js", "background.js", "share.js"]) vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
+  for (const f of ["account.js", "filter.js", "library.js", "quick.js", "musickind.js", "background.js", "share.js"]) vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
   app.send = async (type, more) => structuredClone(await listener({ type, ...more }, { tab: { id: 1 } }));
   return app;
 }

@@ -137,22 +137,49 @@
   // spaces or case, shown by the name that has spaces.
   const artistKey = (it) => artistOf(it).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const artistNames = new Map();
-  // Kind of music (musickind.js): quick rules on the title and channel
-  // first; a kind the AI or you gave it (musicKind on the item) only when
-  // the rules find nothing. Worked out once per list of items.
+  // Kind of music (musickind.js). Your own pick wins, and the other songs
+  // from that channel that the rules can't place follow it. Then the quick
+  // rules on the title and channel, then Scout's answer (item.musicKind),
+  // then "other". A kind with a single song shows under "Everything else",
+  // unless you picked it. Worked out once per list of items.
   let mkFor = null;
-  let mkMap = new Map();
-  function mkOf(it) {
-    if (mkFor !== items) {
-      mkFor = items;
-      const MK = globalThis.BYT_MUSICKIND;
-      mkMap = MK ? MK.musicKinds(items.filter(isMusic)) : new Map();
+  let mk = { kind: new Map(), count: new Map(), yours: new Set() };
+  function mkBuild() {
+    if (mkFor === items) return mk;
+    mkFor = items;
+    const MK = globalThis.BYT_MUSICKIND;
+    const music = items.filter(isMusic);
+    const rules = MK ? MK.musicKinds(music) : new Map();
+    const picked = new Map(); // channel -> your kind
+    const yours = new Set();
+    for (const it of music) {
+      const v = it.verdict || {};
+      if (v.user && v.musicKind && v.musicKind !== "other") {
+        yours.add(v.musicKind);
+        if (it.channel) picked.set(String(it.channel).toLowerCase(), v.musicKind);
+      }
     }
-    const v = it.verdict || {};
-    if (v.user && v.musicKind) return v.musicKind; // yours wins
-    const rule = mkMap.get(it.id);
-    if (rule && rule.kind !== "other") return rule.kind;
-    return it.musicKind || v.musicKind || "other";
+    const kind = new Map();
+    const count = new Map();
+    for (const it of music) {
+      const v = it.verdict || {};
+      const rule = rules.get(it.id);
+      const k =
+        v.user && v.musicKind
+          ? v.musicKind
+          : rule && rule.kind !== "other"
+            ? rule.kind
+            : picked.get(String(it.channel || "").toLowerCase()) || it.musicKind || "other";
+      kind.set(it.id, k);
+      if (!hiddenByYou(it)) count.set(k, (count.get(k) || 0) + 1);
+    }
+    mk = { kind, count, yours };
+    return mk;
+  }
+  function mkOf(it) {
+    const { kind, count, yours } = mkBuild();
+    const k = kind.get(it.id) || "other";
+    return k !== "other" && ((count.get(k) || 0) >= 2 || yours.has(k)) ? k : "other";
   }
   const hiddenByYou = (it) => !!it.verdict && (it.verdict.user === "hide" || it.verdict.user === "junk");
   const kind = (it) => (it.verdict && it.verdict.kind) || null;
@@ -510,7 +537,7 @@
       const had = artistNames.get(key);
       if (!had || name.split(" ").length > had.split(" ").length) artistNames.set(key, name);
     }
-    const shown = [...kinds].filter(([k, n]) => k !== "other" && (n >= 2 || k === state.mkind)).sort((a, b) => b[1] - a[1]);
+    const shown = [...kinds].filter(([k]) => k !== "other").sort((a, b) => b[1] - a[1]);
     const rest = kinds.get("other") || 0;
     const back = [...artists].filter(([a, n]) => n >= 3 || a === state.artist).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
     const set = (patch) => {
