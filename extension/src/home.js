@@ -957,6 +957,20 @@
     requestAnimationFrame(() => BYT_UI.springThumb(nav, "island"));
   }
 
+  // Scrolling down tucks the island in a little, scrolling up brings
+  // it back (home.css). Only a real move counts, not a twitch.
+  let lastY = 0;
+  window.addEventListener(
+    "scroll",
+    () => {
+      const y = window.scrollY;
+      if (Math.abs(y - lastY) < 12) return;
+      document.documentElement.classList.toggle("byt-island-small", y > 80 && y > lastY);
+      lastY = y;
+    },
+    { passive: true }
+  );
+
   // YouTube's fixed top bar would cover our title and tabs: start below
   // it. (The frosted strip for the feed's chips is shrunk in home.css.)
   function clearTopBar(el) {
