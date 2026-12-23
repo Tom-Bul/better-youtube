@@ -466,10 +466,12 @@
       apply(card, card.dataset.bytId);
     }
     stats.scored = document.querySelectorAll("[data-byt-score]").length;
+    stats.hidden = document.querySelectorAll('[data-byt-verdict="junk"]').length;
     // Music the music switch hides counts too (Tom saw "Nothing hidden
-    // here" next to a swapped-in video).
-    const musicHidden = document.documentElement.classList.contains("byt-music-hide") ? ', [data-byt-music="1"]' : "";
-    stats.hidden = document.querySelectorAll(`[data-byt-verdict="junk"]${musicHidden}`).length;
+    // here" next to a swapped-in video), but by itself: a click on the pill
+    // shows junk, not music.
+    const noMusic = document.documentElement.classList.contains("byt-music-hide");
+    stats.music = noMusic ? document.querySelectorAll('[data-byt-music="1"]:not([data-byt-verdict="junk"])').length : 0;
     stats.quick = document.querySelectorAll('.byt-badge[data-quick="1"]').length;
     renderStatus();
     noteAnchors();

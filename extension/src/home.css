@@ -1491,7 +1491,7 @@ html.byt-watch ytd-watch-flexy[default-layout] #columns {
 /* YouTube's ambient light around the player is cut off in a straight
    line, which shows as hard edges on the green (Tom, 2026-12-23): the
    Aurora glow takes its place. */
-html.byt-watch :is(#cinematics, #cinematics-container, #cinematics-full-bleed-container, [id*="cinematic"], [class*="cinematic"], [class*="Cinematic"]) {
+html.byt-watch :is(#cinematics, #cinematics-container, #cinematics-full-bleed-container, [id*="cinematic"], [class*="cinematic"], [class*="Cinematic"]):not(:has(video)) {
   display: none !important;
 }
 /* The player: softer corners and a shadow, nothing inside it. */

@@ -33,7 +33,7 @@ function area(store) {
 }
 
 // slow: which step of the full check takes long ("page", "transcript", "model").
-function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, refuse = null, cardKind = {}, says = null } = {}) {
+function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, refuse = null, cardKind = {}, says = null, marked = null, plainFails = false } = {}) {
   const calls = [];
   const formats = [];
   const reviewOrder = [];
@@ -48,7 +48,8 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
     if (url.includes("/api/version")) return { ok: true, json: async () => ({ version: "test" }) };
     if (url.includes("/api/chat")) {
       const body = JSON.parse(init.body);
-      const refused = refuse && refuse[body.model];
+      const withMarks = /This viewer's own verdicts/.test(body.messages[0].content);
+      const refused = (refuse && refuse[body.model]) || (plainFails && !withMarks && "busy");
       if (refused) {
         calls.push(`refused:${body.model}`);
         return { ok: false, status: 500, text: async () => JSON.stringify({ error: refused }) };
@@ -63,7 +64,8 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
       if (body.model === "gemma4:e4b-it-qat") reviewOrder.push(body.messages[1].content.match(/v0: "([^"]*)"/)[1].toLowerCase());
       await step(deep ? "model" : `card:${body.model}`);
       formats.push(body.format ? "json" : "lines");
-      const said = deep ? deepKind || kind : cardKind[body.model] || kind;
+      const said = withMarks && marked ? marked : deep ? deepKind || kind : cardKind[body.model] || kind;
+      if (!deep) calls.push(withMarks ? "with marks" : "without marks");
       if (!body.format) {
         // Plain lines, as the prompt asks; a model that can't follow them babbles.
         const n = body.messages[1].content.match(/^v\d+:/gm).length;
@@ -767,4 +769,55 @@ test("old music is looked at again only where nothing says it's music, and is ne
   const junk = start({ local: local(), kind: "junk:low" });
   await until(() => junk.local["s6:a"].pv === 3);
   assert.strictEqual(junk.local["s6:a"].kind, "music");
+});
+
+const MARK = { "fb:m": { id: "m", title: "Loud thing", vote: "junk", at: "2026-01-01" } };
+
+test("junk needs two yeses: asked again without your marks, and the second answer counts", async () => {
+  const freed = start({ local: { ...MARK }, marked: "junk:low", kind: "think:mid" });
+  const { verdicts } = await freed.send("classify", video("a"), video("b"));
+  assert.deepStrictEqual([verdicts.a.kind, verdicts.a.score, verdicts.b.kind], ["think", 7, "think"]);
+  assert.deepStrictEqual(freed.calls.filter((c) => / marks$/.test(c)), ["with marks", "without marks"]); // one request for both
+  // The closer look leaves the marks out too, so it isn't junk again.
+  await until(() => freed.local["s6:a"].deep && freed.local["s6:b"].deep);
+  assert.strictEqual(freed.local["s6:a"].kind, "think");
+
+  const junk = start({ local: { ...MARK }, kind: "junk:low" });
+  assert.strictEqual((await junk.send("classify", video("a"))).verdicts.a.kind, "junk");
+  assert.deepStrictEqual(junk.calls.filter((c) => / marks$/.test(c)).slice(0, 2), ["with marks", "without marks"]);
+
+  // The second question fails: the first answer stays, and nothing is asked over.
+  const fails = start({ local: { ...MARK }, marked: "junk:low", kind: "think:mid", plainFails: true });
+  const answer = await fails.send("classify", video("a"));
+  assert.deepStrictEqual([answer.verdicts.a.kind, answer.error], ["junk", null]);
+
+  // Without any marks it would be the same question.
+  const none = start({ kind: "junk:low" });
+  await none.send("classify", video("a"));
+  assert.strictEqual(none.calls.filter((c) => c === "without marks").length, 1);
+});
+
+test("a mark made while Scout is asked again wins", async () => {
+  const app = start({ local: { ...MARK }, marked: "junk:low", kind: "think:mid" });
+  const asked = app.send("classify", video("a"));
+  await until(() => app.calls.includes("with marks"));
+  await app.listener({ type: "adjust", video: video("a"), action: "kind", kind: "learn" }, {});
+  const { verdicts } = await asked;
+  assert.deepStrictEqual([verdicts.a.user, verdicts.a.kind, app.local["s6:a"].kind], ["kind", "learn", "learn"]);
+});
+
+test("Sage's junk checks come before Scout's idle jobs, all in a row", async () => {
+  const SAGE = "gemma4:e4b-it-qat";
+  const junk = { score: 0, kind: "junk", quality: "low", pv: 3, model: SCOUT, goals: ["history"], deep: true, t: 1 };
+  const local = {
+    "s6:j1": { ...junk }, "s6:j2": { ...junk },
+    "s6:old": { score: 6, kind: "learn", model: SCOUT, goals: ["history"], deep: true, t: 1 }, // for recheckOld
+    "lib:old": { id: "old", title: "Old" },
+  };
+  const app = start({ local, sync: { reviewOn: true }, tags: [{ name: SAGE }], kind: "learn:mid", cardKind: { [SAGE]: "think:mid" } });
+  await app.send("lookup", video("j1"), video("j2"));
+  await until(() => app.local["s6:old"].pv === 3);
+  const cards = app.calls.filter((c) => /^card:/.test(c)).slice(0, 3);
+  assert.deepStrictEqual(cards, [`card:${SAGE}`, `card:${SAGE}`, `card:${SCOUT}`]);
+  assert.strictEqual(app.local["s6:j1"].kind, "think");
 });

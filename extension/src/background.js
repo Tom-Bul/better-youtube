@@ -436,7 +436,7 @@ let activity = { state: "idle", since: Date.now() };
 function setActivity(next) {
   activity = { ...next, since: Date.now() };
 }
-const TASK_NAMES = { "scout-vote": "second vote", "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", "junk-check": "junk check", goals: "goals", "music-kinds": "kinds of music", "second-opinion": "score", neutral: "shared score" };
+const TASK_NAMES = { "scout-vote": "second vote", "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", "junk-check": "junk check", goals: "goals", "music-kinds": "kinds of music", "second-opinion": "score", neutral: "shared score", "junk-twice": "score" };
 
 async function askOllama(videos, model, opts = {}) {
   try {
@@ -456,6 +456,47 @@ async function askOllama(videos, model, opts = {}) {
 // JSON from then on (until the browser restarts).
 const lineMisses = new Map();
 const LINE_MISSES_ALLOWED = 2;
+
+// Scout's first look at new videos. Junk needs two yeses: with your latest
+// marks in the prompt as examples Scout called some good videos junk that it
+// kept without them (2026-12-23), so what it calls junk is asked once more
+// without the marks, all of a batch in one request. Any other answer
+// replaces the first; no answer, or a failed request, leaves it. early gets
+// the answers that are already sure, so only the doubtful ones wait.
+async function firstLook(videos, model, opts, early) {
+  const first = await askOllama(videos, model, opts);
+  const junk = videos.filter((v) => first[v.id] && first[v.id].kind === "junk");
+  // No marks yet: it would be the same question.
+  if (!junk.length || !(await recentCorrections()).length) return first;
+  const rest = Object.fromEntries(Object.entries(first).filter(([, a]) => a.kind !== "junk"));
+  if (Object.keys(rest).length) await early(rest);
+  let second = {};
+  try {
+    second = await askOllama(junk, model, { kind: "junk-twice", neutral: true });
+  } catch (e) {
+    log({ type: "error", kind: "junk-twice", error: String(e.message || e) });
+  }
+  const changed = junk.filter((v) => second[v.id] && second[v.id].kind !== "junk");
+  log({ type: "junk-twice-result", model, asked: junk.length, answered: Object.keys(second).length, changed: changed.length, freed: changed.map((v) => ({ title: v.title, now: second[v.id].kind, score: second[v.id].score })) });
+  // twice: its closer looks leave the marks out too (deepCheck), or they'd
+  // make it junk again.
+  return { ...first, ...Object.fromEntries(changed.map((v) => [v.id, { ...second[v.id], twice: true }])) };
+}
+// firstLook, with its answers saved and sent to the page (tabId null: to
+// every YouTube tab). Returns what is now saved.
+async function scoreNew(batch, model, opts, tabId) {
+  const saved = {};
+  const save = async (answers) => {
+    const left = Object.fromEntries(Object.entries(answers).filter(([id]) => !saved[id]));
+    Object.assign(saved, await writeModelResults(stamp(left, model)));
+  };
+  const all = await firstLook(batch, model, opts, async (sure) => {
+    await save(sure);
+    notifyTab(tabId, { ...saved });
+  });
+  await save(all);
+  return saved;
+}
 
 async function askOllamaOnce(videos, model, opts = {}) {
   // Kinds of music: a missed line isn't worth a second request, and says
@@ -776,6 +817,7 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   const askKind = review
     ? { kind: "review", deep: true, keepAlive: "10m", fast: verdict.kind || verdict.score }
     : { kind: "full-check", deep: true };
+  if (verdict.twice) askKind.neutral = true;
   const look = async (full, withImage) => {
     try {
       return (await askOllama([full], model, { ...askKind, images: withImage ? [withImage] : [], signal }))[video.id];
@@ -810,6 +852,7 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   }
   result.model = model;
   result.pv = F.PROMPT_VERSION;
+  if (verdict.twice) result.twice = true;
   if (review) {
     result.refined = model;
     // Scout's own call, kept when Sage looks at its own older verdict again.
@@ -1010,7 +1053,7 @@ async function classify(videos, tabId) {
     const batch = todo.slice(i, i + BATCH);
     try {
       const queuedAt = Date.now();
-      const fresh = await writeModelResults(stamp(await scoreBatch(batch, model, queuedAt), model));
+      const fresh = await enqueue(() => scoreNew(batch, model, { queuedAt }, tabId));
       Object.assign(known, fresh);
       await recordChannelScores(batch, fresh, model);
       learn(batch, fresh);
@@ -1141,7 +1184,7 @@ async function catchUpMissed() {
     running = true;
     const model = await getModel();
     try {
-      const fresh = await writeModelResults(stamp(await askOllama(batch, model, { kind: "catch-up" }), model));
+      const fresh = await scoreNew(batch, model, { kind: "catch-up" }, null);
       await recordChannelScores(batch, fresh, model);
       learn(batch, fresh);
       notifyTab(null, fresh);
@@ -1417,6 +1460,15 @@ const NO_ROOM = /more system memory|out of memory|insufficient memory/i;
 const SAGE_REST_MS = 30 * 60000;
 let sageRestsUntil = 0; // trying again every minute would only choke the computer
 let reviewStarting = false;
+async function scoutsIdleJobs() {
+  return (
+    (await catchUpMissed()) ||
+    (await recheckOld()) || // old scores, sorted into the new categories
+    (await scoutVote(false)) || // a full batch of Scout's second votes
+    (await backfillGoals()) ||
+    (await nameMusic(false)) // a full batch of music to name
+  );
+}
 async function runNextReview() {
   if (running || reviewStarting || waiting.length || deepQueue.size) return;
   const idle = Date.now() - lastFastWork;
@@ -1424,25 +1476,28 @@ async function runNextReview() {
     setActivity({ state: "waiting", task: "second look", until: Date.now() + REVIEW_IDLE_MS - idle });
     return scheduleReview(REVIEW_IDLE_MS - idle);
   }
-  if (await catchUpMissed()) return; // ran a batch; pump comes back here
-  if (await recheckOld()) return; // old scores, sorted into the new categories
-  if (await scoutVote(false)) return; // a full batch of Scout's second votes
-  if (await backfillGoals()) return; // ran one; pump comes back here
-  if (await nameMusic(false)) return; // a full batch of music to name
-  // Sage no longer needs a video page for each look (see deepCheck), so it
-  // keeps working after the day's pages are used up.
-  reviewStarting = true;
+  // Sage's look at junk goes first: a good video that's hidden now is worth
+  // more than any old score. All that wait are done in a row (each one
+  // comes back here), so the models are swapped once, not for every video.
   let item = null;
   let review = null;
-  try {
-    review = await getReview();
-    if (review.on && Date.now() >= sageRestsUntil && review.model !== (await getModel()) && (await reviewModelInstalled(review.model))) {
-      review = { ...review, model: reviewInstalled.name || review.model };
-      item = (await nextJunkCheck()) || (await nextReview());
+  const sage = async (next) => {
+    reviewStarting = true;
+    try {
+      review = await getReview();
+      if (review.on && Date.now() >= sageRestsUntil && review.model !== (await getModel()) && (await reviewModelInstalled(review.model))) {
+        review = { ...review, model: reviewInstalled.name || review.model };
+        item = await next();
+      }
+    } finally {
+      reviewStarting = false;
     }
-  } finally {
-    reviewStarting = false;
-  }
+  };
+  await sage(nextJunkCheck);
+  if (!item && (await scoutsIdleJobs())) return; // ran one; pump comes back here
+  // Sage no longer needs a video page for each look (see deepCheck), so it
+  // keeps working after the day's pages are used up.
+  if (!item) await sage(nextReview);
   if (!item) {
     if (await scoutVote(true)) return; // Sage is done: the rest of Scout's votes
     if (await nameMusic(true)) return; // and the rest of the music

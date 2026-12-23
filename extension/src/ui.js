@@ -685,7 +685,8 @@
     const n = stats.hidden;
     const videos = (k) => `${k} video${k === 1 ? "" : "s"}`;
     chip.dataset.state = busy || sorting ? "busy" : "ok";
-    chip.dataset.count = String(n || 0);
+    const songs = stats.music || 0; // hidden by the music switch
+    chip.dataset.count = String((n || 0) + songs);
     chip.dataset.clickable = filterMode === "hide" && n ? "1" : "";
     let mainText = "Nothing hidden here";
     let moreText = "No junk on this page so far";
@@ -695,6 +696,13 @@
     } else if (n) {
       mainText = filterMode === "hide" ? `${videos(n)} hidden` : `${videos(n)} blurred`;
       moreText = filterMode === "hide" ? "Click to see them" : "Click a blurred video to watch it anyway";
+    }
+    if (songs && !peeking) {
+      if (n) mainText = `${mainText} · ${songs} music`;
+      else {
+        mainText = `${songs} music ${songs === 1 ? "video" : "videos"} hidden`;
+        moreText = "The music switch at the top hides them";
+      }
     }
     if (sorting || busy) {
       const what = sorting ? `${SCOUT} is sorting ${videos(sorting)}…` : `${SCOUT} is sorting new videos…`;
