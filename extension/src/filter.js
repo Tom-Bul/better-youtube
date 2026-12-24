@@ -412,6 +412,29 @@ Then one more line: themes: topic, topic`;
     return { ...v, kind: "light", quality: q, score: KINDS.light.scores[QUALITIES.indexOf(q)], fiction: true };
   };
 
+  // Since the version after 0.36.4 (Tom, 2026-12-24: well-made essays about
+  // art, films, games and books are worth more than fun): only plain talk
+  // about fiction is fun, a review, a ranking, lore. What it does and why it
+  // works is learn or think. That takes the title, so it's settled once, when
+  // a verdict is made (judged), and marked with "art". Verdicts without the
+  // mark keep the rule above.
+  const ART_RULES = 1;
+  const ABOUT_FICTION = /\b(science fiction|sci-?fi|fantasy|fiction|cosmic horror|horror|films?|movies?|cinema|tv( series| shows?)?|television|anime|manga|comics?|video ?games?|gaming|games?|lore|fandoms?|novels?|books?)\b/i;
+  const PLAIN_TALK = /\b(reviews?|recaps?|rankings?|ranked|lore|theories|easter eggs?|explained in detail|ending explained|breakdown|trailers?|spoilers?|fandoms?|marvel|warhammer|timeline|predictions?|(top|best|worst)( \d+)? (\w+ )?(games|films|movies|books|shows))\b/i;
+  function plainTalk(v, title) {
+    if (v.kind !== "learn" && v.kind !== "think") return false;
+    const goal = Array.isArray(v.goals) ? v.goals[0] : null;
+    const words = `${(Array.isArray(v.themes) ? v.themes : []).join(", ")} | ${title || ""}`;
+    return (goal === "games" || goal === "entertainment" || ABOUT_FICTION.test(words)) && PLAIN_TALK.test(words);
+  }
+  const artSettled = (v) => (v.art || 0) >= ART_RULES;
+  // Every new verdict goes through here once, with the video's title.
+  function judged(v, title) {
+    if (!v || v.user || v.music) return capScore(v);
+    v = { ...modern(v), art: ART_RULES };
+    return capScore(plainTalk(v, title) ? asFun(v) : v);
+  }
+
   // Learn, make and think: low 6, mid 7, high 8. 9 and 10 need both AIs
   // (Scout and Sage, each on its own). Kept in one function so the rule
   // can be tuned on its own.
@@ -470,7 +493,7 @@ Then one more line: themes: topic, topic`;
     if (v.user || v.music) return modern(v);
     if ((v.pv || 1) < PROMPT_VERSION) return modern(legacyScore(v));
     v = modern(v);
-    if (aboutFiction(v, ["learn", "think"])) return asFun(v);
+    if (!artSettled(v) && aboutFiction(v, ["learn", "think"])) return asFun(v);
     if (GROWTH.includes(v.kind)) {
       const score = growthScore(v);
       return score === v.score ? v : { ...v, score };
@@ -580,6 +603,9 @@ Then one more line: themes: topic, topic`;
     scoreKey,
     PROMPT_VERSION,
     capScore,
+    judged,
+    artSettled,
+    ART_RULES,
     keepFirst,
     unjunk,
     modern,

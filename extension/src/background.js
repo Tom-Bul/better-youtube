@@ -151,8 +151,11 @@ async function readScores(ids, model) {
 
 // Notes on each score which model gave it, so a later switch to another
 // model can tell old scores from new ones.
-const stamp = (verdicts, model) =>
-  Object.fromEntries(Object.entries(verdicts).map(([id, v]) => [id, F.capScore({ ...v, model, pv: F.PROMPT_VERSION })]));
+// With each one's title, which tells an essay about a film from a review.
+const stamp = (verdicts, model, videos) => {
+  const titles = new Map(videos.map((v) => [v.id, v.title]));
+  return Object.fromEntries(Object.entries(verdicts).map(([id, v]) => [id, F.judged({ ...v, model, pv: F.PROMPT_VERSION }, titles.get(id))]));
+};
 
 async function writeCache(verdicts) {
   await memoryLoaded;
@@ -445,7 +448,7 @@ let activity = { state: "idle", since: Date.now() };
 function setActivity(next) {
   activity = { ...next, since: Date.now() };
 }
-const TASK_NAMES = { "scout-vote": "second vote", "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", "junk-check": "junk check", goals: "goals", "music-kinds": "kinds of music", "second-opinion": "score", neutral: "shared score", "junk-twice": "score" };
+const TASK_NAMES = { "scout-vote": "second vote", "art-look": "fun once more", "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", "junk-check": "junk check", goals: "goals", "music-kinds": "kinds of music", "second-opinion": "score", neutral: "shared score", "junk-twice": "score" };
 
 async function askOllama(videos, model, opts = {}) {
   try {
@@ -497,7 +500,7 @@ async function scoreNew(batch, model, opts, tabId) {
   const saved = {};
   const save = async (answers) => {
     const left = Object.fromEntries(Object.entries(answers).filter(([id]) => !saved[id]));
-    Object.assign(saved, await writeModelResults(stamp(left, model)));
+    Object.assign(saved, await writeModelResults(stamp(left, model, batch)));
   };
   const all = await firstLook(batch, model, opts, async (sure) => {
     await save(sure);
@@ -793,9 +796,9 @@ async function runNextDeep() {
 }
 
 // Would the video's own page be worth opening for this look? See deepCheck.
-async function pageCouldChange(a, verdict, review) {
+async function pageCouldChange(a, verdict, review, title) {
   if (!(await pagesLeft())) return false;
-  const shown = F.capScore({ ...a, pv: F.PROMPT_VERSION });
+  const shown = F.judged({ ...a, pv: F.PROMPT_VERSION }, title);
   const before = F.capScore(verdict) || {};
   const strictness = await getStrictness();
   if (F.shouldHide(shown, strictness) !== F.shouldHide(before, strictness)) return true;
@@ -841,7 +844,7 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   let a = await look({ ...video, transcriptStatus: "not fetched" }, image);
   if (!a) throw new Error("no score in the full check");
   let page = null;
-  if (!video.linkOnly && (await pageCouldChange(a, verdict, review))) {
+  if (!video.linkOnly && (await pageCouldChange(a, verdict, review, video.title))) {
     page = await fetchVideoPage(video.id, signal);
     if (signal.aborted) throw new Error("cancelled");
     if (page && page.category === "Music") a = { ...F.MUSIC };
@@ -878,7 +881,8 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
     if (!result.themes && verdict.themes) result.themes = verdict.themes;
     if (!result.goals && verdict.goals) result.goals = verdict.goals;
   }
-  result = F.capScore(result); // 10 needs Sage and Scout to agree
+  if (verdict.wasFun) result.wasFun = verdict.wasFun; // see artLook
+  result = F.judged(result, video.title); // 10 needs Sage and Scout to agree
   // A vote you gave while the check ran wins.
   const current = (await readCache([video.id]))[video.id];
   if (current && current.refined && !review) {
@@ -1148,6 +1152,7 @@ function aiBack() {
   reviewSkip.clear(); // reviews that failed while it was off
   goalsSkip.clear();
   nameSkip.clear();
+  artSkip.clear();
   reviewInstalled = { model: null, ok: false, at: 0 };
   if (browser.tabs && browser.tabs.query) {
     browser.tabs
@@ -1407,8 +1412,11 @@ const linkOnly = (rec) => Object.keys(rec.where || {}).join() === "direct";
 // The best-scored unreviewed videos we know a title for.
 async function nextReview() {
   await memoryLoaded;
+  // What Scout's look at old fun moves up waits until that's done, or the two
+  // models would take turns for every few videos.
+  const lookingAtFun = artLeft(false).length > 0;
   const candidates = [...memory.entries()]
-    .filter(([id, v]) => wantsReview(v) && !reviewSkip.has(id))
+    .filter(([id, v]) => wantsReview(v) && !reviewSkip.has(id) && !(lookingAtFun && v.wasFun && !v.refined))
     .map(([id, v]) => [id, F.unjunk(v)])
     .sort(([, a], [, b]) => b.score - a.score || (b.t || 0) - (a.t || 0))
     .slice(0, 40);
@@ -1459,7 +1467,7 @@ async function junkCheck({ video, verdict, review }, signal) {
   const current = memory.get(video.id);
   if (!current || current.user || current.refined) return notifyTab(null, { [video.id]: current || verdict }); // marked meanwhile
   const goals = a.goals || verdict.goals;
-  const result = F.capScore({
+  const result = F.judged({
     ...(a.kind === "junk" ? verdict : { ...a, ...(verdict.themes ? { themes: verdict.themes } : {}) }),
     ...(goals ? { goals } : {}),
     second: true,
@@ -1471,7 +1479,7 @@ async function junkCheck({ video, verdict, review }, signal) {
     fastQuality: verdict.quality || null,
     fastModel: verdict.model,
     fastPv: verdict.pv || 1,
-  });
+  }, video.title);
   await writeCache({ [video.id]: result });
   if (!result.music) learn([video], { [video.id]: result });
   notifyTab(null, { [video.id]: result });
@@ -1531,6 +1539,10 @@ async function runNextReview() {
   if (!item) {
     if (await scoutVote(true)) return; // Sage is done: the rest of Scout's votes
     if (await nameMusic(true)) return; // and the rest of the music
+    if (await artLook()) return; // what was fun under the old rules: Scout's own
+    await sage(nextArtLook); // then Sage's
+  }
+  if (!item) {
     // Spare time only: share.js scores a batch for the shared list, then
     // pump comes back here. Otherwise lookups and classify wake it again.
     if (globalThis.BYT_SHARE_IDLE) await globalThis.BYT_SHARE_IDLE();
@@ -1542,7 +1554,7 @@ async function runNextReview() {
   runningDeep = { abort, item };
   let rest = REVIEW_REST_MS;
   try {
-    await (item.card ? junkCheck : deepCheck)({ ...item, review }, abort.signal);
+    await (item.card ? junkCheck : item.art ? sagesArtLook : deepCheck)({ ...item, review }, abort.signal);
     reviewsDone++;
   } catch (e) {
     if (abort.signal.aborted) {
@@ -1551,7 +1563,7 @@ async function runNextReview() {
       if (NO_ROOM.test(String(e.message || e))) {
         sageRestsUntil = Date.now() + SAGE_REST_MS;
         notifyTab(null, { [item.video.id]: item.verdict });
-      } else reviewSkip.add(item.video.id);
+      } else (item.art ? artSkip : reviewSkip).add(item.video.id);
       log({ type: "error", kind: "review", title: item.video.title, error: String(e.message || e) });
       rest = 60000; // e.g. Ollama gone or out of memory: try again in a minute
     }
@@ -1626,7 +1638,7 @@ async function recheckOld() {
     running = true;
     const model = await getModel();
     try {
-      const answer = stamp(await askOllama(batch, model, { kind: "re-sort" }), model);
+      const answer = stamp(await askOllama(batch, model, { kind: "re-sort" }), model, batch);
       for (const id of Object.keys(answer)) if (oldMusic(memory.get(id))) answer[id] = recheckedMusic(memory.get(id), answer[id]);
       const fresh = await writeModelResults(answer);
       notifyTab(null, Object.fromEntries(Object.entries(fresh).map(([id, v]) => [id, F.forModel(v, model)])));
@@ -1693,7 +1705,7 @@ async function scoutVote(anyCount) {
     const model = await getModel();
     let answer = {};
     try {
-      answer = stamp(await askOllama(batch, model, { kind: "scout-vote" }), model);
+      answer = stamp(await askOllama(batch, model, { kind: "scout-vote" }), model, batch);
     } catch (e) {
       log({ type: "error", kind: "scout-vote", error: String(e.message || e) });
       // With Ollama closed they're asked again once it's back (aiBack).
@@ -1787,6 +1799,113 @@ backfillGoals.again = () => {
   goalsRunning = false;
   return backfillGoals();
 };
+
+// ---------- Fun, once more ----------
+// Scout and Sage used to call every essay about a film, a game, a book or a
+// painting fun, and Sage never looks at anything below 5, so that was final
+// (Tom, 2026-12-24). The rules changed (judged in filter.js), and what the AI
+// itself called fun before is asked once more, last of all: Scout its own,
+// 12 at a time, then Sage the ones it settled. A video can only move up, to
+// learn, make or think. The verdict it had stays with it (wasFun), so all can
+// be put back at once (undoArtLook).
+const calledFun = (v) =>
+  !!v && F.modernKind(v.kind, v.goals) === "light" && !F.artSettled(v) && !v.user && !v.music && !v.rule && !v.quick &&
+  !v.fromChannel && !v.byChannel && !v.checking;
+const artSkip = new Set(); // no title known, or no answer
+const artLeft = (sages) => [...memory.entries()].filter(([id, v]) => calledFun(v) && !!v.refined === sages && !artSkip.has(id));
+async function artVideos(sages, size) {
+  await memoryLoaded;
+  const ids = artLeft(sages)
+    .sort(([, a], [, b]) => (b.score || 0) - (a.score || 0) || (b.t || 0) - (a.t || 0))
+    .map(([id]) => id);
+  const videos = [];
+  for (let i = 0; i < ids.length && videos.length < size; i += 60) {
+    const some = ids.slice(i, i + 60);
+    const libs = await store.get(some.map(L.libKey));
+    for (const id of some) {
+      const rec = libs[L.libKey(id)];
+      if (!rec || !rec.title) artSkip.add(id);
+      else if (videos.length < size) videos.push({ id, title: rec.title, channel: rec.channel, duration: rec.durationText, meta: [rec.viewsText, rec.ageText].filter(Boolean).join(", ") });
+    }
+  }
+  return videos;
+}
+async function settleArt(videos, answer, model, sages) {
+  const updated = {};
+  const moved = [];
+  for (const v of videos) {
+    const a = answer[v.id];
+    const cur = memory.get(v.id); // read again: you may have marked it meanwhile
+    if (!a || !calledFun(cur) || !!cur.refined !== sages) {
+      artSkip.add(v.id);
+      continue;
+    }
+    if (a.music || !F.GROWTH.includes(a.kind)) {
+      updated[v.id] = { ...cur, art: F.ART_RULES }; // still fun: it keeps its score
+      continue;
+    }
+    const goals = a.goals || cur.goals;
+    const themes = a.themes || cur.themes;
+    // Sage's own keep Scout's call beside them, and that they were checked.
+    const kept = {};
+    if (sages) for (const k of ["fast", "fastScore", "fastQuality", "fastModel", "fastPv", "second", "deep", "page", "thumbnail"]) if (k in cur) kept[k] = cur[k];
+    updated[v.id] = {
+      ...F.judged({ ...kept, ...a, ...(goals ? { goals } : {}), ...(themes ? { themes } : {}), model, ...(sages ? { refined: model } : {}), pv: F.PROMPT_VERSION }, v.title),
+      wasFun: cur,
+    };
+    if (updated[v.id].kind === "light") updated[v.id] = { ...cur, art: F.ART_RULES }; // its old themes say plain talk
+    else moved.push(v.id);
+  }
+  if (Object.keys(updated).length) await writeCache(updated);
+  if (moved.length) notifyTab(null, Object.fromEntries(moved.map((id) => [id, memory.get(id)])));
+  log({ type: "art-look", model, asked: videos.length, changed: moved.length, left: artLeft(sages).length });
+}
+let artLooking = false;
+async function artLook() {
+  if (running || artLooking || waiting.length || deepQueue.size || aiDownSince) return false;
+  artLooking = true;
+  try {
+    const batch = await artVideos(false, BATCH);
+    if (!batch.length || running || waiting.length || deepQueue.size) return false;
+    running = true;
+    const model = await getModel();
+    try {
+      await settleArt(batch, stamp(await askOllama(batch, model, { kind: "art-look" }), model, batch), model, false);
+    } catch (e) {
+      log({ type: "error", kind: "art-look", error: String(e.message || e) });
+      if (!UNREACHABLE.test(String(e.message || e))) for (const v of batch) artSkip.add(v.id);
+      return false;
+    }
+    return true;
+  } finally {
+    artLooking = false;
+    if (running) {
+      running = false;
+      if (waiting.length || deepQueue.size) pump();
+      else scheduleReview(REVIEW_REST_MS);
+    }
+  }
+}
+async function nextArtLook() {
+  const [video] = await artVideos(true, 1);
+  return video ? { video, verdict: memory.get(video.id), tabId: null, art: true } : null;
+}
+async function sagesArtLook({ video, review }, signal) {
+  const answer = await askOllama([video], review.model, { kind: "art-look", keepAlive: "10m", signal });
+  if (signal.aborted) throw new Error("cancelled");
+  await settleArt([video], stamp(answer, review.model, [video]), review.model, true);
+}
+// Everything the second look moved goes back to what it was, for good. Your
+// own marks since then stay.
+async function undoArtLook() {
+  await memoryLoaded;
+  const back = {};
+  for (const [id, v] of memory) if (v && v.wasFun && !v.user) back[id] = { ...v.wasFun, art: F.ART_RULES };
+  if (Object.keys(back).length) await writeCache(back);
+  notifyTab(null, back);
+  log({ type: "art-look-undone", videos: Object.keys(back).length });
+  return { ok: true, videos: Object.keys(back).length };
+}
 
 // ---------- Kinds of music ----------
 // The music page sorts songs into kinds (Tom, 2026-12-23) by quick rules
@@ -2496,6 +2615,7 @@ BYT_ACCOUNT.listen((msg, sender) => {
   }
   if (msg && msg.type === "adjust") return adjust(msg, tabId);
   if (msg && msg.type === "reviewStatus") return reviewStatus();
+  if (msg && msg.type === "undoArtLook") return undoArtLook();
   if (msg && msg.type === "activity") {
     return Promise.resolve({ ...activity, queued: waiting.length, fullChecks: deepQueue.size });
   }

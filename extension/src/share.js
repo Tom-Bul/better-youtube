@@ -51,7 +51,8 @@
     if (!lib || !lib.id || !lib.title || !neutral || neutral.music || !shownByYouTube(lib)) return null;
     // With the full check's themes, which tell fiction from real subjects.
     const themes = (ai && Array.isArray(ai.themes) && ai.themes) || neutral.themes;
-    const v = F.capScore(themes ? { ...neutral, themes } : neutral);
+    const seen = themes ? { ...neutral, themes } : neutral;
+    const v = F.artSettled(neutral) ? F.judged(seen, lib.title) : F.capScore(seen);
     if (!v.kind || !(v.score >= GOOD)) return null;
     const out = { id: lib.id, title: lib.title, channel: lib.channel || "", score: v.score, kind: v.kind };
     if (v.quality) out.quality = v.quality;
@@ -291,7 +292,7 @@
           const a = answer[lib.id];
           if (!a) giveUp(lib);
           else if (second) entries[neutralKey(lib.id)] = { ...neutral, fast: a.kind || "music", fastScore: a.score, fastQuality: a.quality || null, fastModel: model, fastPv: F.PROMPT_VERSION };
-          else entries[neutralKey(lib.id)] = { ...a, model, level: sage ? 2 : 1, ...(sage ? { refined: model } : {}), pv: F.PROMPT_VERSION, t: Date.now() };
+          else entries[neutralKey(lib.id)] = { ...a, model, level: sage ? 2 : 1, ...(sage ? { refined: model } : {}), pv: F.PROMPT_VERSION, art: F.ART_RULES, t: Date.now() };
         }
         await store.set(entries);
         sendWhenReady().catch((e) => console.warn("sharing", e));

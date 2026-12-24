@@ -375,8 +375,8 @@ test("a video opened from a link is scored by Scout and Sage with no request to 
 
 test("the review model re-checks the best scores first once the fast one is idle", async () => {
   const local = {
-    "s6:low": { score: 5, kind: "light", pv: 3, model: "gemma4:e2b-it-qat", t: 1 },
-    "s6:junk": { score: 4, kind: "light", pv: 3, model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:low": { score: 5, kind: "light", pv: 3, art: 1, model: "gemma4:e2b-it-qat", t: 1 },
+    "s6:junk": { score: 4, kind: "light", pv: 3, art: 1, model: "gemma4:e2b-it-qat", t: 1 },
     "s6:song": { score: 5, kind: "music", music: true, pv: 3, model: "gemma4:e2b-it-qat", t: 1 },
     "lib:junk": { id: "junk", title: "Junk" },
     "lib:song": { id: "song", title: "Song" },
@@ -972,4 +972,86 @@ test("Sage's junk checks come before Scout's idle jobs, all in a row", async () 
   const cards = app.calls.filter((c) => /^card:/.test(c)).slice(0, 3);
   assert.deepStrictEqual(cards, [`card:${SAGE}`, `card:${SAGE}`, `card:${SCOUT}`]);
   assert.strictEqual(app.local["s6:j1"].kind, "think");
+});
+
+// What the AI called fun before the rules for essays about films, games and
+// books (see artLook in background.js).
+const SAGE_MODEL = "gemma4:e4b-it-qat";
+const fun = (more = {}) => ({ score: 4, kind: "light", quality: "mid", pv: 3, model: SCOUT, goals: ["entertainment"], themes: ["film"], deep: true, t: 1, ...more });
+const timeless = ({ t, ...v }) => v; // saving gives it a new time
+const titled = (...ids) => Object.fromEntries(ids.map((id) => [`lib:${id}`, { id, title: `Thing ${id}` }]));
+
+test("old fun is asked once more, and all of it can be put back", async () => {
+  const local = {
+    ...titled("a", "hand", "song", "rule"), "lib:rev": { id: "rev", title: "Some Film Review" },
+    "s6:a": fun(), "s6:rev": fun(), "s6:notitle": fun(),
+    "s6:hand": fun({ user: "kind" }),
+    "s6:song": { score: 5, kind: "music", music: true, pv: 3, model: SCOUT, t: 1 },
+    "s6:rule": fun({ rule: "x" }),
+  };
+  const before = JSON.parse(JSON.stringify(local));
+  const app = start({ local, kind: "think:mid" });
+  await until(() => local["s6:a"].art && local["s6:rev"].art);
+  assert.deepStrictEqual([local["s6:a"].kind, local["s6:a"].score, local["s6:a"].wasFun.score], ["think", 7, 4]);
+  // Plain talk stays fun, with the score it had.
+  assert.deepStrictEqual(timeless(local["s6:rev"]), { ...timeless(before["s6:rev"]), art: 1 });
+  for (const id of ["hand", "song", "rule", "notitle"]) assert.ok(!local[`s6:${id}`].art && !local[`s6:${id}`].wasFun, id);
+  assert.strictEqual(app.calls.filter((c) => /^card:/.test(c)).length, 1); // once, for both
+
+  assert.deepStrictEqual({ ...(await app.listener({ type: "undoArtLook" }, {})) }, { ok: true, videos: 1 });
+  assert.deepStrictEqual(timeless(local["s6:a"]), { ...timeless(before["s6:a"]), art: 1 });
+  assert.strictEqual((await app.send("lookup", video("a"))).verdicts.a.score, 4);
+  await sleep(60);
+  assert.strictEqual(app.calls.filter((c) => /^card:/.test(c)).length, 1); // and it's not asked again
+});
+
+test("the second look at fun never makes a video junk, music or news", async () => {
+  for (const kind of ["junk:low", "news:high", "music:mid"]) {
+    const local = { ...titled("a"), "s6:a": fun() };
+    start({ local, kind });
+    await until(() => local["s6:a"].art);
+    assert.deepStrictEqual(timeless(local["s6:a"]), { ...timeless(fun()), art: 1 }, kind);
+  }
+});
+
+test("Scout looks at its own fun, Sage at what Sage called fun, after all other work", async () => {
+  const sages = { refined: SAGE_MODEL, model: SAGE_MODEL, fast: "think", fastQuality: "top", fastScore: 8, fastModel: SCOUT, fastPv: 3 };
+  const local = {
+    ...titled("scouts", "sages", "good", "old"),
+    "s6:scouts": fun(), "s6:sages": fun(sages),
+    "s6:good": { score: 7, kind: "learn", quality: "mid", pv: 3, model: SCOUT, goals: ["history"], themes: ["rome"], deep: true, t: 1 },
+    "s6:old": { score: 6, kind: "learn", model: SCOUT, goals: ["history"], deep: true, t: 1 }, // for recheckOld
+  };
+  let first = null; // what was done when the first fun video was settled
+  const set = new Proxy(local, {
+    set(o, k, v) {
+      if (!first && /^s6:(scouts|sages)$/.test(k) && v.art) first = { good: o["s6:good"].refined, old: o["s6:old"].pv, sages: o["s6:sages"].art };
+      o[k] = v;
+      return true;
+    },
+  });
+  start({ local: set, sync: { reviewOn: true }, tags: [{ name: SAGE_MODEL }], kind: "learn:top" });
+  await until(() => local["s6:sages"].art && local["s6:scouts"].refined);
+  assert.deepStrictEqual(first, { good: SAGE_MODEL, old: 3, sages: undefined });
+  const s = local["s6:sages"];
+  assert.deepStrictEqual([s.kind, s.refined, s.fast, s.wasFun.kind], ["learn", SAGE_MODEL, "think", "light"]);
+  // Sage's normal second look keeps the way back.
+  assert.strictEqual(local["s6:scouts"].wasFun.score, 4);
+});
+
+test("a mark made during the second look at fun wins", async () => {
+  const local = { ...titled("a"), "s6:a": fun() };
+  const app = start({ local, kind: "think:mid", slow: `card:${SCOUT}` });
+  await until(() => app.calls.includes(`card:${SCOUT}`));
+  await app.listener({ type: "adjust", video: video("a"), action: "hide" }, {});
+  await sleep(1700);
+  assert.deepStrictEqual([local["s6:a"].user, local["s6:a"].wasFun, local["s6:a"].art], ["hide", undefined, undefined]);
+});
+
+test("videos on screen come before the second look at fun", async () => {
+  const local = { ...titled("a"), "s6:a": fun() };
+  const app = start({ local, kind: "think:mid" });
+  await app.send("classify", video("b"));
+  assert.ok(!local["s6:a"].art);
+  await until(() => local["s6:a"].art);
 });
