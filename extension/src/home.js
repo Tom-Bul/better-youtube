@@ -980,9 +980,11 @@
     // A sharper picture for the big card.
     const img = big.querySelector(".byt-home-thumb img");
     if (img) img.src = img.src.replace("/mqdefault.jpg", "/hqdefault.jpg");
+    // Three: the two beside the big one show their whole picture with the
+    // words below (Tom picked "B", 2026-12-24); four and five stay rows.
     return h(
       "section",
-      { className: "byt-home-picks" },
+      { className: `byt-home-picks${list.length === 3 ? " n3" : ""}` },
       big,
       h(
         "div",

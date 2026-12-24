@@ -1022,6 +1022,36 @@ html.byt-myhome #byt-home .byt-home-picks-side .byt-home-title {
   font-size: 1.5rem;
   line-height: 2rem;
 }
+/* Only three top picks (Tom picked "B", 2026-12-24: two rows beside the big
+   card were cut to near squares, half empty). The big one keeps about 70% of
+   the width, and the two others stack beside it with their whole picture on
+   top and the words below, ending level with it. If the words need more room
+   than is left, the picture gives up a sliver of height, never the words. */
+@media (min-width: 1001px) {
+  .byt-home-picks.n3 {
+    grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr);
+  }
+  html.byt-myhome #byt-home .byt-home-picks.n3 .byt-home-picks-side .byt-home-card {
+    flex-direction: column;
+  }
+  html.byt-myhome #byt-home .byt-home-picks.n3 .byt-home-picks-side .byt-home-thumb {
+    flex: 0 1 auto;
+    width: 100%;
+    max-width: none;
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 16 / 9;
+    border-radius: 16px 16px 0 0;
+  }
+  html.byt-myhome #byt-home .byt-home-picks.n3 .byt-home-picks-side .byt-home-thumb img {
+    height: 100%;
+    object-fit: cover;
+  }
+  html.byt-myhome #byt-home .byt-home-picks.n3 .byt-home-picks-side .byt-home-text {
+    flex: 1 0 auto;
+    padding: 10px 14px 12px;
+  }
+}
 @media (max-width: 1000px) {
   .byt-home-picks {
     grid-template-columns: minmax(0, 1fr);
