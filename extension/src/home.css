@@ -757,9 +757,11 @@ html[dark] #byt-music {
   }
 }
 /* In a narrower window it folds down to the one you chose, and opens out
-   over its neighbours, to the left, when you point at it (or reach it with
-   the keyboard); choosing doesn't move it under your pointer. It folds
-   back when you leave. */
+   over its neighbours when you point at it (or reach it with the
+   keyboard). The one you chose stays where it was, so a click on the
+   folded switch changes nothing; and choosing another doesn't move the
+   rest under your pointer (--byt-at, home.js). It folds back when you
+   leave. */
 @media (max-width: 1240px) {
   #byt-music {
     width: 44px;
@@ -774,14 +776,18 @@ html[dark] #byt-music {
     clip-path: inset(0 calc((2 - var(--byt-i)) * 38px) 0 calc(var(--byt-i) * 38px) round 18px);
     transition: transform 0.3s cubic-bezier(0.25, 1, 0.5, 1), clip-path 0.3s cubic-bezier(0.25, 1, 0.5, 1), background-color 0.2s ease, box-shadow 0.2s ease;
   }
+  ytd-masthead #center:has(> #byt-music:is(:hover, :has(:focus-visible))) {
+    z-index: 3;
+  }
   #byt-music:is(:hover, :has(:focus-visible)) .byt-music-track {
-    transform: none;
+    transform: translateX(calc((2 - var(--byt-at, var(--byt-i))) * 38px));
     clip-path: inset(-16px round 34px);
     background: var(--byt-seg-open);
     /* A ring of the bar's own colour, so the round buttons it covers don't
        peek out above and below it. */
     box-shadow: 0 0 0 3px var(--byt-bar), 0 4px 14px rgba(0, 0, 0, 0.3);
-    transition-delay: 0.08s;
+    /* Not when the pointer only crosses it on the way to Create or the bell. */
+    transition-delay: 0.2s;
   }
 }
 

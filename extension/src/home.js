@@ -1644,11 +1644,14 @@
       }, 1500);
       return;
     }
+    // Clicked again while the logo was still growing back: the width from
+    // before is right, and without one it's measured with nothing moving.
+    if (html.style.getPropertyValue("--byt-logo-w")) return;
     const logo = document.querySelector("ytd-masthead #start ytd-topbar-logo-renderer");
-    const w = logo ? logo.getBoundingClientRect().width : 0;
-    if (!w || w > 400) return;
+    if (!logo) return;
     logo.style.transition = "none";
-    html.style.setProperty("--byt-logo-w", `${Math.ceil(w)}px`);
+    const w = logo.getBoundingClientRect().width;
+    if (w && w <= 400) html.style.setProperty("--byt-logo-w", `${Math.ceil(w)}px`);
     void logo.offsetWidth;
     logo.style.transition = "";
   }
@@ -2136,12 +2139,30 @@
   function ensureMusicSwitch() {
     const center = document.querySelector("ytd-masthead #center");
     if (!center || document.getElementById(MUSIC_ID)) return;
+    // Folded (home.css), it opens out around the one chosen at that moment,
+    // so a click on the folded switch changes nothing. Near the edge of the
+    // window it has to open further to the left; then another one slides
+    // under the pointer, and a click made while it opens isn't a choice.
+    let openedAt = 0;
+    const openHere = () => {
+      const i = Number(box.style.getPropertyValue("--byt-i")) || 0;
+      const bar = center.closest("#container") || document.documentElement;
+      const edge = Math.min(bar.getBoundingClientRect().right, document.documentElement.clientWidth) - 4;
+      const room = Math.max(0, edge - box.getBoundingClientRect().right) / 38;
+      const cramped = 2 - i > room;
+      openedAt = cramped && matchMedia("(max-width: 1240px)").matches ? Date.now() : 0;
+      box.style.setProperty("--byt-at", cramped ? 2 - room : i);
+    };
     const box = h(
       "div",
       {
         id: MUSIC_ID,
         role: "radiogroup",
         "aria-label": "Music videos",
+        onpointerenter: openHere,
+        onfocusin: (e) => {
+          if (!box.contains(e.relatedTarget) && !box.matches(":hover")) openHere();
+        },
         // Arrow keys move between the three, like any radio group.
         onkeydown: (e) => {
           const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
@@ -2171,6 +2192,7 @@
               dataset: { mode: m.key },
               onclick: (e) => {
                 e.preventDefault();
+                if (e.detail && Date.now() - openedAt < 600) return;
                 setMusic(m.key);
               },
             },
