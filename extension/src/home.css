@@ -1939,11 +1939,12 @@ html[data-byt-light]:not([dark]) :is(#cinematics, #cinematics-container, #cinema
 }
 /* YouTube's moving icons (the thumb on the like button) have the dark
    theme's white written into them when they're drawn. Not over pictures, in
-   the player, or on buttons that are dark in the light theme too. */
-html[data-byt-light]:not([dark]) :is(ytd-masthead, ytd-watch-flexy) svg :is([fill="rgb(255,255,255)"], [fill="rgb(255, 255, 255)"]):not(:is(mask, clipPath, defs, .html5-video-player, #movie_player, ytd-player, ytd-thumbnail, yt-thumbnail-view-model, [class*="shape-next--filled"], [class*="shape-next--overlay"], [class*="ShapeNextFilled"], [class*="ShapeNextOverlay"]) *) {
+   the player, in the bar while it's black (theatre mode), or on buttons that
+   are dark in the light theme too. */
+html[data-byt-light]:not([dark]) :is(ytd-masthead:not([dark]), ytd-watch-flexy) svg :is([fill="rgb(255,255,255)"], [fill="rgb(255, 255, 255)"]):not(:is(mask, clipPath, defs, .html5-video-player, #movie_player, ytd-player, ytd-thumbnail, yt-thumbnail-view-model, [class*="shape-next--filled"], [class*="shape-next--overlay"], [class*="ShapeNextFilled"], [class*="ShapeNextOverlay"]) *) {
   fill: #000 !important;
 }
-html[data-byt-light]:not([dark]) :is(ytd-masthead, ytd-watch-flexy) svg :is([stroke="rgb(255,255,255)"], [stroke="rgb(255, 255, 255)"]):not(:is(mask, clipPath, defs, .html5-video-player, #movie_player, ytd-player, ytd-thumbnail, yt-thumbnail-view-model, [class*="shape-next--filled"], [class*="shape-next--overlay"], [class*="ShapeNextFilled"], [class*="ShapeNextOverlay"]) *) {
+html[data-byt-light]:not([dark]) :is(ytd-masthead:not([dark]), ytd-watch-flexy) svg :is([stroke="rgb(255,255,255)"], [stroke="rgb(255, 255, 255)"]):not(:is(mask, clipPath, defs, .html5-video-player, #movie_player, ytd-player, ytd-thumbnail, yt-thumbnail-view-model, [class*="shape-next--filled"], [class*="shape-next--overlay"], [class*="ShapeNextFilled"], [class*="ShapeNextOverlay"]) *) {
   stroke: #000 !important;
 }
 /* The player: softer corners and a shadow, nothing inside it. */

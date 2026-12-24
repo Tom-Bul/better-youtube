@@ -1551,16 +1551,19 @@
   let staysLight = null;
   function lightAgain() {
     document.documentElement.setAttribute("data-byt-light", "");
-    // The next video you open gets the copies again, a moment later.
+    // The next video you open gets the copies again, a moment later. And out
+    // of theatre mode the bar may stay dark, because YouTube thinks it is.
     if (!staysLight) {
       let since = 0;
       let times = 0;
+      let later = 0;
       staysLight = new MutationObserver(() => {
         // Never a tug-of-war, should YouTube put them back each time.
         if (Date.now() - since > 1000) [since, times] = [Date.now(), 0];
         if (++times <= 20) darkText();
+        else later ||= setTimeout(() => ((later = 0), darkText()), 1000);
       });
-      staysLight.observe(document.documentElement, { subtree: true, attributeFilter: ["is-dark-theme", "page-dark-theme"] });
+      staysLight.observe(document.documentElement, { subtree: true, attributeFilter: ["is-dark-theme", "page-dark-theme", "theater", "fullscreen", "full-bleed-player"] });
     }
     for (const el of document.querySelectorAll("[is-dark-theme], [page-dark-theme]")) {
       takeOff(el, "is-dark-theme");
