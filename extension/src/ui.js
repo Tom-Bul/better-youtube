@@ -508,7 +508,12 @@
     menu.showPopover();
     const at = badge.getBoundingClientRect();
     const left = Math.max(8, Math.min(at.left, document.documentElement.clientWidth - menu.offsetWidth - 8));
-    const top = Math.max(8, Math.min(at.bottom + 6, innerHeight - menu.offsetHeight - 8));
+    // Under the badge; above it when there's no room below, so it doesn't lie
+    // over the badge and the buttons next to it.
+    const below = at.bottom + 6;
+    const above = at.top - menu.offsetHeight - 6;
+    const last = innerHeight - menu.offsetHeight - 8;
+    const top = below > last && above >= 8 ? above : Math.max(8, Math.min(below, last));
     menu.style.left = `${left + scrollX}px`;
     menu.style.top = `${top + scrollY}px`;
   }

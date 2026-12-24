@@ -1336,8 +1336,17 @@
       Object.assign(state, { source, view, feedOnly: false, shown: PAGE }, state.source !== source ? { goal: "", sub: "" } : {});
       saveState();
       const logo = document.querySelector("ytd-masthead ytd-topbar-logo-renderer a#logo, ytd-masthead a#logo");
-      if (logo) logo.click();
-      else location.assign("/");
+      const from = watchId();
+      if (!logo) return location.assign("/");
+      logo.click();
+      // YouTube didn't take it: load the page. Not once it has started to go:
+      // coming straight back to the video would send you home again.
+      const late = setTimeout(() => {
+        if (onWatch() && watchId() === from) location.assign("/");
+      }, 3000);
+      const gone = () => clearTimeout(late);
+      window.addEventListener("pagehide", gone, { once: true });
+      for (const type of ["yt-navigate-start", "yt-navigate-finish"]) document.addEventListener(type, gone, { once: true });
       return;
     }
     if (state.source === source && state.view === view) return;
@@ -1517,6 +1526,8 @@
               window.scrollTo(0, 0);
               return;
             }
+            // From a video: the same way as the island's other buttons.
+            if (onWatch()) return go(state.source, "home");
             Object.assign(state, { view: "home", feedOnly: false, shown: PAGE });
             saveState();
             if (!settings.myHome) {

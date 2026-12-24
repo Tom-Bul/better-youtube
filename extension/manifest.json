@@ -25,6 +25,7 @@
         "https://www.youtube.com/*"
       ],
       "js": [
+        "src/leftovers.js",
         "src/errors.js",
         "src/account.js",
         "src/settings.js",
