@@ -47,7 +47,7 @@ function run(local, { slowAi = 0 } = {}) {
     Blob: class { constructor(parts) { app.file = JSON.parse(parts.join("")); } },
     browser: {
       storage: { local: area(local), sync: area({}) },
-      downloads: { download: async (o) => saved.push(o.filename) },
+      downloads: { download: async (o) => saved.push(o.filename), search: async ({ id }) => [{ id, state: "complete", exists: true, fileSize: -1 }] },
       runtime: { getURL: (p) => p, getManifest: () => ({ version: "test" }), onMessage: { addListener: (f) => (listener = f) } },
       tabs: { sendMessage: async () => {} },
     },
@@ -169,8 +169,8 @@ test("backup files carry the account's name, and another account's isn't restore
   const local = { ...lib, account: { owner: "tomkey1", active: "", at: 1, names: { "": "Tom" } } };
   const app = run(local);
   await app.send("backup");
-  assert.strictEqual(app.saved[0], "better-youtube/backup-tom.json");
-  assert.match(app.saved[1], /^better-youtube\/backups\/backup-tom-\d/);
+  assert.match(app.saved[0], /^better-youtube\/backups\/backup-tom-\d/);
+  assert.strictEqual(app.saved[1], "better-youtube/backup-tom.json");
   assert.ok(!app.saved.includes("better-youtube/backup.json"));
   const file = app.file;
   assert.deepStrictEqual(file.account, { key: "tomkey1", label: "tom" });
@@ -185,7 +185,7 @@ test("backup files carry the account's name, and another account's isn't restore
   assert.strictEqual((await ann.send("importBackup", { file, sure: true })).ok, true);
   assert.ok(local["@annkey1|lib:a"]);
   await ann.send("backup");
-  assert.strictEqual(ann.saved[0], "better-youtube/backup-account-annkey.json");
+  assert.strictEqual(ann.saved[1], "better-youtube/backup-account-annkey.json");
 
   local.account = { ...local.account, active: "" };
   assert.strictEqual((await run(local).send("importBackup", { file: old })).ok, true); // Tom's own old one: no question
@@ -209,7 +209,7 @@ test("before anyone signs in, everything is as it was", async () => {
   assert.strictEqual((await app.send("account", { key: null, at: 1 })).ok, true);
   assert.strictEqual((await app.send("library", { inSpace: "" })).items.length, 1);
   await app.send("backup");
-  assert.strictEqual(app.saved[0], "better-youtube/backup.json");
+  assert.strictEqual(app.saved[1], "better-youtube/backup.json");
 });
 
 // A YouTube page: account.js there, with a pretend background that belongs

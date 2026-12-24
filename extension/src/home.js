@@ -1528,16 +1528,40 @@
   // is on for as long as you're on one of them.
   // The mark on <html> tells the next version that the dark theme is ours
   // (leftovers.js), or it would stay on until the page is loaded again.
+  let madeDark = false; // Sprout switched the dark theme on in this page
   function darkText() {
     const root = document.documentElement;
     const ours = root.classList.contains("byt-myhome") || root.classList.contains("byt-watch");
     if (ours && !root.hasAttribute("dark")) {
       root.setAttribute("dark", "");
       root.setAttribute("data-byt-dark", "");
+      root.removeAttribute("data-byt-light");
+      madeDark = true;
     } else if (!ours && root.hasAttribute("data-byt-dark")) {
       root.removeAttribute("dark");
       root.removeAttribute("data-byt-dark");
     }
+    if (madeDark && !ours && !root.hasAttribute("dark")) lightAgain();
+  }
+  // A page that loads with Sprout on finds the dark theme there, and YouTube
+  // copies it onto its top bar and the video page, with its dark glow behind
+  // the player (home.css hides that). Switched off, those copies have to go
+  // too, or the page stays half dark (seen on real YouTube, 2026-12-24).
+  // In theatre mode YouTube's bar is dark in the light theme as well.
+  let staysLight = null;
+  function lightAgain() {
+    document.documentElement.setAttribute("data-byt-light", "");
+    // The next video you open gets the copies again, a moment later.
+    if (!staysLight) {
+      staysLight = new MutationObserver(darkText);
+      staysLight.observe(document.documentElement, { subtree: true, attributeFilter: ["is-dark-theme", "page-dark-theme"] });
+    }
+    for (const el of document.querySelectorAll("[is-dark-theme], [page-dark-theme]")) {
+      el.removeAttribute("is-dark-theme");
+      el.removeAttribute("page-dark-theme");
+    }
+    if (document.querySelector("ytd-watch-flexy:is([theater], [fullscreen], [full-bleed-player])") && location.pathname === "/watch") return;
+    document.querySelector("ytd-masthead[dark]")?.removeAttribute("dark");
   }
 
   function render() {
@@ -1655,6 +1679,35 @@
     void logo.offsetWidth;
     logo.style.transition = "";
   }
+  // The switch has another place in each look, so after a press YouTube's logo
+  // or the Home button can lie where it was, and a second press there left
+  // the page (seen on real YouTube, 2026-12-24). As long as the pointer hasn't
+  // moved, another click is still meant for the switch.
+  let pressedAt = null;
+  const awayFrom = (e) => Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) > 6;
+  function pressSwitch(e) {
+    // The click at the end of the knob's travel plays only after a click,
+    // not when a page opens (home.css).
+    document.getElementById(BUTTON_ID)?.classList.add("byt-moved");
+    pressedAt = e.detail ? { x: e.clientX, y: e.clientY, t: Date.now() } : null; // not from the keyboard
+    measureLogo();
+    toggleSprout();
+  }
+  window.addEventListener("pointermove", (e) => pressedAt && awayFrom(e) && (pressedAt = null), { capture: true, passive: true });
+  window.addEventListener(
+    "click",
+    (e) => {
+      if (!pressedAt || !e.detail || e.button || e.target.closest?.(`#${BUTTON_ID}`)) return;
+      if (awayFrom(e) || Date.now() - pressedAt.t > 5000) {
+        pressedAt = null;
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      pressSwitch(e);
+    },
+    true
+  );
   function ensureButton() {
     const start = document.querySelector("ytd-masthead #start");
     if (!start) return;
@@ -1667,11 +1720,7 @@
           id: BUTTON_ID,
           onclick: (e) => {
             e.preventDefault();
-            // The click at the end of the knob's travel plays only after a
-            // click, not when a page opens (home.css).
-            e.currentTarget.classList.add("byt-moved");
-            measureLogo();
-            toggleSprout();
+            pressSwitch(e);
           },
         },
         // A switch whose knob is the Sprout mark (Tom, 2026-12-24): off,

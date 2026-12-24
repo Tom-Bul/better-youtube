@@ -101,7 +101,7 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
     // Long rests (a minute after an error) don't keep the test run open.
     setTimeout: (f, ms) => (ms > 5000 ? setTimeout(f, ms).unref() : setTimeout(f, ms)),
     browser: {
-      ...(saved ? { downloads: { download: async (o) => saved.push(o.filename) } } : {}),
+      ...(saved ? { downloads: Array.isArray(saved) ? downloadsOf(saved) : saved } : {}),
       storage: { local: area(local), sync: area(sync) },
       runtime: {
         getURL: (p) => p,
@@ -116,6 +116,43 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
   }
   const send = (type, ...videos) => listener({ type, videos }, { tab: { id: 1 } });
   return { send, calls, toYouTube, formats, local, sync, reviewOrder, listener: (...a) => listener(...a) };
+}
+
+// Saves every file at once, whole.
+function downloadsOf(saved) {
+  return {
+    download: async (o) => saved.push(o.filename),
+    search: async ({ id }) => [{ id, state: "complete", exists: true, fileSize: -1 }],
+  };
+}
+// Firefox's own way with "overwrite": the file is replaced only at the end,
+// two downloads to one place use one ".part" file, and one that fails takes
+// the file that was there with it.
+function firefoxDownloads(disk, { fails = () => false, ms = 5 } = {}) {
+  const all = [];
+  const parts = new Set();
+  return {
+    all,
+    download: async ({ url, filename }) => {
+      const d = { id: all.length + 1, filename, state: "in_progress", fileSize: -1, exists: false };
+      all.push(d);
+      const nth = all.filter((x) => x.filename === filename).length;
+      (async () => {
+        const size = (await (await require("node:buffer").resolveObjectURL(url)).arrayBuffer()).byteLength;
+        parts.add(filename);
+        await sleep(ms);
+        if (!parts.delete(filename) || fails(filename, nth)) {
+          delete disk[filename];
+          Object.assign(d, { state: "interrupted", error: "FILE_FAILED" });
+        } else {
+          disk[filename] = size;
+          Object.assign(d, { state: "complete", fileSize: size, exists: true });
+        }
+      })();
+      return d.id;
+    },
+    search: async ({ id }) => all.filter((d) => d.id === id).map((d) => ({ ...d })),
+  };
 }
 
 const video = (id) => ({ id, title: `Thing ${id}`, channel: `Channel ${id}` });
@@ -745,6 +782,44 @@ test("after a fresh start the good backup file is left alone, even after the bac
   assert.ok(res.ok, JSON.stringify(res));
   assert.ok(saved.includes("better-youtube/backup.json"), saved.join());
   assert.strictEqual(local.backupMainOk, true);
+});
+
+const DAY_FILE = () => `better-youtube/backups/backup-${new Date().toISOString().slice(0, 10)}.json`;
+const MAIN_FILE = "better-youtube/backup.json";
+const withLibrary = () => ({ "lib:a": { id: "a", title: "A" }, backupMainOk: true });
+
+test("two backups at the same moment leave both files", async () => {
+  const disk = {};
+  const app = start({ local: withLibrary(), saved: firefoxDownloads(disk) });
+  const all = await Promise.all([1, 2, 3].map(() => app.listener({ type: "backup" }, {})));
+  assert.ok(all.every((r) => r.ok), JSON.stringify(all));
+  assert.deepStrictEqual(Object.keys(disk).sort(), [MAIN_FILE, DAY_FILE()].sort());
+});
+
+test("a backup that fails leaves the main file alone and says so", async () => {
+  const disk = { [MAIN_FILE]: 123 };
+  const local = withLibrary();
+  const app = start({ local, saved: firefoxDownloads(disk, { fails: () => true }) });
+  const res = await app.listener({ type: "backup" }, {});
+  assert.strictEqual(res.ok, false);
+  assert.strictEqual(disk[MAIN_FILE], 123);
+  assert.ok(!local.lastBackup);
+  assert.strictEqual(local.backupUnfinished.failed, true);
+  assert.strictEqual((await app.listener({ type: "install" }, {})).backupFailed, true);
+});
+
+test("a main file that fails once is written again; twice, and the dated copy is there", async () => {
+  const once = {};
+  let app = start({ local: withLibrary(), saved: firefoxDownloads(once, { fails: (f, nth) => f === MAIN_FILE && nth === 1 }) });
+  assert.ok((await app.listener({ type: "backup" }, {})).ok);
+  assert.deepStrictEqual(Object.keys(once).sort(), [MAIN_FILE, DAY_FILE()].sort());
+  const twice = {};
+  const local = withLibrary();
+  app = start({ local, saved: firefoxDownloads(twice, { fails: (f) => f === MAIN_FILE }) });
+  const res = await app.listener({ type: "backup" }, {});
+  assert.strictEqual(res.ok, false);
+  assert.deepStrictEqual([...res.saved], [DAY_FILE()]);
+  assert.deepStrictEqual(Object.keys(twice), [DAY_FILE()]);
 });
 
 const SCOUT = "gemma4:e2b-it-qat";

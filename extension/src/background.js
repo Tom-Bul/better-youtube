@@ -2145,9 +2145,10 @@ const marksRestored = restoreMarks().catch((e) => console.warn("restore marks", 
 const BACKUP_DIR = "better-youtube";
 const backupFiles = (label, day) => {
   const who = label ? `-${label}` : "";
+  // The dated copy first, see makeBackup.
   return {
-    main: [`${BACKUP_DIR}/backup${who}.json`, `${BACKUP_DIR}/backups/backup${who}-${day}.json`],
-    newStart: [`${BACKUP_DIR}/backup-new-start${who}-${day}.json`],
+    main: [`${BACKUP_DIR}/backups/backup${who}-${day}.json`, `${BACKUP_DIR}/backup${who}.json`],
+    newStart: [`${BACKUP_DIR}/backups/backup-new-start${who}-${day}.json`, `${BACKUP_DIR}/backup-new-start${who}-${day}.json`],
   };
 };
 const BACKUP_EVERY_MS = 12 * 3600 * 1000;
@@ -2165,13 +2166,48 @@ if (browser.runtime.onInstalled) {
   });
 }
 
-async function backup(reason = "scheduled") {
+// One at a time. Two at the same moment wrote to the same files, and one of
+// Tom's two backup files was gone afterwards (2026-12-24): Firefox deletes
+// the file a download was to replace when that download fails.
+let backupTurn = Promise.resolve();
+function backup(reason = "scheduled") {
+  const job = () =>
+    makeBackup(reason).catch((e) => {
+      log({ type: "error", kind: "backup", error: String((e && e.message) || e) });
+      return { ok: false, error: String((e && e.message) || e) };
+    });
+  return (backupTurn = backupTurn.then(job));
+}
+// Switching account restarts the background: let a running backup finish.
+BYT_ACCOUNT.busy = () => backupTurn;
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const FILE_WAIT_MS = 60000;
+// Saves one file and comes back only when it's there, whole.
+async function saveFile(url, size, filename) {
+  const id = await browser.downloads.download({ url, filename, conflictAction: "overwrite", saveAs: false });
+  for (const until = Date.now() + FILE_WAIT_MS; ; await pause(100)) {
+    const [file] = await browser.downloads.search({ id });
+    if (!file) throw new Error(`${filename}: the browser lost track of it`);
+    if (file.state === "interrupted") throw new Error(`${filename}: ${file.error || "stopped halfway"}`);
+    if (file.state === "complete") {
+      if (file.exists === false || (file.fileSize >= 0 && file.fileSize !== size)) throw new Error(`${filename}: not whole`);
+      return;
+    }
+    if (Date.now() > until) throw new Error(`${filename}: took too long`);
+  }
+}
+
+async function makeBackup(reason) {
   if (!browser.downloads || typeof URL.createObjectURL !== "function") return { ok: false, error: "no downloads" };
   const all = await store.get(null);
   const data = Object.fromEntries(Object.entries(all).filter(([k]) => keepInBackup(k)));
   const videos = Object.keys(data).filter((k) => k.startsWith(L.LIB)).length;
   const marks = Object.keys(data).filter((k) => k.startsWith("fb:")).length;
-  if (!videos && !marks) return { ok: false, error: "nothing to back up" };
+  if (!videos && !marks) {
+    if (all.backupUnfinished) await store.remove("backupUnfinished");
+    return { ok: false, error: "nothing to back up" };
+  }
   // Never let a smaller library (after data was lost) overwrite a good
   // backup: then it goes to a separate file. A dated copy is also kept
   // for each day.
@@ -2186,19 +2222,36 @@ async function backup(reason = "scheduled") {
   const who = await BYT_ACCOUNT.info();
   const files = backupFiles(who.label, day)[shrunk ? "newStart" : "main"];
   const body = JSON.stringify({ app: "better-youtube", version: browser.runtime.getManifest().version, at: new Date().toISOString(), ...(who.signedIn ? { account: { key: who.key, label: who.label } } : {}), data });
-  const url = URL.createObjectURL(new Blob([body], { type: "application/json" }));
+  const blob = new Blob([body], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  // Replacing a file can lose the old one (see above), so they're replaced
+  // one after the other, the second only when the first is there, whole: at
+  // every moment one of them is good. Cut off halfway (the browser closed, a
+  // new version was loaded), it's made again at the next start.
+  const saved = [];
+  await store.set({ backupUnfinished: { at: Date.now() } });
   try {
     for (const filename of files) {
-      await browser.downloads.download({ url, filename, conflictAction: "overwrite", saveAs: false });
+      try {
+        await saveFile(url, blob.size, filename);
+      } catch (e) {
+        log({ type: "error", kind: "backup", error: `${String(e.message || e)}, trying once more` });
+        await pause(500);
+        await saveFile(url, blob.size, filename);
+      }
+      saved.push(filename);
     }
     await store.set({ lastBackup: Date.now(), ...(shrunk ? {} : { lastBackupVideos: videos, backupMainOk: true }) });
-    log({ type: "backup", reason, videos, marks, bytes: body.length, files });
+    await store.remove("backupUnfinished");
+    log({ type: "backup", reason, videos, marks, bytes: blob.size, files });
     return { ok: true, videos, marks, files };
   } catch (e) {
-    log({ type: "error", kind: "backup", error: String(e.message || e) });
-    return { ok: false, error: String(e.message || e) };
+    const error = String(e.message || e);
+    log({ type: "error", kind: "backup", error, saved });
+    await store.set({ backupUnfinished: { at: Date.now(), failed: true } });
+    return { ok: false, error, saved };
   } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    setTimeout(() => URL.revokeObjectURL(url), FILE_WAIT_MS);
   }
 }
 
@@ -2215,6 +2268,14 @@ store.get(null).then((all) => {
 async function backupIfDue() {
   const { lastBackup = 0 } = await store.get({ lastBackup: 0 });
   if (Date.now() - lastBackup > BACKUP_EVERY_MS) await backup();
+  else await finishBackup();
+}
+// One that was cut off is made again at once; one that failed (a full disk,
+// for example) after ten minutes at the earliest.
+async function finishBackup() {
+  await backupTurn;
+  const { backupUnfinished: cut = null } = await store.get({ backupUnfinished: null });
+  if (cut && (!cut.failed || Date.now() - cut.at > 10 * 60000)) await backup("cut off before");
 }
 let markBackupTimer = null;
 // Firefox stops the background soon after the last YouTube tab closes,
@@ -2230,12 +2291,17 @@ function backupSoon() {
   clearTimeout(markBackupTimer);
   markBackupTimer = setTimeout(runDueBackup, MARK_BACKUP_DELAY_MS);
 }
-async function runDueBackup() {
+// The timer and the alarm come at the same moment: one after the other, so
+// the second finds nothing due any more.
+let dueTurn = Promise.resolve();
+function runDueBackup() {
+  return (dueTurn = dueTurn.then(dueBackup, dueBackup));
+}
+async function dueBackup() {
   const { backupDueAt = 0 } = await store.get({ backupDueAt: 0 });
   if (!backupDueAt || Date.now() < backupDueAt - 1000) return;
-  await store.set({ backupDueAt: 0 });
-  const r = await backup("your marks");
-  if (!r.ok && r.error !== "nothing to back up") log({ type: "error", kind: "backup", error: r.error });
+  await store.set({ backupDueAt: 0, backupUnfinished: { at: Date.now() } });
+  await backup("your marks");
 }
 if (!globalThis.BYT_REVIEW_TIMING) {
   if (browser.alarms) {
@@ -2246,7 +2312,7 @@ if (!globalThis.BYT_REVIEW_TIMING) {
     });
   }
   // A backup that was due while the background was stopped runs now.
-  setTimeout(() => runDueBackup().catch(() => {}), 5000);
+  setTimeout(() => runDueBackup().then(finishBackup).catch(() => {}), 5000);
   setTimeout(() => backupIfDue().catch(() => {}), 2 * 60000);
 }
 
@@ -2409,9 +2475,10 @@ BYT_ACCOUNT.listen((msg, sender) => {
   if (msg && msg.type === "accountInfo") return BYT_ACCOUNT.info();
   if (msg && msg.type === "accountName") return BYT_ACCOUNT.setName(msg.name, msg.byHand).then(BYT_ACCOUNT.info);
   if (msg && msg.type === "install") {
-    return store.get({ install: null, lastBackup: 0 }).then(({ install, lastBackup }) => ({
+    return store.get({ install: null, lastBackup: 0, backupUnfinished: null }).then(({ install, lastBackup, backupUnfinished }) => ({
       ...(install || installInfo),
       lastBackup,
+      backupFailed: !!(backupUnfinished && backupUnfinished.failed),
     }));
   }
   if (msg && msg.type === "benchmark") {

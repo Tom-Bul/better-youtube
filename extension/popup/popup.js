@@ -270,7 +270,7 @@ browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
     }
     $("backupNow").disabled = false;
     $("backupNow").textContent = r && r.ok ? "Backed up" : "Didn't work";
-    if (r && r.ok) $("backupInfo").textContent = `Just now: ${r.videos} videos and ${r.marks} of your marks.`;
+    $("backupInfo").textContent = sayBackup(r);
   });
 
   $("accountName").addEventListener("change", async () => {
@@ -464,6 +464,15 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 });
 
+function sayBackup(r) {
+  if (r && r.ok) return `Just now: ${r.videos} videos and ${r.marks} of your marks.`;
+  if (r && r.error === "nothing to back up") return "There's nothing to back up yet.";
+  if (r && r.switching) return "Sprout was just changing accounts. Try again in a moment.";
+  // The dated copy is written first, so it can be there when the main file isn't.
+  if (r && r.saved && r.saved.length) return "Only half worked: today's copy is in Downloads/better-youtube/backups, but the main file couldn't be saved. Try again in a moment.";
+  return "The backup didn't work, so nothing new was saved. Check that your disk isn't full, then try again.";
+}
+
 // When the backup last ran, and a warning if this copy is temporary.
 async function showInstall() {
   let info = null;
@@ -474,9 +483,9 @@ async function showInstall() {
   }
   if (!info) return;
   $("temporary").hidden = !info.temporary;
-  if (info.lastBackup) {
-    $("backupInfo").textContent = `Last saved ${ago(info.lastBackup)} to Downloads/better-youtube.`;
-  }
+  const last = info.lastBackup ? `Last saved ${ago(info.lastBackup)} to Downloads/better-youtube.` : "";
+  if (info.backupFailed) $("backupInfo").textContent = `The last backup didn't work. Click "Back up now" to try again. ${last}`.trim();
+  else if (last) $("backupInfo").textContent = last;
 }
 const clockTime = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 function ago(t) {

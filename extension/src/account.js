@@ -243,7 +243,9 @@
     if (restarting) return;
     restarting = true;
     // A moment for what's being written, and for the answer to get out.
-    setTimeout(() => (root.BYT_RESTART ? root.BYT_RESTART() : location.reload()), 250);
+    // A backup being saved may finish first (background.js).
+    const go = () => (root.BYT_RESTART ? root.BYT_RESTART() : location.reload());
+    setTimeout(() => Promise.race([Promise.resolve(api.busy && api.busy()), sleep(4000)]).then(go, go), 250);
   }
 
   // ---------- On YouTube ----------

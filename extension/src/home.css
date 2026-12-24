@@ -954,10 +954,10 @@ html[dark] #byt-home-link:hover {
     padding: 0 !important;
     justify-content: center;
   }
-  ytd-masthead #end :is(button, a)[aria-label="Create"] .yt-spec-button-shape-next__icon {
+  ytd-masthead #end :is(button, a)[aria-label="Create"] :is(.yt-spec-button-shape-next__icon, [class*="ytSpecButtonShapeNextIcon"]) {
     margin: 0 !important;
   }
-  ytd-masthead #end :is(button, a)[aria-label="Create"] .yt-spec-button-shape-next__button-text-content {
+  ytd-masthead #end :is(button, a)[aria-label="Create"] :is(.yt-spec-button-shape-next__button-text-content, [class*="ytSpecButtonShapeNextButtonTextContent"]) {
     display: none;
   }
 }
@@ -1117,8 +1117,9 @@ html:is(.byt-myhome, .byt-watch) #byt-mypage {
   outline: 2px solid #6ee7a0;
   outline-offset: 1px;
 }
-/* A narrower window keeps the icons and drops the words. */
-@media (max-width: 1240px) {
+/* A narrower window keeps the icons and drops the words, for the search
+   box: at 1250 px it had 220 px left on real YouTube. */
+@media (max-width: 1360px) {
   #byt-island-nav .byt-home-tab {
     padding: 0 11px;
   }
@@ -1929,6 +1930,11 @@ html.byt-watch ytd-watch-flexy[default-layout] #columns {
    line, which shows as hard edges on the green (Tom, 2026-12-23): the
    Aurora glow takes its place. */
 html.byt-watch :is(#cinematics, #cinematics-container, #cinematics-full-bleed-container, [id*="cinematic"], [class*="cinematic"], [class*="Cinematic"]):not(:has(video)) {
+  display: none !important;
+}
+/* The same light, dark, left behind in YouTube's light theme after Sprout is
+   switched off (home.js, lightAgain). */
+html[data-byt-light]:not([dark]) :is(#cinematics, #cinematics-container, #cinematics-full-bleed-container, [id*="cinematic"], [class*="cinematic"], [class*="Cinematic"]):not(:has(video)) {
   display: none !important;
 }
 /* The player: softer corners and a shadow, nothing inside it. */
