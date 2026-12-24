@@ -652,7 +652,7 @@ html:is(.byt-myhome, .byt-watch) #frosted-glass {
   border: 0 !important;
 }
 html ytd-masthead #container {
-  transition: margin 0.45s var(--byt-spring), width 0.45s var(--byt-spring), height 0.45s var(--byt-spring), border-radius 0.45s var(--byt-spring), background-color 0.3s ease, box-shadow 0.3s ease;
+  transition: margin 0.45s var(--byt-spring), padding 0.45s var(--byt-spring), width 0.45s var(--byt-spring), height 0.45s var(--byt-spring), border-radius 0.45s var(--byt-spring), background-color 0.3s ease, box-shadow 0.3s ease;
 }
 html:is(.byt-myhome, .byt-watch) ytd-masthead #container {
   box-sizing: border-box;
@@ -672,8 +672,26 @@ html:is(.byt-myhome, .byt-watch).byt-island-small ytd-masthead #container {
   width: calc(100% - 160px) !important;
   height: 50px !important;
   margin: 6px 80px 0 !important;
+  padding: 0 5px 0 6px !important;
   border-radius: 25px;
   background: rgba(10, 28, 20, 0.78);
+}
+/* Both ends sit the same distance from the island's edge on every side,
+   so their rounded ends follow the island's (Tom, 2026-12-24: in the small
+   island the Sprout button had 8 px on the left but 3 px above and below).
+   Big island: 60 px tall, 44 px button, 8 px all round. Small island:
+   50 px tall, 38 px button, 6 px all round; at the other end the 5 px
+   padding gives YouTube's sign-in button 6 px and your picture 9 px, the
+   same as above and below them. */
+html:is(.byt-myhome, .byt-watch) #byt-mypage {
+  transition-property: transform, background-color, border-color, color, box-shadow, opacity, height, border-radius, margin;
+  transition-duration: 0.4s, 0.2s, 0.2s, 0.2s, 0.2s, 0.2s, 0.45s, 0.45s, 0.45s;
+  transition-timing-function: var(--byt-spring), ease, ease, ease, ease, ease, var(--byt-spring), var(--byt-spring), var(--byt-spring);
+}
+html:is(.byt-myhome, .byt-watch).byt-island-small #byt-mypage {
+  height: 38px;
+  border-radius: 19px;
+  margin-left: 0;
 }
 /* Inside it everything is the same glass family. */
 html:is(.byt-myhome, .byt-watch) ytd-masthead :is(.ytSearchboxComponentInputBox, ytd-searchbox #container) {
