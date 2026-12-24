@@ -1015,6 +1015,16 @@ test("fun that moved up is never hidden by a later look: it's fun again", async 
   assert.deepStrictEqual([v.goals.join(), v.themes.join(), v.fast], ["entertainment", "film", "think"]);
 });
 
+test("nor does it end lower than it was, when the closer look says plain fun or news", async () => {
+  for (const deepKind of ["fun:low", "news:low", "fun:mid"]) {
+    const local = { ...titled("a"), "s6:a": fun() };
+    start({ local, sync: { reviewOn: true }, tags: [{ name: SAGE_MODEL }], kind: "think:mid", deepKind });
+    await until(() => local["s6:a"].refined);
+    const v = local["s6:a"];
+    assert.deepStrictEqual([v.kind, v.score, v.quality, v.art, v.wasFun], ["light", 4, "mid", 1, undefined], deepKind);
+  }
+});
+
 test("the second look at fun never makes a video junk, music or news", async () => {
   for (const kind of ["junk:low", "news:high", "music:mid"]) {
     const local = { ...titled("a"), "s6:a": fun() };
@@ -1085,6 +1095,8 @@ test("Sage is found under the other names Ollama gives it", async () => {
   assert.strictEqual(await look({ name: "gemma4:e4b", size: 9.5 * GB }), "too big: gemma4:e4b");
   // Not Sage: Scout's own, other sizes, and one that runs in the cloud.
   assert.strictEqual(await look({ name: "gemma4:e2b", size: 4.6 * GB }, { name: "gemma4:12b", size: 7.7 * GB }, { name: "gemma4:cloud", size: 400 }), false);
+  assert.strictEqual(await look({ name: "gemma4:e4b-cloud", size: 400 }), false);
+  assert.strictEqual(await look({ name: "gemma4:latest", size: 400, remote_host: "https://ollama.com:443" }), false);
 });
 
 test("a video is checked by the Sage that's there, whatever its name", async () => {

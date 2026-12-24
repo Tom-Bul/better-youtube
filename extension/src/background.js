@@ -883,9 +883,10 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   }
   if (verdict.wasFun) result.wasFun = verdict.wasFun; // see artLook
   result = F.judged(result, video.title); // 10 needs Sage and Scout to agree
-  if (result.wasFun && result.kind === "junk") {
+  if (result.wasFun && !result.music && !F.GROWTH.includes(result.kind)) {
     // It was plain fun, and only this second chance brought it here: that
-    // must never end in hiding it. Fun again, and settled.
+    // must never end in hiding it, and a low "fun" hides it as well as junk
+    // does. What it was again, with its old score, and settled.
     const { wasFun, kind, quality, score, goals, themes, ...looked } = result;
     result = { ...wasFun, ...looked };
   }
@@ -1387,7 +1388,7 @@ const sameModelName = (want, have) =>
 const SAGE_NAMES = /^gemma4(:latest|:e4b(-[\w.-]+)?)?$/;
 const SAGE_MAX_BYTES = 8e9;
 function findReviewModel(models, want, scout) {
-  const named = models.map((m) => ({ name: String(m.name || m.model || ""), size: m.size || 0 }));
+  const named = models.filter((m) => !m.remote_host && !/cloud$/i.test(m.name || m.model || "")).map((m) => ({ name: String(m.name || m.model || ""), size: m.size || 0 }));
   const low = (n) => n.toLowerCase();
   const exact = named.find((m) => sameModelName(want, m.name)) || named.find((m) => sameModelName(low(want), low(m.name)));
   if (exact || want !== F.DEFAULT_REVIEW_MODEL) return { found: exact };
