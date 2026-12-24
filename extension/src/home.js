@@ -1630,7 +1630,28 @@
     }
     return svg;
   }
-  let logoWidth = 0;
+  // YouTube's logo narrows away in step with the knob only if it starts from
+  // its real width, not from a guess (home.css). Measured at the click, when
+  // the logo has surely loaded, and let go again once it's back: kept, it
+  // could cut the logo off after the window changed.
+  let logoTimer = null;
+  function measureLogo() {
+    const html = document.documentElement;
+    clearTimeout(logoTimer);
+    if (html.matches(".byt-sprout-on, .byt-myhome, .byt-watch")) {
+      logoTimer = setTimeout(() => {
+        if (!html.matches(".byt-sprout-on")) html.style.removeProperty("--byt-logo-w");
+      }, 1500);
+      return;
+    }
+    const logo = document.querySelector("ytd-masthead #start ytd-topbar-logo-renderer");
+    const w = logo ? logo.getBoundingClientRect().width : 0;
+    if (!w || w > 400) return;
+    logo.style.transition = "none";
+    html.style.setProperty("--byt-logo-w", `${Math.ceil(w)}px`);
+    void logo.offsetWidth;
+    logo.style.transition = "";
+  }
   function ensureButton() {
     const start = document.querySelector("ytd-masthead #start");
     if (!start) return;
@@ -1646,6 +1667,7 @@
             // The click at the end of the knob's travel plays only after a
             // click, not when a page opens (home.css).
             e.currentTarget.classList.add("byt-moved");
+            measureLogo();
             toggleSprout();
           },
         },
@@ -1659,22 +1681,9 @@
       start.append(b);
     }
     const on = settingsReady ? settings.myHome : lastHome();
-    // YouTube's logo narrows away in step with the knob only if it starts
-    // from its real width, not from a guess (home.css). Measured while it
-    // shows; the widest seen, as YouTube's logo is narrower in a narrow
-    // window.
-    const html = document.documentElement;
-    const logo = start.querySelector("ytd-topbar-logo-renderer");
-    if (logo && !html.matches(".byt-sprout-on, .byt-myhome, .byt-watch")) {
-      const w = logo.getBoundingClientRect().width;
-      if (w > logoWidth && w < 400) {
-        logoWidth = w;
-        html.style.setProperty("--byt-logo-w", `${Math.ceil(w) + 8}px`);
-      }
-    }
     // On, Sprout's name takes the place of YouTube's logo on every page
     // (Tom, 2026-12-24); off, YouTube's logo is back (home.css).
-    html.classList.toggle("byt-sprout-on", !!on);
+    document.documentElement.classList.toggle("byt-sprout-on", !!on);
     b.classList.toggle("on", on);
     b.setAttribute("role", "switch");
     b.setAttribute("aria-checked", on ? "true" : "false");

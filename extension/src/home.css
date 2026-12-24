@@ -930,8 +930,11 @@ html[dark] #byt-home-link:hover {
   ytd-masthead #center :is(yt-searchbox, ytd-searchbox) {
     margin-left: 16px !important;
   }
+  /* Only as wide as what's in it, but never narrower: it would spill over
+     the music switch. */
   ytd-masthead #container > #end {
-    min-width: 0 !important;
+    min-width: min-content !important;
+    flex-shrink: 0 !important;
   }
   #byt-mypage {
     margin-left: 8px;
@@ -1882,6 +1885,11 @@ html.byt-music-only #byt-home .byt-home-timeby-menu button.on {
     margin-left: 0;
     padding-left: 0;
     border-left: 0;
+  }
+  /* Its button is on the left edge now: open to the right. */
+  .byt-home-switches .byt-home-timeby-menu {
+    right: auto;
+    left: 0;
   }
 }
 
