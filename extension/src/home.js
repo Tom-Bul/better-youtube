@@ -1695,9 +1695,10 @@
     const put = (name, value) => {
       if (b.style.getPropertyValue(name) !== value) b.style.setProperty(name, value);
     };
-    put("--byt-like-h", `${Math.round(l.height)}px`);
-    put("--byt-like-x", `${Math.round(l.left - all.right) - 8}px`);
-    put("--byt-like-y", `${Math.round(l.top - all.top)}px`);
+    const px = (n) => `${Math.round(n * 100) / 100}px`; // YouTube's row can sit on half pixels
+    put("--byt-like-h", px(l.height));
+    put("--byt-like-x", px(l.left - all.right - 8));
+    put("--byt-like-y", px(l.top - all.top));
   }
   // YouTube counts its buttons again when the window changes size.
   function rowChanged() {
