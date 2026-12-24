@@ -505,7 +505,7 @@
             onclick: () => {
               const filter = musicOnly() ? "all" : SHELVES.some((s) => s.key === def.key) ? def.key : "all";
               Object.assign(state, { view: "library", filter, shown: PAGE });
-              render();
+              renderTop();
             },
           },
           `Show all ${list.length}`
@@ -592,7 +592,7 @@
     const set = (patch) => {
       Object.assign(state, patch, { shown: PAGE });
       saveState();
-      render();
+      renderTop();
     };
     const pickKind = (k) => set({ mkind: state.mkind === k ? "" : k });
     const pickArtist = (a) => set({ artist: state.artist === a ? "" : a });
@@ -657,7 +657,7 @@
               if (now === x.key) return;
               Object.assign(state, { since: x.key, shown: PAGE });
               saveState();
-              render();
+              renderTop();
             },
           },
           x.label
@@ -714,7 +714,7 @@
                 if (now === x.key) return;
                 Object.assign(state, { timeBy: x.key, shown: PAGE });
                 saveState();
-                render();
+                renderTop();
               },
             },
             x.label,
@@ -759,12 +759,12 @@
       Object.assign(state, { goal: state.goal === theme ? "" : theme, sub: "", shown: PAGE });
       allSubs = false;
       saveState();
-      render();
+      renderTop();
     };
     const pickSub = (theme) => {
       Object.assign(state, { sub: state.sub === theme ? "" : theme, shown: PAGE });
       saveState();
-      render();
+      renderTop();
     };
     // The goal you picked opens a second row: its specific themes.
     // Themes with a single video stay saved but only show once a second
@@ -975,7 +975,7 @@
           onclick: () => {
             Object.assign(state, { since: w.key, shown: PAGE });
             saveState();
-            render();
+            renderTop();
           },
         },
         w.key === "any" ? "Show any time" : `Show ${w.key === "today" ? "today" : w.words} instead`
@@ -1133,7 +1133,8 @@
     const update = (patch) => {
       Object.assign(state, patch, { shown: PAGE });
       saveState();
-      render();
+      if (Object.keys(patch).length) renderTop();
+      else render(); // typing in the search box
     };
     const search = h("input", {
       type: "search",
@@ -1302,7 +1303,7 @@
       saveState();
       if (source === "everyone") await loadShared(false);
       useSource();
-      render();
+      renderTop();
     };
     const btn = (source, label, paths) =>
       h(
@@ -1337,6 +1338,7 @@
       saveState();
       const logo = document.querySelector("ytd-masthead ytd-topbar-logo-renderer a#logo, ytd-masthead a#logo");
       const from = watchId();
+      topSoon = true;
       if (!logo) return location.assign("/");
       logo.click();
       // YouTube didn't take it: load the page. Not once it has started to go:
@@ -1349,14 +1351,13 @@
       for (const type of ["yt-navigate-start", "yt-navigate-finish"]) document.addEventListener(type, gone, { once: true });
       return;
     }
-    if (state.source === source && state.view === view) return;
+    if (state.source === source && state.view === view) return toTop();
     const newSource = state.source !== source;
     Object.assign(state, { source, view }, newSource ? { goal: "", sub: "", shown: PAGE } : {});
     saveState();
     if (newSource && source === "everyone") await loadShared(false);
     if (newSource) useSource();
-    render();
-    window.scrollTo(0, 0);
+    renderTop();
   }
   function islandNav() {
     const start = document.querySelector("ytd-masthead #start");
@@ -1421,6 +1422,20 @@
     return location.pathname === "/" && settings.myHome;
   }
 
+  // Buttons that change what the page shows take you to its top (Tom,
+  // 2026-12-24). Buttons on one video, "more" buttons and the search box
+  // leave you where you are. Again in the next frame: ai-content.js holds the
+  // cards on screen still when the music switch moves.
+  function toTop() {
+    window.scrollTo(0, 0);
+    requestAnimationFrame(() => window.scrollTo(0, 0));
+  }
+  function renderTop() {
+    render();
+    toTop();
+  }
+  let topSoon = false; // on the way from a video to your page
+
   // Both of Sprout's pages are dark. With YouTube's light theme its own text
   // and icons there would stay black on dark green, so YouTube's dark theme
   // is on for as long as you're on one of them.
@@ -1479,9 +1494,14 @@
   }
 
   async function show(force) {
-    if (!onHome()) return render();
+    if (!onHome()) {
+      topSoon = false;
+      return render();
+    }
     await load(force);
     render();
+    if (topSoon) toTop();
+    topSoon = false;
     if (document.getElementById(ROOT_ID)) requestAnimationFrame(bootDone);
   }
 
@@ -1523,8 +1543,7 @@
             // Already on it: the button switches back to YouTube's own home.
             if (document.getElementById(ROOT_ID)) {
               state.feedOnly = true;
-              render();
-              window.scrollTo(0, 0);
+              renderTop();
               return;
             }
             // From a video: the same way as the island's other buttons.
@@ -1538,7 +1557,7 @@
             if (location.pathname !== "/") location.assign("/");
             else {
               await show(true);
-              window.scrollTo(0, 0);
+              toTop();
             }
           },
         },
@@ -1955,6 +1974,8 @@
     settings = { ...settings, musicMode: key };
     syncMusic();
     if (document.getElementById(ROOT_ID)) render();
+    // Beside a video only Up next changes: you may be reading the comments.
+    if (location.pathname !== "/watch") toTop();
     await browser.storage.sync.set({ musicMode: key });
   }
   function ensureMusicSwitch() {
