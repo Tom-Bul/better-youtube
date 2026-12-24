@@ -1687,22 +1687,41 @@ html[data-byt-tight] #byt-watch-badge:is(:hover, :focus-within, :has(> .byt-menu
   visibility: hidden;
   transition: visibility 0s 0.12s;
 }
-/* The narrowest windows: only the score. Pointing at it opens the badge to
-   the left, over whatever is there, so YouTube's buttons stay put. */
-html.byt-show-scores[data-byt-tight="2"] #byt-watch-badge:not(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge {
+/* The narrowest windows: only the score, and a click on it opens the ⋯ menu.
+   There is no room for − and +: opening to the left would cover Subscribe
+   (The Designer, 2026-12-24). The ⋯ button lies unseen over the score. */
+html.byt-show-scores[data-byt-tight="2"] #byt-watch-badge > .byt-badge {
   justify-content: center;
   width: 42px;
   min-width: 0;
   padding: 0;
+  cursor: pointer;
 }
-html[data-byt-tight="2"] #byt-watch-badge:not(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge > :is(.byt-badge-mark, .byt-badge-icon:has(+ .byt-badge-score .byt-badge-num), .byt-badge-score:not(:has(.byt-badge-num))) {
+html[data-byt-tight="2"] #byt-watch-badge > .byt-badge > :is(.byt-badge-mark, .byt-badge-icon:has(+ .byt-badge-score .byt-badge-num), .byt-badge-score:not(:has(.byt-badge-num))) {
   display: none;
 }
-html[data-byt-tight="2"] #byt-watch-badge:not(:hover, :focus-within, :has(> .byt-menu)) .byt-badge-score {
+html[data-byt-tight="2"] #byt-watch-badge > .byt-badge > :is(.byt-badge-score, .byt-badge-icon) {
   padding: 0;
+  visibility: visible !important;
 }
-html.byt-show-scores[data-byt-tight="2"] #byt-watch-badge:is(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge {
-  background: #26332c;
+html[data-byt-tight="2"] #byt-watch-badge > .byt-badge .byt-badge-num {
+  transform: none !important;
+}
+html[data-byt-tight="2"] #byt-watch-badge > .byt-badge .byt-badge-votes {
+  inset: 0;
+  padding: 0;
+  visibility: visible;
+}
+html[data-byt-tight="2"] #byt-watch-badge .byt-badge-votes button:not([data-act="more"]) {
+  display: none;
+}
+html[data-byt-tight="2"] #byt-watch-badge .byt-badge-votes button[data-act="more"] {
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+html[data-byt-tight="2"] #byt-watch-badge:focus-within > .byt-badge {
+  outline: 2px solid #6fd3a2;
 }
 /* Description: a glass card. */
 html.byt-watch ytd-watch-metadata #description {
