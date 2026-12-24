@@ -8,6 +8,7 @@
   let current = null; // { id, lastTime, played, sentOpen }
   let timer = null;
   let first = null;
+  let before = ""; // the title the page showed before this video
 
   const videoId = () => (location.pathname === "/watch" ? new URLSearchParams(location.search).get("v") : null);
   const player = () => document.querySelector("#movie_player");
@@ -17,16 +18,24 @@
     return !!(p && (p.classList.contains("ad-showing") || p.classList.contains("ad-interrupting")));
   };
 
+  const shownTitle = () =>
+    (
+      (document.querySelector("ytd-watch-metadata h1, h1.ytd-watch-metadata") || {}).textContent ||
+      document.title.replace(/^\(\d+\) /, "").replace(/( - |^)YouTube$/, "")
+    ).trim();
+
   // Nothing while the page still shows (or already shows) another video:
-  // its title would be saved, and scored, as this one's.
-  function pageInfo(id) {
+  // its title would be saved, and scored, as this one's. On a slow line the
+  // page can know the new video before its title changes, so the title from
+  // before counts only when it's still there after a while.
+  const SAME_TITLE_MS = 20000;
+  function pageInfo({ id, at }) {
     const flexy = document.querySelector("ytd-watch-flexy[video-id]");
     if (videoId() !== id || (flexy && flexy.getAttribute("video-id") !== id)) return { title: "", channel: "" };
-    const title =
-      (document.querySelector("ytd-watch-metadata h1, h1.ytd-watch-metadata") || {}).textContent ||
-      document.title.replace(/^\(\d+\) /, "").replace(/( - |^)YouTube$/, "");
+    const title = shownTitle();
+    if (title && title === before && Date.now() - at < SAME_TITLE_MS) return { title: "", channel: "" };
     const channel = (document.querySelector("ytd-watch-metadata #owner #channel-name a, #owner #channel-name a") || {}).textContent || "";
-    return { title: (title || "").trim(), channel: channel.trim() };
+    return { title, channel: channel.trim() };
   }
 
   function send(report) {
@@ -45,7 +54,7 @@
     if (!current.sentOpen) {
       // Wait until the page shows this video's title, so a direct link
       // can still go into the library.
-      const info = pageInfo(current.id);
+      const info = pageInfo(current);
       if (!info.title && !final) return;
       Object.assign(report, info, { opened: true });
       if (report.duration) {
@@ -53,6 +62,7 @@
         report.durationText = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
       }
       current.sentOpen = true;
+      if (info.title) before = info.title;
     }
     if (report.opened || report.played || report.pos !== undefined) send(report);
   }
@@ -73,7 +83,7 @@
     const id = videoId();
     if (current && current.id === id) return;
     flush(true);
-    current = id ? { id, lastTime: null, played: 0, sentOpen: false } : null;
+    current = id ? { id, at: Date.now(), lastTime: null, played: 0, sentOpen: false } : null;
     clearInterval(timer);
     clearTimeout(first);
     if (!current) return;
@@ -83,7 +93,13 @@
 
   document.addEventListener("timeupdate", onTime, true);
   document.addEventListener("seeking", () => current && (current.lastTime = null), true);
-  document.addEventListener("yt-navigate-finish", start);
+  // Not on the first load: there the title is already this video's own.
+  let arrived = false;
+  document.addEventListener("yt-navigate-start", () => arrived && (before = shownTitle()));
+  document.addEventListener("yt-navigate-finish", () => {
+    arrived = true;
+    start();
+  });
   document.addEventListener("visibilitychange", () => document.hidden && flush(false));
   window.addEventListener("pagehide", () => flush(true));
   start();
