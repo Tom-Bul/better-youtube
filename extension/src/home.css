@@ -353,7 +353,11 @@ html.byt-myhome #byt-calm-home {
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.22), inset 0 0 0 1px rgba(0, 0, 0, 0.08), 0 1px 0 rgba(255, 255, 255, 0.7);
   color: var(--byt-text);
   cursor: pointer;
-  transition: background-color 0.2s ease, box-shadow 0.2s ease, margin 0.5s var(--byt-spring), padding 0.5s var(--byt-spring), height 0.45s var(--byt-spring), transform 0.4s var(--byt-spring);
+  /* A hard switch (Tom, 2026-12-24: "it's should be hard material that
+     switches without squizing"): everything on it moves with a quick start
+     and a firm stop, never a bounce. */
+  --byt-firm: cubic-bezier(0.25, 1, 0.5, 1);
+  transition: background-color 0.2s ease, box-shadow 0.2s ease, margin 0.35s var(--byt-firm), padding 0.35s var(--byt-firm), height 0.35s var(--byt-firm);
 }
 #byt-mypage:hover {
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.1));
@@ -369,15 +373,34 @@ html[dark] #byt-mypage:hover {
 #byt-mypage:active {
   transform: none;
 }
-#byt-mypage.on,
-html[dark] #byt-mypage.on {
-  background: linear-gradient(180deg, #23644a, #2f8662);
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(0, 0, 0, 0.12), 0 1px 0 rgba(255, 255, 255, 0.1);
+#byt-mypage.on {
   color: #fff;
 }
-#byt-mypage.on:hover,
-html[dark] #byt-mypage.on:hover {
-  background: linear-gradient(180deg, #205c44, #2b7b5a);
+/* Turning it on, the green fills the track from the left behind the knob
+   as it slides over; turning it off, it drains back (Tom, 2026-12-24: "add
+   some nice animations"). The fill has its own sunk-in shading. */
+#byt-mypage {
+  position: relative;
+  isolation: isolate;
+}
+#byt-mypage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(180deg, #23644a, #2f8662);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  clip-path: inset(0 100% 0 0 round 999px);
+  opacity: 0;
+  transition: clip-path 0.32s var(--byt-firm), opacity 0.2s ease, filter 0.2s ease;
+}
+#byt-mypage.on::before {
+  clip-path: inset(0 0 0 0 round 999px);
+  opacity: 1;
+}
+#byt-mypage.on:hover::before {
+  filter: brightness(0.9);
 }
 #byt-mypage .byt-mypage-word {
   text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
@@ -392,16 +415,48 @@ html[dark] #byt-mypage.on:hover {
   background: linear-gradient(180deg, #ffffff 0%, #f1f4f2 55%, #dfe5e1 100%);
   color: #8b948f;
   box-shadow: 0 2px 3px rgba(0, 0, 0, 0.35), 0 4px 8px rgba(0, 0, 0, 0.18), inset 0 1px 0 #fff, inset 0 -2px 2px rgba(0, 0, 0, 0.1);
-  transition: width 0.45s var(--byt-spring), height 0.45s var(--byt-spring), color 0.2s ease, transform 0.4s var(--byt-spring), box-shadow 0.2s ease;
+  transition: width 0.35s var(--byt-firm), height 0.35s var(--byt-firm), color 0.3s ease, box-shadow 0.12s ease;
 }
+/* Pressed: the knob keeps its size; only its shadow tightens, as if pushed
+   down into the track. */
 #byt-mypage:active .byt-mypage-knob {
-  transform: translateY(1px) scale(0.93);
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.35), inset 0 1px 0 #fff, inset 0 -1px 1px rgba(0, 0, 0, 0.1);
-  transition-duration: 0.45s, 0.45s, 0.2s, 0.08s, 0.08s;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.4), inset 0 1px 0 #fff, inset 0 -1px 1px rgba(0, 0, 0, 0.12), inset 0 1px 3px rgba(0, 0, 0, 0.12);
 }
-/* The leaf is pressed into the knob. */
+/* The leaf is pressed into the knob. Off, it's a closed bud: the stem a
+   little shorter, both leaves folded up against it. On, it grows and
+   unfolds, stem first, then one leaf and the other, calmly, no bounce. */
 #byt-mypage .byt-mypage-knob svg {
+  overflow: visible;
   filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.9));
+}
+#byt-mypage .byt-mypage-knob path {
+  transform-box: fill-box;
+  transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+#byt-mypage .byt-mypage-knob path:nth-of-type(1) {
+  transform-origin: 50% 100%;
+  transform: scaleY(0.86);
+}
+#byt-mypage .byt-mypage-knob path:nth-of-type(2) {
+  transform-origin: 0% 100%;
+  transform: rotate(-20deg) scale(0.8);
+}
+#byt-mypage .byt-mypage-knob path:nth-of-type(3) {
+  transform-origin: 100% 100%;
+  transform: rotate(20deg) scale(0.8);
+}
+#byt-mypage.on .byt-mypage-knob path {
+  transform: none;
+}
+#byt-mypage.on .byt-mypage-knob path:nth-of-type(2) {
+  transition-delay: 0.1s;
+}
+#byt-mypage.on .byt-mypage-knob path:nth-of-type(3) {
+  transition-delay: 0.17s;
+}
+/* The page's own colour eases over with it. */
+html body {
+  transition: background-color 0.45s ease;
 }
 #byt-mypage.on .byt-mypage-knob {
   color: #2e7d5b;
@@ -607,6 +662,10 @@ ytd-masthead #end :is(ytd-button-renderer, ytd-topbar-menu-button-renderer):has(
   max-width: 220px;
   transition: max-width 0.5s var(--byt-spring), opacity 0.25s ease, transform 0.5s var(--byt-spring), margin 0.5s var(--byt-spring);
 }
+/* YouTube's logo and Sprout's change places calmly, in step with the switch. */
+ytd-masthead #start ytd-topbar-logo-renderer {
+  transition: max-width 0.35s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.2s ease, transform 0.35s cubic-bezier(0.25, 1, 0.5, 1), margin 0.35s cubic-bezier(0.25, 1, 0.5, 1);
+}
 html:is(.byt-myhome, .byt-watch) ytd-masthead #start #guide-button,
 html:is(.byt-myhome, .byt-watch, .byt-sprout-on) ytd-masthead #start ytd-topbar-logo-renderer,
 html:is(.byt-myhome, .byt-watch) ytd-masthead #voice-search-button,
@@ -648,7 +707,7 @@ html:is(.byt-myhome, .byt-watch) ytd-app ytd-page-manager {
   white-space: nowrap;
   font: 700 1.8rem/1 "Roboto", "Arial", sans-serif;
   letter-spacing: -0.3px;
-  transition: max-width 0.55s var(--byt-spring), opacity 0.3s ease 0.08s, margin 0.55s var(--byt-spring);
+  transition: max-width 0.35s var(--byt-firm, ease-out), opacity 0.25s ease 0.05s, margin 0.35s var(--byt-firm, ease-out);
 }
 #byt-mypage.on .byt-mypage-word {
   max-width: 22px;
@@ -725,9 +784,13 @@ html:is(.byt-myhome, .byt-watch) #byt-mypage .byt-mypage-word {
   ytd-mini-guide-renderer,
   ytd-page-manager,
   #byt-mypage,
+  #byt-mypage::before,
   .byt-mypage-knob,
-  .byt-mypage-word {
+  .byt-mypage-knob path,
+  .byt-mypage-word,
+  html body {
     transition: none !important;
+    animation: none !important;
   }
 }
 
