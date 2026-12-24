@@ -664,15 +664,16 @@ let lastError = null;
 // The video's own page has what the card doesn't: the full description,
 // the uploader's tags and YouTube's category. A full check is one more,
 // slower look at the video with its thumbnail (read by the model's vision),
-// one video at a time in the background. The page is opened, with your
-// normal YouTube session, only when it could change the result.
+// one video at a time in the background. The page is opened only when it
+// could change the result, and signed out: YouTube shouldn't take Sprout's
+// lookups for yours (Tom asked, 2026-12-24).
 const FETCH_TIMEOUT_MS = 8000;
-async function fetchWithTimeout(url, { signal, ...init } = {}) {
+async function fetchWithTimeout(url, { signal, anyStatus = false, ...init } = {}) {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(url, { ...init, signal: eitherSignal(abort.signal, signal) });
-    return res.ok ? res : null;
+    return res.ok || anyStatus ? res : null;
   } catch (e) {
     return null;
   } finally {
@@ -681,37 +682,54 @@ async function fetchWithTimeout(url, { signal, ...init } = {}) {
 }
 
 // Video pages opened in the background are limited per day, so Sprout
-// stays a light visitor (each is one ordinary page load, like opening the
-// video). The best candidates come first anyway: Sage takes the highest
-// scores first and full checks the videos about to be hidden. Past the
-// limit, checks still run on the card and the thumbnail.
+// stays a light visitor (each is one ordinary page load). The best
+// candidates come first anyway: Sage takes the highest scores first and
+// full checks the videos about to be hidden. Past the limit, checks still
+// run on the card and the thumbnail.
 const PAGE_FETCHES_PER_DAY = 150;
 let pageBudget = null; // { day, n }
 async function pagesLeft() {
   const day = new Date().toISOString().slice(0, 10);
   if (!pageBudget) pageBudget = (await store.get({ pageFetches: null })).pageFetches;
+  if (pageBudget && Date.now() < (pageBudget.restUntil || 0)) return 0;
   return !pageBudget || pageBudget.day !== day ? PAGE_FETCHES_PER_DAY : Math.max(0, PAGE_FETCHES_PER_DAY - pageBudget.n);
 }
 async function takePageFetch() {
   const day = new Date().toISOString().slice(0, 10);
   if (!pageBudget) pageBudget = (await store.get({ pageFetches: null })).pageFetches;
   if (!pageBudget || pageBudget.day !== day) pageBudget = { day, n: 0 };
-  if (pageBudget.n >= PAGE_FETCHES_PER_DAY) return false;
+  if (pageBudget.n >= PAGE_FETCHES_PER_DAY || Date.now() < (pageBudget.restUntil || 0)) return false;
   pageBudget.n++;
   if (pageBudget.n === PAGE_FETCHES_PER_DAY) log({ type: "page-limit", limit: PAGE_FETCHES_PER_DAY });
   store.set({ pageFetches: pageBudget });
   return true;
 }
 
+// Signed out, YouTube may one day answer with something else than the page (a
+// question, a check, another address). Sprout never goes around that: after
+// five in a row it leaves YouTube alone for two hours, and checks on the card
+// and thumbnail.
+const EMPTY_PAGES = 5;
+const PAGE_REST_MS = 2 * 3600000;
 async function fetchVideoPage(id, signal) {
   if (!(await takePageFetch())) return null;
   const res = await fetchWithTimeout(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`, {
-    credentials: "include",
+    credentials: "omit",
+    redirect: "manual", // a consent page is yours to answer, so it's never opened
+    anyStatus: true,
     signal,
   });
-  if (!res) return null;
-  const details = F.parseWatchPage(await res.text());
-  return details.description || details.category || details.tags.length ? details : null;
+  if (!res) return null; // offline, slow or cancelled: that says nothing about YouTube
+  const details = res.ok ? F.parseWatchPage(await res.text()) : null;
+  const useful = !!details && !!(details.description || details.category || details.tags.length);
+  pageBudget.empty = useful ? 0 : (pageBudget.empty || 0) + 1;
+  if (pageBudget.empty >= EMPTY_PAGES) {
+    pageBudget.empty = 0;
+    pageBudget.restUntil = Date.now() + PAGE_REST_MS;
+    log({ type: "page-rest", empty: EMPTY_PAGES });
+  }
+  store.set({ pageFetches: pageBudget });
+  return useful ? details : null;
 }
 
 // Transcripts aren't fetched any more: the caption link on a video's page

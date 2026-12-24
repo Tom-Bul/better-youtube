@@ -33,12 +33,13 @@ function area(store) {
 }
 
 // slow: which step of the full check takes long ("page", "transcript", "model").
-function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, refuse = null, cardKind = {}, says = null, marked = null, plainFails = false, plainWaits = null, plainMisses = 0 } = {}) {
+function start({ page = PAGE, local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, refuse = null, cardKind = {}, says = null, marked = null, plainFails = false, plainWaits = null, plainMisses = 0 } = {}) {
   const calls = [];
   const formats = [];
   const reviewOrder = [];
   let listener;
   const toYouTube = [];
+  const asked = []; // with your cookies ("include") or signed out ("omit")
   const fetch = async (url, init = {}) => {
     url = String(url);
     if (/youtube\.com|ytimg/.test(url)) toYouTube.push(url);
@@ -89,7 +90,10 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
     }
     if (url.includes("/watch?v=")) {
       await step("page");
-      return { ok: true, text: async () => PAGE };
+      asked.push(init.credentials);
+      if (page === "offline") throw new TypeError("NetworkError when attempting to fetch resource.");
+      if (page === "elsewhere") return { ok: false, status: 0, type: "opaqueredirect", text: async () => "" };
+      return { ok: true, text: async () => page };
     }
     if (url.includes("ytimg")) return { ok: true, arrayBuffer: async () => new ArrayBuffer(4) };
     if (url.includes("/api/tags") && tags) return { ok: true, json: async () => ({ models: tags }) };
@@ -115,7 +119,7 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
     vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
   }
   const send = (type, ...videos) => listener({ type, videos }, { tab: { id: 1 } });
-  return { send, calls, toYouTube, formats, local, sync, reviewOrder, listener: (...a) => listener(...a) };
+  return { send, calls, asked, toYouTube, formats, local, sync, reviewOrder, listener: (...a) => listener(...a) };
 }
 
 // Saves every file at once, whole.
@@ -1117,4 +1121,24 @@ test("Sage starts once it's downloaded, with no new videos on the page", async (
   assert.ok(!local["s6:r"].refined);
   assert.strictEqual((await app.listener({ type: "reviewStatus" }, {})).installed, true); // the pill asks now and then
   await until(() => local["s6:r"].refined);
+});
+
+test("video pages are read signed out, and left alone after five that say nothing", async () => {
+  const app = start({ deepKind: "junk:low" });
+  await app.send("classify", video("a"));
+  await until(() => app.asked.length);
+  assert.deepStrictEqual([...new Set(app.asked)], ["omit"]);
+
+  const seven = ["a", "b", "c", "d", "e", "f", "g"].map(video);
+  for (const page of ["<html>Before you continue</html>", "elsewhere", "offline"]) {
+    const none = start({ deepKind: "junk:low", page });
+    await none.send("classify", ...seven);
+    await until(() => Object.keys(none.local).filter((k) => /^s6:/.test(k) && none.local[k].deep).length === 7);
+    // No connection says nothing about YouTube, so it's no reason to rest.
+    assert.strictEqual(none.asked.length, page === "offline" ? 7 : 5, page);
+    if (page === "offline") assert.ok(!none.local.pageFetches.restUntil);
+    else assert.ok(none.local.pageFetches.restUntil > Date.now() + 3600000, page);
+    // Junk still needs the page: without one, the first look stays.
+    assert.strictEqual(none.local["s6:g"].kind, "light", page);
+  }
 });
