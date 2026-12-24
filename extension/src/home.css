@@ -1741,7 +1741,8 @@ html[data-byt-tight] #byt-watch-badge {
 html.byt-show-scores[data-byt-tight] #byt-watch-badge > .byt-badge {
   min-width: calc(2 * var(--byt-step) + 38px);
 }
-html[data-byt-tight] #byt-watch-badge .byt-badge-score:has(.byt-badge-num) {
+html[data-byt-tight] #byt-watch-badge .byt-badge-score:has(.byt-badge-num),
+html[data-byt-tight] #byt-watch-badge > .byt-badge[data-icon="music"] .byt-badge-score {
   font-size: 0;
 }
 html[data-byt-tight] #byt-watch-badge .byt-badge-num {
@@ -1763,6 +1764,16 @@ html[data-byt-tight="1"] #byt-watch-badge > .byt-badge .byt-badge-votes button[d
 html[data-byt-tight="1"] #byt-watch-badge > .byt-badge .byt-badge-votes button[data-act="more"]:is(:hover, :focus-visible) {
   background: transparent;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55);
+}
+/* Music has no score: no coin, and ⋯ shows itself where the score would be. */
+#byt-watch-badge > .byt-badge .byt-badge-votes[data-num=""]::before {
+  display: none;
+}
+html[data-byt-tight="1"] #byt-watch-badge > .byt-badge .byt-badge-votes[data-num=""] {
+  justify-content: space-between;
+}
+html[data-byt-tight="1"] #byt-watch-badge > .byt-badge .byt-badge-votes[data-num=""] button[data-act="more"] {
+  color: inherit;
 }
 /* The narrowest windows: only the score, and a click on it opens the ⋯ menu.
    There is no room for − and +: opening to the left would cover Subscribe

@@ -365,7 +365,9 @@
     // The score on its own, for the video page's − (score) + stepper.
     const num = textOf(badge).querySelector(".byt-badge-num");
     const votes = badge.querySelector(":scope > .byt-badge-votes");
-    if (votes) votes.dataset.num = num ? num.textContent : "";
+    // Without a category the words are "4/10"; music has no score.
+    const bare = !kindOf(v) && !isHidden(v) && typeof v.score === "number" ? String(v.score) : "";
+    if (votes) votes.dataset.num = num ? num.textContent : bare;
     badge.title = tooltip(v);
     badge.dataset.band = band(v);
     badge.dataset.quick = v.quick ? "1" : "";
