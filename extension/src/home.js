@@ -1343,20 +1343,21 @@
   const TILES = ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"];
   const HOUSE = ["M3.5 11 12 4l8.5 7", "M5.5 9.5V20h13V9.5", "M10 20v-5.5h4V20"];
   async function go(source, view) {
-    if (onWatch()) {
-      // From a video page: to your page, through YouTube's own way home
-      // (its logo link) so the page doesn't load again.
+    if (location.pathname !== "/") {
+      // From a video or any other page: to your page, through YouTube's own
+      // way home (its logo link, hidden but still there) so the page doesn't
+      // load again.
       Object.assign(state, { source, view, shown: PAGE }, state.source !== source ? { goal: "", sub: "" } : {});
       saveState();
       const logo = document.querySelector("ytd-masthead ytd-topbar-logo-renderer a#logo, ytd-masthead a#logo");
-      const from = watchId();
+      const from = location.href;
       topSoon = true;
       if (!logo) return location.assign("/");
       logo.click();
       // YouTube didn't take it: load the page. Not once it has started to go:
-      // coming straight back to the video would send you home again.
+      // coming straight back would send you home again.
       const late = setTimeout(() => {
-        if (onWatch() && watchId() === from) location.assign("/");
+        if (location.href === from) location.assign("/");
       }, 3000);
       const gone = () => clearTimeout(late);
       window.addEventListener("pagehide", gone, { once: true });
@@ -1596,13 +1597,39 @@
       start.append(b);
     }
     const on = settingsReady ? settings.myHome : lastHome();
+    // On, Sprout's name takes the place of YouTube's logo on every page
+    // (Tom, 2026-12-24); off, YouTube's logo is back (home.css).
+    document.documentElement.classList.toggle("byt-sprout-on", !!on);
     b.classList.toggle("on", on);
     b.setAttribute("role", "switch");
     b.setAttribute("aria-checked", on ? "true" : "false");
     b.removeAttribute("aria-pressed");
     b.setAttribute("aria-label", "Sprout's look");
     b.title = on ? "Sprout is on. Click for YouTube's own look." : "YouTube's own look. Click for Sprout.";
+    homeLink(on);
     islandNav();
+  }
+  // YouTube's logo was the way home. Where Sprout's name stands in for it
+  // and there's no island (search, channels and the rest), a Home button
+  // sits beside the switch. The Sprout page and videos have the island's.
+  const HOME_LINK = "byt-home-link";
+  function homeLink(on) {
+    const b = document.getElementById(BUTTON_ID);
+    let link = document.getElementById(HOME_LINK);
+    const want = on && b && location.pathname !== "/" && !onWatch();
+    if (!want) {
+      if (link) link.remove();
+      return;
+    }
+    if (!link) {
+      link = h(
+        "button",
+        { type: "button", id: HOME_LINK, title: "Your Sprout page", onclick: () => go(state.source === "everyone" && shareOk ? "everyone" : "mine", "home") },
+        icon(HOUSE),
+        h("span", null, "Home")
+      );
+    }
+    if (link.previousElementSibling !== b) b.after(link);
   }
 
   // ---------- Video page (Tom, 2026-12-23) ----------
