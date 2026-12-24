@@ -1616,6 +1616,7 @@
     }
     return svg;
   }
+  let logoWidth = 0;
   function ensureButton() {
     const start = document.querySelector("ytd-masthead #start");
     if (!start) return;
@@ -1628,6 +1629,9 @@
           id: BUTTON_ID,
           onclick: (e) => {
             e.preventDefault();
+            // The click at the end of the knob's travel plays only after a
+            // click, not when a page opens (home.css).
+            e.currentTarget.classList.add("byt-moved");
             toggleSprout();
           },
         },
@@ -1641,9 +1645,22 @@
       start.append(b);
     }
     const on = settingsReady ? settings.myHome : lastHome();
+    // YouTube's logo narrows away in step with the knob only if it starts
+    // from its real width, not from a guess (home.css). Measured while it
+    // shows; the widest seen, as YouTube's logo is narrower in a narrow
+    // window.
+    const html = document.documentElement;
+    const logo = start.querySelector("ytd-topbar-logo-renderer");
+    if (logo && !html.matches(".byt-sprout-on, .byt-myhome, .byt-watch")) {
+      const w = logo.getBoundingClientRect().width;
+      if (w > logoWidth && w < 400) {
+        logoWidth = w;
+        html.style.setProperty("--byt-logo-w", `${Math.ceil(w) + 8}px`);
+      }
+    }
     // On, Sprout's name takes the place of YouTube's logo on every page
     // (Tom, 2026-12-24); off, YouTube's logo is back (home.css).
-    document.documentElement.classList.toggle("byt-sprout-on", !!on);
+    html.classList.toggle("byt-sprout-on", !!on);
     b.classList.toggle("on", on);
     b.setAttribute("role", "switch");
     b.setAttribute("aria-checked", on ? "true" : "false");
