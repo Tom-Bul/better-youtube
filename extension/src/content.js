@@ -72,10 +72,20 @@
     setTimeout(() => input.focus(), 0);
   }
 
+  // The Shorts button above search results has no title any more, only its
+  // word, which CSS can't read. Picking it left an empty page.
+  function markShortsChip() {
+    for (const chip of document.querySelectorAll("yt-chip-cloud-chip-renderer")) {
+      const is = chip.textContent.trim() === "Shorts";
+      if (is !== chip.hasAttribute("data-byt-shorts-chip")) chip.toggleAttribute("data-byt-shorts-chip", is);
+    }
+  }
+
   function onPageChange() {
     if (redirectShorts()) return;
     renderCalmHome();
     enforceAutoplayOff();
+    markShortsChip();
   }
 
   // YouTube is a single-page app: it fires this event after each navigation.
@@ -90,6 +100,7 @@
       pending = false;
       renderCalmHome();
       enforceAutoplayOff();
+      markShortsChip();
     });
   }).observe(html, { childList: true, subtree: true });
 

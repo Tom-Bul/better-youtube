@@ -2206,3 +2206,28 @@ html.byt-show-scores .byt-next-thumb > .byt-badge {
   display: flex;
   margin: 0 0 12px;
 }
+
+/* ---------- YouTube in its light theme ----------
+   Sprout's pages turn YouTube's dark theme on (home.js darkText), but some
+   of YouTube's colours don't follow: words that are dark on white in its
+   own dark theme stayed white on white (Tester, 2026-12-24). These are the
+   three places: white buttons (Subscribe), the picked chip above Up next,
+   and the channel's own name in its comments. */
+html[data-byt-dark]
+  :is(
+    .yt-spec-button-shape-next--filled.yt-spec-button-shape-next--mono,
+    [class*="ytSpecButtonShapeNextFilled"][class*="ytSpecButtonShapeNextMono"]
+  ):not([disabled], [aria-disabled="true"], [class*="MonoInverse"], [class*="mono-inverse"]),
+html[data-byt-dark] :is(.ytChipShapeActive, yt-chip-cloud-chip-renderer[selected] #chip-container),
+html[data-byt-dark] ytd-author-comment-badge-renderer {
+  color: #0f0f0f !important;
+}
+html[data-byt-dark]
+  :is(
+    .yt-spec-button-shape-next--filled.yt-spec-button-shape-next--mono,
+    [class*="ytSpecButtonShapeNextFilled"][class*="ytSpecButtonShapeNextMono"]
+  ):not([disabled], [aria-disabled="true"], [class*="MonoInverse"], [class*="mono-inverse"])
+  *,
+html[data-byt-dark] ytd-author-comment-badge-renderer * {
+  color: inherit !important;
+}

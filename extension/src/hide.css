@@ -9,10 +9,11 @@ html.byt-shorts grid-shelf-view-model:has(ytm-shorts-lockup-view-model),
 html.byt-shorts ytd-video-renderer:has(a[href^="/shorts/"]),
 html.byt-shorts ytd-rich-item-renderer:has(a[href^="/shorts/"]),
 html.byt-shorts ytd-grid-video-renderer:has(a[href^="/shorts/"]),
-html.byt-shorts ytd-guide-entry-renderer:has(a[title="Shorts"]),
-html.byt-shorts ytd-mini-guide-entry-renderer[aria-label="Shorts"],
+html.byt-shorts ytd-guide-entry-renderer:has(a:is([title="Shorts"], [href^="/shorts"])),
+html.byt-shorts ytd-mini-guide-entry-renderer:is([aria-label="Shorts"], :has(:is([aria-label="Shorts"], [title="Shorts"], [href^="/shorts"]))),
 html.byt-shorts yt-tab-shape[tab-title="Shorts"],
-html.byt-shorts yt-chip-cloud-chip-renderer:has([title="Shorts"]) {
+html.byt-shorts yt-chip-cloud-chip-renderer:has([title="Shorts"]),
+html.byt-shorts [data-byt-shorts-chip] {
   display: none !important;
 }
 
