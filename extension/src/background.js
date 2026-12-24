@@ -1999,6 +1999,7 @@ async function adjust(msg, tabId) {
       verdict = { score: 5, quick: F.OLD_MODEL };
     }
     log({ type: "feedback", vote: "reset", title: video.title, channel: video.channel });
+    backupSoon(); // or the mark you took back stays in the backup
   } else if (action === "restore") {
     // Undo: the score and the mark's record both go back to what they were
     // (a record left saying "hide" would hide the video again on restore).

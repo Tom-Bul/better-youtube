@@ -1937,6 +1937,15 @@ html.byt-watch :is(#cinematics, #cinematics-container, #cinematics-full-bleed-co
 html[data-byt-light]:not([dark]) :is(#cinematics, #cinematics-container, #cinematics-full-bleed-container, [id*="cinematic"], [class*="cinematic"], [class*="Cinematic"]):not(:has(video)) {
   display: none !important;
 }
+/* YouTube's moving icons (the thumb on the like button) have the dark
+   theme's white written into them when they're drawn. Not over pictures, in
+   the player, or on buttons that are dark in the light theme too. */
+html[data-byt-light]:not([dark]) :is(ytd-masthead, ytd-watch-flexy) svg :is([fill="rgb(255,255,255)"], [fill="rgb(255, 255, 255)"]):not(:is(mask, clipPath, defs, .html5-video-player, #movie_player, ytd-player, ytd-thumbnail, yt-thumbnail-view-model, [class*="shape-next--filled"], [class*="shape-next--overlay"], [class*="ShapeNextFilled"], [class*="ShapeNextOverlay"]) *) {
+  fill: #000 !important;
+}
+html[data-byt-light]:not([dark]) :is(ytd-masthead, ytd-watch-flexy) svg :is([stroke="rgb(255,255,255)"], [stroke="rgb(255, 255, 255)"]):not(:is(mask, clipPath, defs, .html5-video-player, #movie_player, ytd-player, ytd-thumbnail, yt-thumbnail-view-model, [class*="shape-next--filled"], [class*="shape-next--overlay"], [class*="ShapeNextFilled"], [class*="ShapeNextOverlay"]) *) {
+  stroke: #000 !important;
+}
 /* The player: softer corners and a shadow, nothing inside it. */
 html.byt-watch ytd-watch-flexy[default-layout] #ytd-player,
 html.byt-watch ytd-watch-flexy[default-layout] #player-container-outer #container.ytd-player {

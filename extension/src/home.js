@@ -1478,7 +1478,7 @@
 
   // The words come and go with the window's width (home.css): fit the
   // highlight to its button again.
-  window.matchMedia("(max-width: 1180px)").addEventListener("change", () => {
+  window.matchMedia("(max-width: 1360px)").addEventListener("change", () => {
     const nav = document.getElementById(ISLAND_ID);
     if (nav) BYT_UI.springThumb(nav, "island");
   });
@@ -1553,15 +1553,44 @@
     document.documentElement.setAttribute("data-byt-light", "");
     // The next video you open gets the copies again, a moment later.
     if (!staysLight) {
-      staysLight = new MutationObserver(darkText);
+      let since = 0;
+      let times = 0;
+      staysLight = new MutationObserver(() => {
+        // Never a tug-of-war, should YouTube put them back each time.
+        if (Date.now() - since > 1000) [since, times] = [Date.now(), 0];
+        if (++times <= 20) darkText();
+      });
       staysLight.observe(document.documentElement, { subtree: true, attributeFilter: ["is-dark-theme", "page-dark-theme"] });
     }
     for (const el of document.querySelectorAll("[is-dark-theme], [page-dark-theme]")) {
-      el.removeAttribute("is-dark-theme");
-      el.removeAttribute("page-dark-theme");
+      takeOff(el, "is-dark-theme");
+      takeOff(el, "page-dark-theme");
     }
     if (document.querySelector("ytd-watch-flexy:is([theater], [fullscreen], [full-bleed-player])") && location.pathname === "/watch") return;
-    document.querySelector("ytd-masthead[dark]")?.removeAttribute("dark");
+    const bar = document.querySelector("ytd-masthead");
+    if (!bar) return;
+    takeOff(bar, "dark");
+    // In case its search box and bell didn't hear of it.
+    setTimeout(() => {
+      if (document.documentElement.hasAttribute("dark") || bar.hasAttribute("dark")) return;
+      for (const el of bar.querySelectorAll('[class*="ytSearchbox"][class*="Dark"], .ytSpecIconBadgeShapeStyleOverlay')) {
+        el.classList.remove(...[...el.classList].filter((c) => /^ytSearchbox\w*Dark$|^ytSpecIconBadgeShapeStyleOverlay$/.test(c)));
+      }
+    }, 600);
+  }
+  // YouTube puts its own setAttribute and removeAttribute in place of the
+  // browser's, and they tell its components what changed. An add-on's calls go
+  // past them: the mark goes, but the component still thinks it's dark (its
+  // search box stayed black, the bell white). So the change is made from the
+  // page's side.
+  function takeOff(el, name) {
+    if (!el.hasAttribute(name)) return;
+    try {
+      (el.wrappedJSObject || el).removeAttribute(name);
+    } catch (e) {
+      // YouTube's own code failed on it: take it off anyway
+    }
+    el.removeAttribute(name);
   }
 
   function render() {
