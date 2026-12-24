@@ -498,16 +498,20 @@ function ago(t) {
   return new Date(t).toLocaleDateString();
 }
 
+let reviewLook = null;
 async function showReview() {
   const line = $("reviewStatus");
   const cmd = $("reviewCommand");
-  cmd.hidden = true;
   let r = null;
   try {
     r = await browser.runtime.sendMessage({ type: "reviewStatus" });
   } catch (e) {
     r = null;
   }
+  cmd.hidden = !r || !r.on || r.installed || !!r.problem;
+  // While it's missing, look again: it may be downloading right now.
+  clearTimeout(reviewLook);
+  if (!cmd.hidden) reviewLook = setTimeout(showReview, 5000);
   if (!r) {
     line.textContent = "";
     return;
@@ -521,9 +525,10 @@ async function showReview() {
     return;
   }
   if (!r.installed) {
-    line.textContent = `Sage is optional: a 6 GB download, for computers with 16 GB of memory or more. To add it, paste this in ${SHELL}:`;
+    line.textContent = r.tooBig
+      ? `Ollama has ${r.tooBig}, but that download is too heavy to run beside your browser. Sage needs the lighter one, about 6 GB. Paste this in ${SHELL}, and it's done when it says "success":`
+      : `Ollama doesn't have Sage yet. It's optional: a 6 GB download, for computers with 16 GB of memory or more. Paste this in ${SHELL}, and it's done when it says "success". If you did that before, it probably stopped halfway: the same line finishes it.`;
     $("reviewCode").textContent = `ollama pull ${r.model}`;
-    cmd.hidden = false;
     return;
   }
   if (r.noRoom) {

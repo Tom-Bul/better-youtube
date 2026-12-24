@@ -626,8 +626,12 @@
   let reviewTimer = null;
   function sageText(r) {
     if (!r || !r.on) return "";
-    // Not downloaded (it's optional), or no memory for it: then it isn't "waiting".
-    if (r.installed === false || r.noRoom) return "";
+    // Not downloaded, or no memory for it: then it isn't "waiting". Said out
+    // loud, or you'd wonder why it never wakes up (Tom, 2026-12-24); the panel
+    // says what to do, and turning Sage off there takes the line away. With
+    // Ollama itself out of reach, the pill already says that.
+    if (r.installed === false) return r.problem ? "" : `${SAGE} isn't downloaded yet`;
+    if (r.noRoom) return `${SAGE} is resting: too little free memory`;
     const left = typeof r.left === "number" && r.left > 0 ? ` · ${r.left} to go` : "";
     const phase = r.phase || (r.running ? "working" : "");
     if (phase === "loading") return `${SAGE} is waking up…`;

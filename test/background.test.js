@@ -1065,3 +1065,44 @@ test("videos on screen come before the second look at fun", async () => {
   assert.ok(!local["s6:a"].art);
   await until(() => local["s6:a"].art);
 });
+
+const GB = 1e9;
+const toReview = () => ({ "s6:r": { score: 7, kind: "learn", quality: "mid", pv: 3, model: SCOUT, goals: ["history"], deep: true, art: 1, t: 1 }, ...titled("r") });
+
+test("Sage is found under the other names Ollama gives it", async () => {
+  const look = async (...models) => {
+    const app = start({ sync: { reviewOn: true }, tags: [{ name: SCOUT, size: 4.3 * GB }, ...models] });
+    const { installed, found, tooBig } = await app.listener({ type: "reviewStatus" }, {});
+    return installed ? found : tooBig ? `too big: ${tooBig}` : false;
+  };
+  assert.strictEqual(await look({ name: SAGE_MODEL, size: 6.1 * GB }), SAGE_MODEL);
+  assert.strictEqual(await look({ name: "gemma4:latest", size: 6.6 * GB }), "gemma4:latest");
+  assert.strictEqual(await look({ name: "gemma4:e4b", size: 6.6 * GB }), "gemma4:e4b");
+  assert.strictEqual(await look({ name: "Gemma4:E4B-it-qat", size: 6.1 * GB }), "Gemma4:E4B-it-qat");
+  // Its own first, then the smallest that fits.
+  assert.strictEqual(await look({ name: "gemma4:e4b", size: 6.6 * GB }, { name: SAGE_MODEL, size: 6.1 * GB }), SAGE_MODEL);
+  assert.strictEqual(await look({ name: "gemma4:e4b-it-q8_0", size: 9 * GB }, { name: "gemma4:latest", size: 6.6 * GB }), "gemma4:latest");
+  assert.strictEqual(await look({ name: "gemma4:e4b", size: 9.5 * GB }), "too big: gemma4:e4b");
+  // Not Sage: Scout's own, other sizes, and one that runs in the cloud.
+  assert.strictEqual(await look({ name: "gemma4:e2b", size: 4.6 * GB }, { name: "gemma4:12b", size: 7.7 * GB }, { name: "gemma4:cloud", size: 400 }), false);
+});
+
+test("a video is checked by the Sage that's there, whatever its name", async () => {
+  const local = toReview();
+  start({ local, sync: { reviewOn: true }, tags: [{ name: "gemma4:latest", size: 6.6 * GB }], kind: "learn:mid" });
+  await until(() => local["s6:r"].refined);
+  assert.strictEqual(local["s6:r"].refined, "gemma4:latest");
+});
+
+test("Sage starts once it's downloaded, with no new videos on the page", async () => {
+  const local = toReview();
+  const tags = [{ name: SCOUT, size: 4.3 * GB }];
+  const app = start({ local, sync: { reviewOn: true }, tags, kind: "learn:mid" });
+  assert.strictEqual((await app.listener({ type: "reviewStatus" }, {})).installed, false);
+  await sleep(40);
+  tags.push({ name: SAGE_MODEL, size: 6.1 * GB });
+  await sleep(40);
+  assert.ok(!local["s6:r"].refined);
+  assert.strictEqual((await app.listener({ type: "reviewStatus" }, {})).installed, true); // the pill asks now and then
+  await until(() => local["s6:r"].refined);
+});

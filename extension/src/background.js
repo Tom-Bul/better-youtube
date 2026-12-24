@@ -1380,22 +1380,39 @@ async function getReview() {
 // matches a pulled variant such as "gemma4:12b-it-qat".
 const sameModelName = (want, have) =>
   have === want || have === `${want}:latest` || (want.includes(":") && have.startsWith(`${want}-`));
+// Sage under another name: Ollama's own app downloads the same AI as
+// "gemma4" or "gemma4:e4b" (Tom's second laptop, 2026-12-24). Any of them
+// will do if it fits next to a browser in 16 GB; the smallest first. Never
+// a ":cloud" one: those don't run on this computer.
+const SAGE_NAMES = /^gemma4(:latest|:e4b(-[\w.-]+)?)?$/;
+const SAGE_MAX_BYTES = 8e9;
+function findReviewModel(models, want, scout) {
+  const named = models.map((m) => ({ name: String(m.name || m.model || ""), size: m.size || 0 }));
+  const low = (n) => n.toLowerCase();
+  const exact = named.find((m) => sameModelName(want, m.name)) || named.find((m) => sameModelName(low(want), low(m.name)));
+  if (exact || want !== F.DEFAULT_REVIEW_MODEL) return { found: exact };
+  const others = named.filter((m) => SAGE_NAMES.test(low(m.name)) && m.name !== scout).sort((a, b) => a.size - b.size);
+  return { found: others.find((m) => m.size <= SAGE_MAX_BYTES), tooBig: others[0] };
+}
 async function reviewModelInstalled(model, fresh = false) {
   const age = Date.now() - reviewInstalled.at;
   if (!fresh && reviewInstalled.model === model && age < (reviewInstalled.ok ? 10 * 60000 : 15000)) return reviewInstalled.ok;
   let ok = false;
   let problem = null;
+  let tooBig = null;
+  let name = reviewInstalled.name;
   try {
     const res = await fetch(`${F.OLLAMA_URL}/api/tags`);
     if (!res.ok) problem = res.status === 403 ? "origin" : "ollama";
-    const { models = [] } = res.ok ? await res.json() : {};
-    const found = models.find((m) => sameModelName(model, m.name));
-    ok = !!found;
-    reviewInstalled.name = found ? found.name : null;
+    const { models } = res.ok ? await res.json() : {};
+    const look = findReviewModel(models || [], model, await getModel());
+    ok = !!look.found;
+    name = ok ? look.found.name : null;
+    if (!ok && look.tooBig) tooBig = look.tooBig.name;
   } catch (e) {
     problem = "offline";
   }
-  reviewInstalled = { ...reviewInstalled, model, ok, problem, at: Date.now() };
+  reviewInstalled = { model, ok, problem, name, tooBig, at: Date.now() };
   return ok;
 }
 
@@ -1984,7 +2001,10 @@ async function reviewStatus() {
     if (wantsReview(v)) left++;
     else if (v && v.refined) done++;
   }
+  const before = reviewInstalled.ok;
   const installed = review.on ? await reviewModelInstalled(review.model, true) : false;
+  // Just downloaded, with a page open that asks for nothing new: start now.
+  if (installed && !before && left) scheduleReview(REVIEW_REST_MS);
   const reviewing = !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null);
   let phase;
   let startsInMs = null;
@@ -1995,7 +2015,7 @@ async function reviewStatus() {
     phase = "waiting";
     if (activity.state === "waiting" && activity.until) startsInMs = Math.max(0, activity.until - Date.now());
   }
-  return { ...review, phase, startsInMs, activity, installed, noRoom: Date.now() < sageRestsUntil, problem: reviewInstalled.problem, found: reviewInstalled.name, done, left, running: !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null) };
+  return { ...review, phase, startsInMs, activity, installed, noRoom: Date.now() < sageRestsUntil, problem: reviewInstalled.problem, found: reviewInstalled.name, tooBig: reviewInstalled.tooBig, done, left, running: !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null) };
 }
 
 // ---------- Your adjustments ----------

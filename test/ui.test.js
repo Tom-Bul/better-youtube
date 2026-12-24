@@ -97,4 +97,9 @@ test("Sage's line in the corner pill", () => {
   assert.strictEqual(UI.sageText({ on: true, phase: "waiting", left: 3 }), "Sage waits for Scout to finish · 3 to go");
   assert.strictEqual(UI.sageText({ on: true, running: true }), "Sage is double-checking videos");
   assert.strictEqual(UI.sageText({ on: false, phase: "working" }), "");
+  // Missing or resting: said, unless Sage is off or Ollama itself is away.
+  assert.strictEqual(UI.sageText({ on: true, installed: false, problem: null, phase: "waiting", left: 3 }), "Sage isn't downloaded yet");
+  assert.strictEqual(UI.sageText({ on: true, installed: false, problem: "offline", phase: "waiting", left: 3 }), "");
+  assert.strictEqual(UI.sageText({ on: false, installed: false, phase: "off" }), "");
+  assert.strictEqual(UI.sageText({ on: true, installed: true, noRoom: true, phase: "waiting", left: 3 }), "Sage is resting: too little free memory");
 });
