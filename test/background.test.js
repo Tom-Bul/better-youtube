@@ -998,12 +998,12 @@ test("old fun is asked once more, and all of it can be put back", async () => {
   await until(() => local["s6:a"].art && local["s6:rev"].art);
   assert.deepStrictEqual([local["s6:a"].kind, local["s6:a"].score, local["s6:a"].wasFun.score], ["think", 7, 4]);
   // Plain talk stays fun, with the score it had.
-  assert.deepStrictEqual(timeless(local["s6:rev"]), { ...timeless(before["s6:rev"]), art: 1 });
+  assert.deepStrictEqual(timeless(local["s6:rev"]), { ...timeless(before["s6:rev"]), fiction: true, art: 1 });
   for (const id of ["hand", "song", "rule", "notitle"]) assert.ok(!local[`s6:${id}`].art && !local[`s6:${id}`].wasFun, id);
   assert.strictEqual(app.calls.filter((c) => /^card:/.test(c)).length, 1); // once, for both
 
   assert.deepStrictEqual({ ...(await app.listener({ type: "undoArtLook" }, {})) }, { ok: true, videos: 1 });
-  assert.deepStrictEqual(timeless(local["s6:a"]), { ...timeless(before["s6:a"]), art: 1 });
+  assert.deepStrictEqual(timeless(local["s6:a"]), { ...timeless(before["s6:a"]), art: 2 }); // nor by Sage
   assert.strictEqual((await app.send("lookup", video("a"))).verdicts.a.score, 4);
   await sleep(60);
   assert.strictEqual(app.calls.filter((c) => /^card:/.test(c)).length, 1); // and it's not asked again
@@ -1061,6 +1061,68 @@ test("Scout looks at its own fun, Sage at what Sage called fun, after all other 
   assert.deepStrictEqual([s.kind, s.refined, s.fast, s.wasFun.kind], ["learn", SAGE_MODEL, "think", "light"]);
   // Sage's normal second look keeps the way back.
   assert.strictEqual(local["s6:scouts"].wasFun.score, 4);
+});
+
+test("Sage looks once at what Scout calls fun, if it may be an essay", async () => {
+  const lib = (id, title, more = {}) => ({ [`lib:${id}`]: { id, title, channel: "Some Channel", ...more } });
+  const local = {
+    ...lib("essay", "Why this film works"), "s6:essay": fun({ art: 1 }),
+    ...lib("turned", "A film breakdown"), "s6:turned": fun({ art: 1, fiction: true }), // Scout said learn or think
+    ...lib("plain", "Why this film works, a review"), "s6:plain": fun({ art: 1 }),
+    ...lib("theory", "Film Theory: how it ends"), "s6:theory": fun({ art: 1 }),
+    ...lib("cats", "Cats fall over"), "s6:cats": fun({ art: 1, themes: ["cats"] }),
+    ...lib("mine", "Why this film works too"), "s6:mine": fun({ art: 1, user: "kind" }),
+    ...lib("sages", "Why that film works"), "s6:sages": fun({ art: 1, refined: SAGE_MODEL }),
+    ...lib("asked", "Why no film works"), "s6:asked": fun({ art: 2 }),
+  };
+  const before = JSON.parse(JSON.stringify(local));
+  const options = { local, sync: { reviewOn: true }, tags: [{ name: SAGE_MODEL }], cardKind: { [SAGE_MODEL]: "think:high" } };
+  const app = start(options);
+  await until(() => local["s6:essay"].refined && local["s6:turned"].refined);
+  await sleep(60);
+  for (const id of ["essay", "turned"]) {
+    const v = local[`s6:${id}`];
+    assert.deepStrictEqual([v.kind, v.score, v.fast, v.art, v.wasFun.score], ["think", 8, "light", 2, 4], id);
+  }
+  for (const id of ["plain", "theory", "cats", "mine", "sages", "asked"]) assert.deepStrictEqual(local[`s6:${id}`], before[`s6:${id}`], id);
+  assert.strictEqual(app.reviewOrder.length, 2);
+  assert.deepStrictEqual(app.toYouTube, []); // from the card alone
+  assert.strictEqual((await app.send("lookup", video("essay"))).verdicts.essay.score, 8); // read back
+
+  await app.listener({ type: "undoArtLook" }, {});
+  await sleep(60);
+  assert.deepStrictEqual(timeless(local["s6:essay"]), { ...timeless(before["s6:essay"]), art: 2 });
+  assert.strictEqual(app.reviewOrder.length, 2); // for good
+});
+
+test("Sage's look at a maybe essay only ever moves it up, and is asked once", async () => {
+  for (const said of ["junk:low", "fun:low", "news:high", "music:mid"]) {
+    const local = { "lib:a": { id: "a", title: "Why this film works" }, "s6:a": fun({ art: 1 }) };
+    const app = start({ local, sync: { reviewOn: true }, tags: [{ name: SAGE_MODEL }], cardKind: { [SAGE_MODEL]: said } });
+    await until(() => local["s6:a"].art === 2);
+    assert.deepStrictEqual(timeless(local["s6:a"]), { ...timeless(fun()), art: 2 }, said);
+    await sleep(40);
+    assert.strictEqual(app.reviewOrder.length, 1, said);
+  }
+});
+
+test("a mark made during Sage's look at a maybe essay wins, and videos on screen go first", async () => {
+  const essay = () => ({ "lib:a": { id: "a", title: "Why this film works" }, "s6:a": fun({ art: 1 }) });
+  const sage = { sync: { reviewOn: true }, tags: [{ name: SAGE_MODEL }], kind: "think:mid", slow: `card:${SAGE_MODEL}` };
+  const marked = essay();
+  const app = start({ local: marked, ...sage });
+  await until(() => app.calls.includes(`card:${SAGE_MODEL}`));
+  await app.listener({ type: "adjust", video: video("a"), action: "hide" }, {});
+  await sleep(1700);
+  assert.deepStrictEqual([marked["s6:a"].user, marked["s6:a"].wasFun, marked["s6:a"].art], ["hide", undefined, 1]);
+
+  const local = essay();
+  const busy = start({ local, ...sage });
+  await until(() => busy.calls.includes(`card:${SAGE_MODEL}`));
+  const at = Date.now();
+  await busy.send("classify", video("b"));
+  assert.ok(Date.now() - at < 700);
+  await until(() => busy.calls.filter((c) => c === `card:${SAGE_MODEL}`).length > 1); // asked again later
 });
 
 test("a mark made during the second look at fun wins", async () => {

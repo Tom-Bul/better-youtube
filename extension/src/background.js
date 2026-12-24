@@ -448,7 +448,7 @@ let activity = { state: "idle", since: Date.now() };
 function setActivity(next) {
   activity = { ...next, since: Date.now() };
 }
-const TASK_NAMES = { "scout-vote": "second vote", "art-look": "fun once more", "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", "junk-check": "junk check", goals: "goals", "music-kinds": "kinds of music", "second-opinion": "score", neutral: "shared score", "junk-twice": "score" };
+const TASK_NAMES = { "scout-vote": "second vote", "art-look": "fun once more", "essay-look": "maybe an essay", "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", "junk-check": "junk check", goals: "goals", "music-kinds": "kinds of music", "second-opinion": "score", neutral: "shared score", "junk-twice": "score" };
 
 async function askOllama(videos, model, opts = {}) {
   try {
@@ -901,6 +901,7 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   }
   if (verdict.wasFun) result.wasFun = verdict.wasFun; // see artLook
   result = F.judged(result, video.title); // 10 needs Sage and Scout to agree
+  if (verdict.art > result.art) result.art = verdict.art; // Sage's one look at an essay stays the only one
   if (result.wasFun && !result.music && !F.GROWTH.includes(result.kind)) {
     // It was plain fun, and only this second chance brought it here: that
     // must never end in hiding it, and a low "fun" hides it as well as junk
@@ -1582,7 +1583,8 @@ async function runNextReview() {
     if (await scoutVote(true)) return; // Sage is done: the rest of Scout's votes
     if (await nameMusic(true)) return; // and the rest of the music
     if (await artLook()) return; // what was fun under the old rules: Scout's own
-    await sage(nextArtLook); // then Sage's
+    // Then Sage's, and last what Scout calls fun that may be an essay.
+    await sage(async () => (await nextArtLook()) || nextEssayLook());
   }
   if (!item) {
     // Spare time only: share.js scores a batch for the shared list, then
@@ -1596,7 +1598,7 @@ async function runNextReview() {
   runningDeep = { abort, item };
   let rest = REVIEW_REST_MS;
   try {
-    await (item.card ? junkCheck : item.art ? sagesArtLook : deepCheck)({ ...item, review }, abort.signal);
+    await (item.card ? junkCheck : item.art ? sagesArtLook : item.essay ? essayLook : deepCheck)({ ...item, review }, abort.signal);
     reviewsDone++;
   } catch (e) {
     if (abort.signal.aborted) {
@@ -1605,7 +1607,7 @@ async function runNextReview() {
       if (NO_ROOM.test(String(e.message || e))) {
         sageRestsUntil = Date.now() + SAGE_REST_MS;
         notifyTab(null, { [item.video.id]: item.verdict });
-      } else (item.art ? artSkip : reviewSkip).add(item.video.id);
+      } else (item.art ? artSkip : item.essay ? essaySkip : reviewSkip).add(item.video.id);
       log({ type: "error", kind: "review", title: item.video.title, error: String(e.message || e) });
       rest = 60000; // e.g. Ollama gone or out of memory: try again in a minute
     }
@@ -1883,7 +1885,10 @@ async function settleArt(videos, answer, model, sages) {
       continue;
     }
     if (a.music || !F.GROWTH.includes(a.kind)) {
-      updated[v.id] = { ...cur, art: F.ART_RULES }; // still fun: it keeps its score
+      // Still fun: it keeps its score. fiction is true from now on only if
+      // this look said learn or think and the words for plain talk didn't.
+      const { fiction, ...same } = cur;
+      updated[v.id] = { ...same, ...(a.fiction ? { fiction: true } : {}), art: F.ART_RULES };
       continue;
     }
     const goals = a.goals || cur.goals;
@@ -1895,7 +1900,7 @@ async function settleArt(videos, answer, model, sages) {
       ...F.judged({ ...kept, ...a, ...(goals ? { goals } : {}), ...(themes ? { themes } : {}), model, ...(sages ? { refined: model } : {}), pv: F.PROMPT_VERSION }, v.title),
       wasFun: cur,
     };
-    if (updated[v.id].kind === "light") updated[v.id] = { ...cur, art: F.ART_RULES }; // its old themes say plain talk
+    if (updated[v.id].kind === "light") updated[v.id] = { ...cur, fiction: true, art: F.ART_RULES }; // its old themes say plain talk
     else moved.push(v.id);
   }
   if (Object.keys(updated).length) await writeCache(updated);
@@ -1942,11 +1947,69 @@ async function sagesArtLook({ video, review }, signal) {
 async function undoArtLook() {
   await memoryLoaded;
   const back = {};
-  for (const [id, v] of memory) if (v && v.wasFun && !v.user) back[id] = { ...v.wasFun, art: F.ART_RULES };
+  for (const [id, v] of memory) if (v && v.wasFun && !v.user) back[id] = { ...v.wasFun, art: F.ART_SAGE };
   if (Object.keys(back).length) await writeCache(back);
   notifyTab(null, back);
   log({ type: "art-look-undone", videos: Object.keys(back).length });
   return { ok: true, videos: Object.keys(back).length };
+}
+
+// ---------- Maybe an essay ----------
+// What Scout calls fun under the new rules is final, because Sage starts at
+// 5, and some of it is a real essay (Tom's test, 2026-12-24). Sage looks once
+// at the ones that may be (maybeEssay in filter.js), from the card, after
+// everything else: of 55 essays Scout had left at fun it's asked about 29 and
+// moves 17 up, and none of 85 plain reviews and recaps. Only upward, and
+// wasFun keeps the way back, as above.
+const scoutsFun = (v) =>
+  !!v && F.modernKind(v.kind, v.goals) === "light" && F.artSettled(v) && v.art < F.ART_SAGE && !v.refined && !v.user && !v.music &&
+  !v.rule && !v.quick && !v.fromChannel && !v.byChannel && !v.checking;
+const notEssay = new WeakSet(); // verdicts that don't look like one (a new verdict is a new object)
+const essaySkip = new Set(); // no answer
+async function nextEssayLook() {
+  await memoryLoaded;
+  const seen = new Map([...seenNow.keys()].map((id, i) => [id, i + 1]));
+  const left = [...memory.entries()]
+    .filter(([id, v]) => scoutsFun(v) && !notEssay.has(v) && !essaySkip.has(id))
+    .sort(([a, x], [b, y]) => (seen.get(b) || 0) - (seen.get(a) || 0) || (y.t || 0) - (x.t || 0));
+  for (let i = 0; i < left.length; i += 60) {
+    const some = left.slice(i, i + 60);
+    const libs = await store.get(some.map(([id]) => L.libKey(id)));
+    for (const [id, verdict] of some) {
+      const rec = libs[L.libKey(id)];
+      if (rec && rec.title && F.maybeEssay(verdict, rec.title, rec.channel)) {
+        return { video: { id, title: rec.title, channel: rec.channel, duration: rec.durationText, meta: [rec.viewsText, rec.ageText].filter(Boolean).join(", ") }, verdict, tabId: null, essay: true };
+      }
+      notEssay.add(verdict);
+    }
+  }
+  return null;
+}
+async function essayLook({ video, review }, signal) {
+  const a = (await askOllama([video], review.model, { kind: "essay-look", keepAlive: "10m", signal }))[video.id];
+  if (!a) throw new Error("no answer about this essay");
+  if (signal.aborted) throw new Error("cancelled");
+  const cur = memory.get(video.id); // read again: you may have marked it meanwhile
+  if (!scoutsFun(cur)) return;
+  const goals = a.goals || cur.goals;
+  const themes = a.themes || cur.themes;
+  const result = F.judged({
+    ...a,
+    ...(goals ? { goals } : {}),
+    ...(themes ? { themes } : {}),
+    model: review.model,
+    refined: review.model,
+    pv: F.PROMPT_VERSION,
+    fast: cur.kind, // so it can't become a 9: that takes both AIs
+    fastScore: cur.score,
+    fastQuality: cur.quality || null,
+    fastModel: cur.model,
+    fastPv: cur.pv || 1,
+  }, video.title, !!cur.fiction);
+  const moved = !result.music && F.GROWTH.includes(result.kind);
+  await writeCache({ [video.id]: { ...(moved ? { ...result, wasFun: cur } : cur), art: F.ART_SAGE } });
+  if (moved) notifyTab(null, { [video.id]: memory.get(video.id) });
+  log({ type: "essay-look", model: review.model, moved });
 }
 
 // ---------- Kinds of music ----------

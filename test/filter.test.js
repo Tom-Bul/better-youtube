@@ -305,6 +305,21 @@ test("a new verdict on films, games and books is fun only for plain talk", () =>
   assert.strictEqual(now("Film score", { kind: "music", music: true }).art, undefined);
 });
 
+test("which fun Sage looks at once more: the work and its craft, no plain talk", () => {
+  const maybe = (title, more = {}, channel = "") => F.maybeEssay({ kind: "light", themes: [], ...more }, title, channel);
+  assert.ok(maybe("Why the ending of this film works"));
+  assert.ok(maybe("The long shot", { themes: ["cinematography"] }, "Some Films"));
+  assert.ok(!maybe("Why cats fall over")); // no work
+  assert.ok(!maybe("We play a game")); // nothing about the craft
+  assert.ok(!maybe("Why this film works, a review"));
+  assert.ok(!maybe("How it works", { themes: ["movie rankings", "film"] }));
+  assert.ok(!maybe("Game Theory: how it works"));
+  assert.ok(maybe("Some Film Review", { fiction: true })); // Scout said learn or think
+  // Sage's answer about just that counts without the words for plain talk.
+  const learn = { kind: "learn", quality: "mid", score: 7, themes: ["film"], pv: F.PROMPT_VERSION };
+  assert.deepStrictEqual([F.judged(learn, "Some Film Review").kind, F.judged(learn, "Some Film Review", true).kind], ["light", "learn"]);
+});
+
 test("saved junk from a closer look that never read the page goes back to the first look", () => {
   const saved = { kind: "junk", quality: "low", score: 0, deep: true, page: false, thumbnail: true, full: "junk", fast: "make", pv: F.PROMPT_VERSION, model: "m" };
   const shown = (extra) => F.capScore({ ...saved, ...extra });

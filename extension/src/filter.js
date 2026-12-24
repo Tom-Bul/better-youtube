@@ -428,11 +428,29 @@ Then one more line: themes: topic, topic`;
     return (goal === "games" || goal === "entertainment" || ABOUT_FICTION.test(words)) && PLAIN_TALK.test(words);
   }
   const artSettled = (v) => (v.art || 0) >= ART_RULES;
-  // Every new verdict goes through here once, with the video's title.
-  function judged(v, title) {
+  // Every new verdict goes through here once, with the video's title. sure:
+  // Sage was asked about just this, so the words for plain talk don't count.
+  function judged(v, title, sure = false) {
     if (!v || v.user || v.music) return capScore(v);
     v = { ...modern(v), art: ART_RULES };
-    return capScore(plainTalk(v, title) ? asFun(v) : v);
+    return capScore(!sure && plainTalk(v, title) ? asFun(v) : v);
+  }
+
+  // Scout still calls some real essays fun, so Sage looks once at the ones
+  // that may be (essayLook in background.js; art: 2 says it has). Either Scout
+  // did say learn or think and only the words for plain talk made it fun, or
+  // there's a word for the work and one for the craft, and none for plain
+  // talk. The words were picked on 270 videos Scout had left at fun: 29 of 55
+  // essays are asked about, 6 of 85 plain ones and 11 of 110 others.
+  const ART_SAGE = 2;
+  const A_WORK = /\b(fiction|horror|films?|movies?|cinema\w*|documentar\w*|animation|anime|manga|comics?|video ?games?|gaming|games?|novels?|books?|literature|paint\w*|art|artists?|storytelling|screenwriting)\b/i;
+  const ITS_CRAFT = /\b(why|how|what|art|paint\w*|literature|design|masterpiece|meaning|secrets?|craft|essay|analysis|analyzing|cinematic|cinematography|storytelling|directing|directors?|filmmak\w*|editing|philosophy|psychology|aesthetics?|beauty|soul|symbolism|narrative|visual)\b/i;
+  const FAN_THEORY = /\b(film|game) theory:/i;
+  function maybeEssay(v, title, channel) {
+    if (v.fiction) return true;
+    const words = `${title || ""} | ${(Array.isArray(v.themes) ? v.themes : []).join(", ")}`;
+    const all = `${words} | ${channel || ""}`;
+    return A_WORK.test(all) && ITS_CRAFT.test(all) && !PLAIN_TALK.test(words) && !FAN_THEORY.test(words);
   }
 
   // Learn, make and think: low 6, mid 7, high 8. 9 and 10 need both AIs
@@ -606,6 +624,8 @@ Then one more line: themes: topic, topic`;
     judged,
     artSettled,
     ART_RULES,
+    ART_SAGE,
+    maybeEssay,
     keepFirst,
     unjunk,
     modern,
