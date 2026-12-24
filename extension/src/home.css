@@ -326,42 +326,72 @@ html.byt-myhome #byt-calm-home {
   display: none !important;
 }
 
-/* "My page" button next to the YouTube logo: the sprout mark in a ring;
-   filled green while you're on your page. */
+/* The Sprout switch (Tom, 2026-12-24: "a toggle between yt default and
+   sprout version", kept across pages). A real switch whose knob is the
+   Sprout mark: off = grey track, knob on the left, leaf grey; on = green
+   track, knob on the right, leaf green. It says which look is on without
+   pointing at it. In the island it opens out and carries the name to the
+   left of the knob: [Sprout (knob)]. */
 #byt-mypage {
+  --byt-knob: 28px;
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
-  min-width: 36px;
+  box-sizing: border-box;
+  min-width: calc(var(--byt-knob) + 30px);
   height: 36px;
   margin-left: 12px;
-  padding: 0 7px;
+  padding: 0 4px;
   border: 0;
-  border-radius: 18px;
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--byt-line);
-  color: var(--byt-accent);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  color: var(--byt-text);
   cursor: pointer;
-  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, margin 0.5s var(--byt-spring), padding 0.5s var(--byt-spring), transform 0.4s var(--byt-spring);
-}
-#byt-mypage svg {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  stroke-width: 2.2;
-  stroke-linecap: round;
+  transition: background-color 0.2s ease, box-shadow 0.2s ease, margin 0.5s var(--byt-spring), padding 0.5s var(--byt-spring), height 0.45s var(--byt-spring), transform 0.4s var(--byt-spring);
 }
 #byt-mypage:hover {
-  background: var(--byt-chip);
+  background: rgba(0, 0, 0, 0.16);
 }
-#byt-mypage.on {
+html[dark] #byt-mypage {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+html[dark] #byt-mypage:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+#byt-mypage.on,
+html[dark] #byt-mypage.on {
   background: #2e7d5b;
   box-shadow: none;
   color: #fff;
 }
-#byt-mypage.on:hover {
+#byt-mypage.on:hover,
+html[dark] #byt-mypage.on:hover {
   background: #2a7051;
+}
+.byt-mypage-knob {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--byt-knob);
+  height: var(--byt-knob);
+  border-radius: 50%;
+  background: #fff;
+  color: #8b948f;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: width 0.45s var(--byt-spring), height 0.45s var(--byt-spring), color 0.2s ease;
+}
+#byt-mypage.on .byt-mypage-knob {
+  color: #2e7d5b;
+}
+#byt-mypage svg {
+  flex: none;
+  width: calc(var(--byt-knob) * 0.64);
+  height: calc(var(--byt-knob) * 0.64);
+  stroke-width: 2.2;
+  stroke-linecap: round;
 }
 
 /* ---------- Your goals ---------- */
@@ -588,7 +618,9 @@ html:is(.byt-myhome, .byt-watch) tp-yt-app-drawer#guide {
 html:is(.byt-myhome, .byt-watch) ytd-app ytd-page-manager {
   margin-left: 0 !important;
 }
-/* The button becomes the Sprout name. */
+/* The switch's travel: the word in front of the knob. Off it takes no
+   room and the knob sits left; on, it pushes the knob right; in the
+   island it opens out into the name. */
 .byt-mypage-word {
   max-width: 0;
   overflow: hidden;
@@ -596,18 +628,20 @@ html:is(.byt-myhome, .byt-watch) ytd-app ytd-page-manager {
   white-space: nowrap;
   font: 700 1.8rem/1 "Roboto", "Arial", sans-serif;
   letter-spacing: -0.3px;
-  transform: translateX(-6px);
-  transition: max-width 0.55s var(--byt-spring), opacity 0.3s ease 0.08s, transform 0.55s var(--byt-spring), margin 0.55s var(--byt-spring);
+  transition: max-width 0.55s var(--byt-spring), opacity 0.3s ease 0.08s, margin 0.55s var(--byt-spring);
+}
+#byt-mypage.on .byt-mypage-word {
+  max-width: 22px;
 }
 html:is(.byt-myhome, .byt-watch) #byt-mypage {
-  margin-left: 4px;
-  padding: 0 14px 0 8px;
+  --byt-knob: 36px;
+  margin-left: 2px;
+  padding: 0 4px 0 16px;
 }
 html:is(.byt-myhome, .byt-watch) #byt-mypage .byt-mypage-word {
   max-width: 90px;
-  margin-left: 6px;
+  margin-right: 10px;
   opacity: 1;
-  transform: none;
 }
 @media (prefers-reduced-motion: reduce) {
   ytd-masthead #start #guide-button,
@@ -616,6 +650,7 @@ html:is(.byt-myhome, .byt-watch) #byt-mypage .byt-mypage-word {
   ytd-mini-guide-renderer,
   ytd-page-manager,
   #byt-mypage,
+  .byt-mypage-knob,
   .byt-mypage-word {
     transition: none !important;
   }
@@ -683,14 +718,9 @@ html:is(.byt-myhome, .byt-watch).byt-island-small ytd-masthead #container {
    50 px tall, 38 px button, 6 px all round; at the other end the 5 px
    padding gives YouTube's sign-in button 6 px and your picture 9 px, the
    same as above and below them. */
-html:is(.byt-myhome, .byt-watch) #byt-mypage {
-  transition-property: transform, background-color, border-color, color, box-shadow, opacity, height, border-radius, margin;
-  transition-duration: 0.4s, 0.2s, 0.2s, 0.2s, 0.2s, 0.2s, 0.45s, 0.45s, 0.45s;
-  transition-timing-function: var(--byt-spring), ease, ease, ease, ease, ease, var(--byt-spring), var(--byt-spring), var(--byt-spring);
-}
 html:is(.byt-myhome, .byt-watch).byt-island-small #byt-mypage {
+  --byt-knob: 30px;
   height: 38px;
-  border-radius: 19px;
   margin-left: 0;
 }
 /* Inside it everything is the same glass family. */
@@ -707,8 +737,6 @@ html:is(.byt-myhome, .byt-watch) #byt-music {
 }
 html:is(.byt-myhome, .byt-watch) #byt-mypage {
   height: 44px;
-  border-radius: 22px;
-  margin-left: 2px;
 }
 /* Where you are on your page: Mine, Everyone, Library. */
 #byt-island-nav {
@@ -758,7 +786,7 @@ html:is(.byt-myhome, .byt-watch) #byt-mypage {
   #byt-island-nav .byt-home-tab {
     padding: 0 11px;
   }
-  #byt-island-nav .byt-home-tab span {
+  #byt-island-nav .byt-home-tab:not(.byt-home-tab-home) span {
     display: none;
   }
 }
@@ -1529,8 +1557,8 @@ html.byt-watch:has(ytd-watch-flexy:is([theater], [full-bleed-player])) ytd-masth
 }
 /* The Sprout button with 6px all round there too, as in the small island. */
 html.byt-watch:has(ytd-watch-flexy:is([theater], [full-bleed-player])) #byt-mypage {
+  --byt-knob: 28px;
   height: 36px;
-  border-radius: 18px;
   margin-left: 0;
 }
 /* Full screen: YouTube slides its bar up by its own height, but the island

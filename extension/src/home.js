@@ -1339,6 +1339,7 @@
   const ISLAND_ID = "byt-island-nav";
   const BOOKS = ["M5 4h4v16H5z", "M10 4h4v16h-4z", "M15.5 4.6l3.8-1 3.7 14.5-3.8 1z"];
   const TILES = ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"];
+  const HOUSE = ["M3.5 11 12 4l8.5 7", "M5.5 9.5V20h13V9.5", "M10 20v-5.5h4V20"];
   async function go(source, view) {
     if (onWatch()) {
       // From a video page: to your page, through YouTube's own way home
@@ -1381,7 +1382,23 @@
       const b = h("button", { type: "button", className: `byt-home-tab${where === key ? " on" : ""}`, "aria-pressed": String(where === key), title: label, onclick }, icon(paths), h("span", null, label));
       return b;
     };
-    const items = shareOk
+    // On a video the first tab is the way home: back to your Sprout page
+    // as you left it, with its word at every width (Tom, 2026-12-24: the
+    // Sprout button is now only the switch between the two looks).
+    const home = () => go(state.source === "everyone" && shareOk ? "everyone" : "mine", "home");
+    const homeTab = () => {
+      const b = btn("home", "Home", HOUSE, home);
+      b.classList.add("byt-home-tab-home");
+      b.title = "Back to your Sprout page";
+      return b;
+    };
+    const items = onWatch()
+      ? [
+          homeTab(),
+          ...(shareOk ? [btn("everyone", "Everyone", PEOPLE, () => go("everyone", "home"))] : []),
+          btn("library", "Library", BOOKS, () => go(shareOk ? state.source : "mine", "library")),
+        ]
+      : shareOk
       ? [
           btn("mine", "Mine", PERSON, () => go("mine", "home")),
           btn("everyone", "Everyone", PEOPLE, () => go("everyone", "home")),
@@ -1567,16 +1584,20 @@
             toggleSprout();
           },
         },
-        sprout(),
-        // On your page the button grows into the Sprout name where
-        // YouTube's logo was (home.css).
-        h("span", { className: "byt-mypage-word", "aria-hidden": "true" }, "Sprout")
+        // A switch whose knob is the Sprout mark (Tom, 2026-12-24): off,
+        // the knob sits left on a grey track; on, right on a green one. In
+        // the island it opens out to carry the name, where YouTube's logo
+        // was (home.css).
+        h("span", { className: "byt-mypage-word", "aria-hidden": "true" }, "Sprout"),
+        h("span", { className: "byt-mypage-knob" }, sprout())
       );
       start.append(b);
     }
     const on = settingsReady ? settings.myHome : lastHome();
     b.classList.toggle("on", on);
-    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.setAttribute("role", "switch");
+    b.setAttribute("aria-checked", on ? "true" : "false");
+    b.removeAttribute("aria-pressed");
     b.setAttribute("aria-label", "Sprout's look");
     b.title = on ? "Sprout is on. Click for YouTube's own look." : "YouTube's own look. Click for Sprout.";
     islandNav();
