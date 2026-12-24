@@ -883,6 +883,12 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   }
   if (verdict.wasFun) result.wasFun = verdict.wasFun; // see artLook
   result = F.judged(result, video.title); // 10 needs Sage and Scout to agree
+  if (result.wasFun && result.kind === "junk") {
+    // It was plain fun, and only this second chance brought it here: that
+    // must never end in hiding it. Fun again, and settled.
+    const { wasFun, kind, quality, score, goals, themes, ...looked } = result;
+    result = { ...wasFun, ...looked };
+  }
   // A vote you gave while the check ran wins.
   const current = (await readCache([video.id]))[video.id];
   if (current && current.refined && !review) {

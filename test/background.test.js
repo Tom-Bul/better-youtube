@@ -1005,6 +1005,16 @@ test("old fun is asked once more, and all of it can be put back", async () => {
   assert.strictEqual(app.calls.filter((c) => /^card:/.test(c)).length, 1); // and it's not asked again
 });
 
+test("fun that moved up is never hidden by a later look: it's fun again", async () => {
+  const local = { ...titled("a"), "s6:a": fun() };
+  // Scout says think; the closer look reads the page and says junk.
+  const app = start({ local, sync: { reviewOn: true }, tags: [{ name: SAGE_MODEL }], kind: "think:mid", deepKind: "junk:low" });
+  await until(() => local["s6:a"].refined && app.calls.includes("page"));
+  const v = local["s6:a"];
+  assert.deepStrictEqual([v.kind, v.score, v.art, v.wasFun, v.refined], ["light", 4, 1, undefined, SAGE_MODEL]);
+  assert.deepStrictEqual([v.goals.join(), v.themes.join(), v.fast], ["entertainment", "film", "think"]);
+});
+
 test("the second look at fun never makes a video junk, music or news", async () => {
   for (const kind of ["junk:low", "news:high", "music:mid"]) {
     const local = { ...titled("a"), "s6:a": fun() };
