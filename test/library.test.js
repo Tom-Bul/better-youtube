@@ -92,3 +92,13 @@ test("shown to you means recommended: search and channel pages don't count", () 
   assert.strictEqual(L.lastShown(see(old, "search", 7)), 3);
   assert.strictEqual(L.lastShown({ ...old, lastWhere: "channel" }), null);
 });
+
+test("a goal counts its good videos: 6 and up or raised by you, never music, junk or hidden", () => {
+  const good = (v) => L.isGood({ kind: "learn", score: 7, ...v });
+  assert.ok(good() && good({ score: 6 }) && good({ score: 5, user: "up" }) && good({ score: 8, user: "down" }));
+  for (const v of [{ score: 5 }, { kind: "music" }, { music: true }, { kind: "junk" }, { user: "hide" }, { score: 5, user: "down" }]) assert.ok(!good(v), JSON.stringify(v));
+  assert.ok(!L.isGood(null));
+  const item = (id, v) => ({ id, verdict: { kind: "learn", score: 7, goals: ["history"], themes: ["rome"], ...v } });
+  const [history] = L.rankThemes([item("a"), item("b", { score: 8, user: "down" }), item("c", { score: 4 }), item("d", { user: "hide" })]);
+  assert.strictEqual(history.videos, 2);
+});

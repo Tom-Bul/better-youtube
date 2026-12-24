@@ -195,6 +195,12 @@
     return { items: out, total };
   }
 
+  // The videos goals are made of: score 6+, or raised by you. Never music.
+  function isGood(v) {
+    if (!v || v.music || v.kind === "music" || v.kind === "junk" || v.user === "junk" || v.user === "hide") return false;
+    return v.score >= 6 || v.user === "good" || v.user === "up";
+  }
+
   // Goals for the home page, from the good videos (score 6+ or liked):
   // [{ theme: "history", weight, videos, ids, sub: [{ theme: "roman
   // history", weight, videos, ids }] }], biggest first. The top level is
@@ -213,9 +219,8 @@
     };
     for (const i of items) {
       const v = i.verdict;
-      if (!v || v.music) continue;
+      if (!isGood(v)) continue;
       const liked = v.user === "good" || v.user === "up";
-      if (v.user === "junk" || v.user === "down" || v.user === "hide" || (!liked && !(v.score >= 6))) continue;
       const themes = Array.isArray(v.themes) ? v.themes : [];
       const goal = Array.isArray(v.goals) && v.goals[0];
       // Only broad goals make the top row; a video waits there until it
@@ -236,7 +241,7 @@
   }
 
   const api = {
-    rankThemes,
+    rankThemes, isGood,
     LIB, WATCH, libKey, watchKey, whereFromPath, publicPlace, seconds, parseViews, parseAge,
     mergeSeen, lastShown, mergeWatch, isWatched, isAbandoned, watchedFraction, query, day,
   };

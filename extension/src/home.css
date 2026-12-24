@@ -154,6 +154,10 @@ html[dark] #byt-mypage {
 .byt-home-row.open {
   grid-template-rows: auto auto auto;
 }
+/* What you picked: all of it. */
+.byt-home-row.whole {
+  grid-auto-rows: auto;
+}
 .byt-home-row.open > * {
   margin-bottom: 24px;
 }

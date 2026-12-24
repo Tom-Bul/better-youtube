@@ -79,6 +79,9 @@
     { key: "long", label: "Longest first" },
     { key: "short", label: "Shortest first" },
   ];
+  // "Show all" on these shelves opens the library on that shelf's videos,
+  // with a chip of its own for as long as it's picked.
+  const SHELF_FILTERS = [{ key: "goals", label: "For your goals" }, ...MUSIC_SHELVES.map((s) => ({ key: s.key, label: s.title }))];
   const PAGE = 48;
   // Each goal has its own colour, the same wherever it sits in the list
   // (Tom, 2026-12-23: with all goals open, colours repeated). The goals
@@ -125,7 +128,7 @@
     JSON.parse(sessionStorage.getItem("byt-home") || "{}")
   );
   // A filter from before the categories changed (deep dives, gaming).
-  if (!FILTERS.some((f) => f.key === state.filter)) state.filter = "all";
+  if (![...FILTERS, ...SHELF_FILTERS].some((f) => f.key === state.filter)) state.filter = "all";
   const saveState = () => sessionStorage.setItem("byt-home", JSON.stringify({ ...state, shown: PAGE }));
 
   const isMusic = (it) => !!it.verdict && (it.verdict.music || it.verdict.kind === "music");
@@ -195,10 +198,9 @@
   // A video's broad goals (verdict.goals, e.g. "history") and specific
   // themes ("roman history"). Older data only has themes.
   const goalsOf = (it) => (it.verdict && Array.isArray(it.verdict.goals) ? it.verdict.goals : []);
-  const goalByName = (name) => goals.find((g) => g.theme === name);
   const subOf = (g) => (g && Array.isArray(g.sub) ? g.sub.filter((x) => x && x.theme) : []);
-  // What the strip shows: most good videos first (the number you see),
-  // ties in interest order. Picking a goal doesn't change the order.
+  // What the strip shows: most good videos first, ties in interest order.
+  // Neither picking a goal nor the library's filters change the order.
   const byCount = (list) => list.map((x, i) => [x, i]).sort((a, b) => (b[0].videos || 0) - (a[0].videos || 0) || a[1] - b[1]).map(([x]) => x);
   // When the video came out (Tom, 2026-12-23): Any time / Today / 12 h /
   // 6 h. uploadedAt comes from YouTube's "5 hours ago", read when the video
@@ -241,16 +243,37 @@
     const at = byShown() ? BYT_LIBRARY.lastShown(it) : it.uploadedAt;
     return typeof at === "number" && at >= sinceStart();
   }
-  function onGoal(it) {
-    return inTime(it) && onPick(it);
-  }
   function onPick(it) {
     if (musicOnly()) return (!state.mkind || mkOf(it) === state.mkind) && (!state.artist || artistKey(it) === state.artist);
     if (!state.goal) return true;
-    const themes = themesOf(it);
-    if (state.sub) return themes.includes(state.sub);
-    if (goalsOf(it).includes(state.goal) || themes.includes(state.goal)) return true;
-    return subOf(goalByName(state.goal)).some((x) => themes.includes(x.theme));
+    return broadGoal(it) === state.goal && (!state.sub || themesOf(it).includes(state.sub));
+  }
+  // The one goal a video belongs to: only good videos have one. A theme
+  // picked under a goal means "this theme, in this goal". The numbers on the
+  // goal cards and themes and the videos you get all come from here (Tom,
+  // 2026-12-24: they often didn't agree).
+  function broadGoal(it) {
+    if (!BYT_LIBRARY.isGood(it.verdict)) return "";
+    const goal = goalsOf(it)[0] || (everyoneOn() && themesOf(it)[0]) || "";
+    return goal === "other" ? "" : goal;
+  }
+  // What the page shows apart from the goal, theme, kind of music or artist
+  // you pick: the shelves have what you haven't watched yet.
+  const onHomeView = (it) => inTime(it) && !hiddenByYou(it) && musicOk(it) && kind(it) !== "junk" && (musicOnly() || !isWatched(it));
+  const viewTest = () => (state.view === "library" ? libraryTest() : onHomeView);
+  // How many videos you'd get on each goal, and on each theme of the goal
+  // you picked, in the view given.
+  function goalCounts(test) {
+    const byGoal = new Map();
+    const byTheme = new Map();
+    const add = (map, k) => map.set(k, (map.get(k) || 0) + 1);
+    for (const it of items) {
+      const goal = test(it) && broadGoal(it);
+      if (!goal) continue;
+      add(byGoal, goal);
+      if (goal === state.goal) for (const t of new Set(themesOf(it))) if (t !== goal) add(byTheme, t);
+    }
+    return { goals: byGoal, themes: byTheme };
   }
   const seconds = (it) => it.durationSec || (it.watch && it.watch.durationSec) || 0;
 
@@ -264,9 +287,6 @@
     if (!it.watch) return false;
     if (globalThis.BYT_LIBRARY && BYT_LIBRARY.isWatched) return BYT_LIBRARY.isWatched(it.watch);
     return !!it.watch.done || watchedShare(it) >= 0.9;
-  }
-  function isAbandoned(it) {
-    return !!(it.watch && globalThis.BYT_LIBRARY && BYT_LIBRARY.isAbandoned && BYT_LIBRARY.isAbandoned(it.watch));
   }
 
   // Small element helper: h("div", { className: "x" }, child, "text").
@@ -484,14 +504,16 @@
   // used: ids already shown higher up, so a video usually sits in one shelf.
   function shelf(def, used = new Set()) {
     const list = items
-      .filter((it) => !hiddenByYou(it) && musicOk(it) && def.test(it) && onGoal(it) && (musicOnly() || !isWatched(it) || isAbandoned(it)))
+      .filter((it) => onHomeView(it) && onPick(it) && def.test(it))
       .sort(def.sort || byBest);
     if (!list.length) return null;
     // Prefer videos not shown higher up, but a shelf never disappears or
     // shrinks to a few cards because of that: then repeats are fine.
     // Everyone's side shows the shared videos themselves, each once, not
     // just a row of examples: you came to see what's there.
-    const open = everyoneOn();
+    // The same for what you picked: each of its videos is there, once.
+    const whole = !!(musicOnly() ? state.mkind || state.artist : state.goal);
+    const open = whole || everyoneOn();
     let row = list.filter((it) => !used.has(it.id)).slice(0, open ? PAGE : 8);
     if (open && !row.length) return null;
     if (!open && row.length < Math.min(4, list.length)) row = list.slice(0, 8);
@@ -510,30 +532,32 @@
             type: "button",
             className: "byt-home-link",
             onclick: () => {
-              const filter = musicOnly() ? "all" : SHELVES.some((s) => s.key === def.key) ? def.key : "all";
-              Object.assign(state, { view: "library", filter, shown: PAGE });
+              // Exactly these: what was typed or picked there before goes.
+              const filter = [...FILTERS, ...SHELF_FILTERS].some((s) => s.key === def.key) ? def.key : "all";
+              Object.assign(state, { view: "library", filter, length: "any", search: "", hideWatched: true, shown: PAGE });
+              saveState();
               renderTop();
             },
           },
           `Show all ${list.length}`
         )
       ),
-      h("div", { className: open ? "byt-home-row open" : "byt-home-row" }, row.map(card))
+      h("div", { className: whole ? "byt-home-row open whole" : open ? "byt-home-row open" : "byt-home-row" }, row.map(card))
     );
   }
 
   // The first shelf: videos for your top goals, or everything on the goal
   // you picked. Ranked by how strongly their themes are your goals.
   function goalShelf() {
-    if (!goals.length) return null;
     if (state.goal) {
       return {
         key: "goal",
         title: cap(state.sub || state.goal),
-        note: "Everything you've saved on this goal",
-        test: (it) => kind(it) !== "junk",
+        note: "Good videos you haven't watched yet, best first",
+        test: () => true,
       };
     }
+    if (!goals.length) return null;
     // How strongly a video belongs to your top goals: a broad goal and
     // every specific theme under it count with that goal's weight.
     const top = new Map();
@@ -583,19 +607,33 @@
     if (!music.length || !MK) return null;
     const kinds = new Map();
     const artists = new Map();
+    // What a click gives you: with an artist picked, a kind counts only that
+    // artist's music, and the other way round.
+    const kindsHere = new Map();
+    const artistsHere = new Map();
+    const add = (map, k) => map.set(k, (map.get(k) || 0) + 1);
+    const test = viewTest();
     for (const it of music) {
       const k = mkOf(it);
-      kinds.set(k, (kinds.get(k) || 0) + 1);
       const key = artistKey(it);
+      const here = test(it);
+      add(kinds, k);
+      if (here && (!state.artist || key === state.artist)) add(kindsHere, k);
       if (!key) continue;
-      artists.set(key, (artists.get(key) || 0) + 1);
+      add(artists, key);
+      if (here && (!state.mkind || k === state.mkind)) add(artistsHere, key);
       const name = artistOf(it);
       const had = artistNames.get(key);
       if (!had || name.split(" ").length > had.split(" ").length) artistNames.set(key, name);
     }
-    const shown = [...kinds].filter(([k]) => k !== "other").sort((a, b) => b[1] - a[1]);
-    const rest = kinds.get("other") || 0;
-    const back = [...artists].filter(([a, n]) => n >= 3 || a === state.artist).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const inOrder = (map, there, keep) =>
+      [...map]
+        .filter(([k, n]) => keep(k, n))
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .map(([k]) => [k, there.get(k) || 0]);
+    const shown = inOrder(kinds, kindsHere, (k) => k !== "other" && (kindsHere.has(k) || k === state.mkind));
+    const rest = kindsHere.get("other") || 0;
+    const back = inOrder(artists, artistsHere, (a, n) => a === state.artist || (n >= 3 && artistsHere.has(a)));
     const set = (patch) => {
       Object.assign(state, patch, { shown: PAGE });
       saveState();
@@ -621,7 +659,7 @@
       { className: "byt-home-goals music", role: "group", "aria-label": "Kinds of music" },
       h("span", { className: "byt-home-goals-label", title: "Sorted by the title and channel; Sprout's AI sorts the rest when your computer is idle." }, "Your kinds of music"),
       shown.map(([k, n]) => card(k, n, MK.nameOf(k))),
-      rest ? card("other", rest, "Everything else", "rest") : null,
+      rest || state.mkind === "other" ? card("other", rest, "Everything else", "rest") : null,
       state.mkind || state.artist ? h("button", { type: "button", className: "byt-home-link", onclick: () => set({ mkind: "", artist: "" }) }, "Clear") : null,
       back.length
         ? h(
@@ -742,14 +780,6 @@
     const start = sinceStart();
     return SINCE.filter((x) => sinceStart(x.key) < start).sort((a, b) => sinceStart(b.key) - sinceStart(a.key))[0] || SINCE[0];
   }
-  // With the switch on, a goal counts only its videos from that time.
-  function goalCount(g) {
-    if (!sinceOk() || state.since === "any") return g.videos;
-    return items.filter(
-      (it) => inTime(it) && !hiddenByYou(it) && musicOk(it) && kind(it) !== "junk" && score(it) >= 6 && (goalsOf(it).includes(g.theme) || themesOf(it).includes(g.theme))
-    ).length;
-  }
-
   function goalStrip() {
     if (musicOnly()) return everyoneOn() ? null : musicStrip();
     if (!goals.length) {
@@ -776,7 +806,11 @@
     // The goal you picked opens a second row: its specific themes.
     // Themes with a single video stay saved but only show once a second
     // video joins them (the one you picked always shows).
-    const subs = byCount(subOf(goalByName(state.goal)).filter((x) => (x.videos || 0) >= 2 || x.theme === state.sub));
+    const usual = goalCounts((it) => !hiddenByYou(it) && !isWatched(it));
+    const here = goalCounts(viewTest());
+    const n = (map, k) => map.get(k) || 0;
+    const subs = byCount([...usual.themes].map(([theme, videos]) => ({ theme, videos })).concat(state.sub && !usual.themes.has(state.sub) ? [{ theme: state.sub, videos: 0 }] : []))
+      .filter((x) => x.theme === state.sub || (x.videos >= 2 && n(here.themes, x.theme) > 0));
     const SUB_SHOW = 8;
     if (state.sub && subs.findIndex((x) => x.theme === state.sub) >= SUB_SHOW) allSubs = true;
     const subsShown = allSubs ? subs : subs.slice(0, SUB_SHOW);
@@ -795,7 +829,7 @@
                   onclick: () => pickSub(x.theme),
                 },
                 cap(x.theme),
-                h("span", { className: "byt-home-goal-n" }, String(x.videos))
+                h("span", { className: "byt-home-goal-n" }, String(n(here.themes, x.theme)))
               )
             ),
             subs.length > SUB_SHOW
@@ -815,7 +849,8 @@
           )
         : null;
     const SHOW = 6;
-    const sorted = byCount(goals);
+    // A goal with nothing left to see (all watched) waits until there is.
+    const sorted = byCount(goals.map((g) => ({ ...g, videos: n(usual.goals, g.theme) }))).filter((g) => g.videos || n(here.goals, g.theme) || g.theme === state.goal);
     // The goal you picked is always there, even when it isn't in the first six.
     const first = sorted.filter((g, i) => i < SHOW || g.theme === state.goal);
     const shown = allGoals ? sorted : first;
@@ -824,14 +859,14 @@
       "div",
       { className: "byt-home-goals", role: "group", "aria-label": "Your goals" },
       h("span", { className: "byt-home-goals-label", title: everyoneOn() ? "What everyone's good videos are about." : "Themes shared by the videos you rated well, opened and watched. The more they share, the higher they rank." }, everyoneOn() ? "Goals" : "Your goals"),
-      shown.map((g) => ({ ...g, videos: goalCount(g) })).map((g) =>
+      shown.map((g) => ({ ...g, videos: n(here.goals, g.theme) })).map((g) =>
         h(
           "button",
           {
             type: "button",
             className: `byt-home-goal${state.goal === g.theme ? " on" : ""}${g.videos ? "" : " none"}`,
             "aria-pressed": state.goal === g.theme ? "true" : "false",
-            title: `${g.videos} good video${g.videos === 1 ? "" : "s"} on ${g.theme}${timeWords()}`,
+            title: `${g.videos} good video${g.videos === 1 ? "" : "s"} on ${g.theme}${timeWords()}${state.view === "library" && !state.hideWatched ? "" : " that you haven't watched yet"}`,
             // Each goal keeps its own colour (Aurora look, home.css).
             style: `--byt-goal:${goalColor(g.theme)}`,
             onclick: () => pick(g.theme),
@@ -881,7 +916,7 @@
     return !v.quick && !v.rule && score(it) >= 8;
   };
   function drawPicks() {
-    const ok = (it) => !hiddenByYou(it) && musicOk(it) && onGoal(it) && kind(it) !== "junk" && (musicOnly() || !isWatched(it));
+    const ok = (it) => onHomeView(it) && onPick(it);
     const key = `${state.source}|${state.goal}|${state.sub}|${state.artist}|${state.mkind}|${state.since}|${byShown()}|${settings.musicMode}`;
     if (drawn && drawn.key === key) {
       const kept = drawn.ids.map((id) => items.find((it) => it.id === id)).filter((it) => it && ok(it));
@@ -992,14 +1027,15 @@
     );
   }
   function sinceCount() {
-    return items.filter((it) => inTime(it) && !hiddenByYou(it) && musicOk(it) && kind(it) !== "junk" && (isMusic(it) || score(it) >= 6) && onPick(it)).length;
+    return items.filter((it) => onHomeView(it) && (isMusic(it) || score(it) >= 6 || !!state.goal) && onPick(it)).length;
   }
 
   function homeView() {
     const first = goalShelf();
     const used = new Set();
     const top = picks(used);
-    const shelves = (musicOnly() ? MUSIC_SHELVES : [first, ...SHELVES])
+    // A goal's videos sit together in one shelf, not again under Learn, Think…
+    const shelves = (musicOnly() ? MUSIC_SHELVES : state.goal ? [first] : [first, ...SHELVES])
       .filter(Boolean)
       .map((def) => shelf(def, used))
       .filter(Boolean);
@@ -1106,21 +1142,25 @@
   // Library filter only (Tom rates to steer the scores, not to save
   // videos, so there's no shelf for it).
   const RATED_UP = { key: "liked", test: (it) => it.verdict && (it.verdict.user === "good" || it.verdict.user === "up") };
-  function filtered() {
-    const def = musicOnly() && state.filter !== "liked" ? null : [...SHELVES, RATED_UP].find((s) => s.key === state.filter);
+  // The library's own filters, without the goal or kind of music you picked.
+  function libraryTest() {
+    const own = musicOnly() ? [RATED_UP, ...MUSIC_SHELVES] : [...SHELVES, RATED_UP, state.goal ? null : goalShelf()];
+    const def = own.find((s) => s && s.key === state.filter);
     const len = LENGTHS.find((l) => l.key === state.length) || LENGTHS[0];
     const q = state.search.trim().toLowerCase();
-    const list = items.filter(
-      (it) =>
-        kind(it) !== "junk" &&
-        !hiddenByYou(it) &&
-        musicOk(it) &&
-        (!def || def.test(it)) &&
-        onGoal(it) &&
-        len.test(seconds(it)) &&
-        (musicOnly() || !state.hideWatched || !isWatched(it)) &&
-        (!q || `${it.title || ""} ${it.channel || ""}`.toLowerCase().includes(q))
-    );
+    return (it) =>
+      kind(it) !== "junk" &&
+      !hiddenByYou(it) &&
+      musicOk(it) &&
+      (!def || def.test(it)) &&
+      inTime(it) &&
+      len.test(seconds(it)) &&
+      (musicOnly() || !state.hideWatched || !isWatched(it)) &&
+      (!q || `${it.title || ""} ${it.channel || ""}`.toLowerCase().includes(q));
+  }
+  function filtered() {
+    const test = libraryTest();
+    const list = items.filter((it) => test(it) && onPick(it));
     const sorts = {
       score: byBest,
       seen: (a, b) => (b.lastSeen || 0) - (a.lastSeen || 0),
@@ -1139,6 +1179,10 @@
 
   function libraryView() {
     const list = filtered();
+    const chips = FILTERS.filter((f) => !musicOnly() || f.key === "all" || f.key === "liked");
+    const extra = SHELF_FILTERS.find((f) => f.key === state.filter && (f.key === "goals" ? !musicOnly() && !state.goal && goals.length : musicOnly()));
+    if (extra) chips.splice(1, 0, extra);
+    const chipOn = chips.some((f) => f.key === state.filter) ? state.filter : "all";
     const update = (patch) => {
       Object.assign(state, patch, { shown: PAGE });
       saveState();
@@ -1169,12 +1213,12 @@
       h(
         "div",
         { className: "byt-home-chips", role: "radiogroup", "aria-label": "Kind" },
-        FILTERS.filter((f) => !musicOnly() || f.key === "all" || f.key === "liked").map((f) =>
+        chips.map((f) =>
           h(
             "button",
             {
               type: "button",
-              className: `byt-home-chip${(musicOnly() && state.filter !== "liked" ? "all" : state.filter) === f.key ? " on" : ""}`,
+              className: `byt-home-chip${chipOn === f.key ? " on" : ""}`,
               onclick: () => update({ filter: f.key }),
             },
             f.icon && BYT_UI.iconChip ? BYT_UI.iconChip(f.icon) : null,
