@@ -117,7 +117,7 @@ test("shares only good neutral scores, made without your marks", async () => {
     "lib:good": lib("good"), "s6:good": { ...learn, themes: ["rome"] },
     "lib:taste": lib("taste"), "s6:taste": { ...learn, score: 8, quality: "high", refined: "x" }, // you like it, others wouldn't
     "lib:marked": lib("marked"), "s6:marked": { score: 1, user: "hide", ai: { ...learn }, aiScore: 7 },
-    "lib:low": lib("low"), "s6:low": { ...learn, kind: "light", score: 4 },
+    "lib:low": lib("low"), "s6:low": { ...learn, kind: "light", score: 4, art: 1 },
     "lib:song": lib("song"), "s6:song": { score: 5, kind: "music", music: true, pv: 3, model: "m" },
     "lib:opened": lib("opened", { where: { direct: 2, other: 1, home: 1 }, shown: undefined }), "s6:opened": { ...learn },
     "watch:good": { id: "good", opens: 3, played: 500, maxPos: 590, durationSec: 600 },

@@ -288,6 +288,23 @@ test("learn or think about fiction counts as fun; science and making stay", () =
   assert.strictEqual(F.capScore({ kind: "learn", quality: "high", score: 10, themes: ["movies"], user: "up" }).score, 10);
 });
 
+test("a new verdict on films, games and books is fun only for plain talk", () => {
+  const pv = F.PROMPT_VERSION;
+  const now = (title, more = {}) => F.judged({ kind: "learn", quality: "mid", score: 7, themes: ["film history"], goals: ["entertainment"], pv, ...more }, title);
+  const seen = now("How one shot tells the whole story");
+  assert.deepStrictEqual([seen.kind, seen.score, seen.art], ["learn", 7, F.ART_RULES]);
+  assert.strictEqual(F.capScore(seen).kind, "learn"); // read back later, without the title
+  assert.deepStrictEqual([now("Some Film Review").kind, now("Some Film Review").score], ["light", 4]);
+  assert.strictEqual(F.capScore(now("Some Film Review")).kind, "light");
+  assert.strictEqual(now("How one shot works", { themes: ["movie rankings"] }).kind, "light"); // the themes say it too
+  assert.strictEqual(now("Top 10 games", { kind: "make", goals: ["games"] }).kind, "make"); // making a game is making
+  assert.strictEqual(now("A review of string theory", { themes: ["physics"], goals: ["science"] }).kind, "learn"); // not fiction
+  // Your marks and music are never judged.
+  assert.deepStrictEqual(now("Some Film Review", { user: "up", score: 9 }).score, 9);
+  assert.strictEqual(now("Some Film Review", { user: "up" }).art, undefined);
+  assert.strictEqual(now("Film score", { kind: "music", music: true }).art, undefined);
+});
+
 test("saved junk from a closer look that never read the page goes back to the first look", () => {
   const saved = { kind: "junk", quality: "low", score: 0, deep: true, page: false, thumbnail: true, full: "junk", fast: "make", pv: F.PROMPT_VERSION, model: "m" };
   const shown = (extra) => F.capScore({ ...saved, ...extra });

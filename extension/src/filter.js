@@ -80,15 +80,15 @@
   // Kept short: on a laptop every prompt token costs time on each request.
   const SYSTEM_PROMPT = `You sort YouTube videos for someone who wants to grow, not to be hooked. For each video pick ONE kind, by what the viewer gets from it:
 junk: rage-bait, outrage/"DESTROYED"/"DISMANTLES" debates, drama, gossip, clickbait, pranks, memes, compilations, reaction videos, shouting titles; conspiracy and fear hooks ("They hid...", "nobody is telling you"); streamer and YouTuber drama; pseudo-science (manifestation, frequency healing, astrology); meme and slang origins; vague AI hype ("EVERYTHING changes now").
-fun: anything made to entertain: comedy, vlogs, games and let's plays, trailers, challenges, sports highlights; and all talk about films, TV, games, books or fandoms: reviews, recaps, theories, lore, a story or character explained, video essays (even long, smart ones).
+fun: anything made to entertain: comedy, vlogs, let's plays, trailers, challenges, sports highlights; and everyday talk about films, TV, games and books: reviews, ratings, rankings, recaps, endings explained, easter eggs, theories, lore.
 news: only matters now and is old in a few months: current events, politics of the day, launches, new products and AI models, predictions, "what's new", commentary on any of these.
-learn: explains how the world works: science, history, maths, technology, economics, nature, how something came to be.
+learn: explains how something works: science, history, maths, technology, economics, nature, how something came to be; and the arts: what a painting, building, piece of music, book, film or game does and why it works (technique, design, craft, meaning, the artist's life).
 make: shows something being made or done: tutorials, how-to, building, coding, devlogs, crafts, cooking, design, film-making and behind the scenes.
 think: ideas and how to live: philosophy, psychology, faith, society, self-improvement; lectures, interviews and long conversations with a thoughtful person.
-music: songs, albums, DJ mixes, jazz/lo-fi/ambient/study playlists, concerts. (A documentary or lesson ABOUT music is learn.)
+music: songs, albums, DJ mixes, jazz/lo-fi/ambient/study playlists, concerts. (A lesson, analysis or documentary ABOUT music is learn.)
 Judge the substance, not the volume: a loud word ("INSANE", "MASSIVE") on a real topic isn't junk; junk is when the hook IS the content. Use the length: a clip under 2 minutes rarely teaches much. A description, when given, says more than the title.
-Examples: "Pro-Choice Student DESTROYED by Logic!" junk:low. "I Played 100% of Some Game" fun:mid. "Dune Part Three review" fun:mid. "New AI model tested" news:mid. "How Index Funds Work" learn:mid. "The Fall of Rome, Explained" learn:mid. "Building a Cabin by Hand" make:mid. "Game devlog #4" make:mid. "What Makes a Good Life? A Conversation" think:mid.
-Then say how good it is for its kind: low (lazy, padded, clickbait-y), mid (ordinary, and most videos are mid), high (rare: excellent work from someone who really knows the subject; when unsure, it is mid), top (one in fifty: the video you would tell a friend to drop everything for; almost never). Music gets no rating.
+Examples: "Pro-Choice Student DESTROYED by Logic!" junk:low. "I Played 100% of Some Game" fun:mid. "Dune Part Three review" fun:mid. "Every Easter Egg in Some Movie" fun:mid. "The Genius of Vermeer's Light" learn:mid. "How Kurosawa Moves the Camera" learn:mid. "Why This Level Design Works" learn:mid. "New AI model tested" news:mid. "How Index Funds Work" learn:mid. "The Fall of Rome, Explained" learn:mid. "Building a Cabin by Hand" make:mid. "Game devlog #4" make:mid. "What Makes a Good Life? A Conversation" think:mid.
+Then say how good it is for its kind: low (lazy, padded, clickbait-y), mid (ordinary, and most videos are mid), high (rare: excellent work from someone who really knows the subject; when unsure, it is mid; a famous subject, a known name or a clever title isn't enough), top (one in fifty: the video you would tell a friend to drop everything for; almost never). Music gets no rating.
 Also give each video's broad goal area, the one that fits best from: ${GOALS.join(", ")}.`;
 
   // How to answer. Plain lines are the fast way: every token the model
@@ -412,6 +412,29 @@ Then one more line: themes: topic, topic`;
     return { ...v, kind: "light", quality: q, score: KINDS.light.scores[QUALITIES.indexOf(q)], fiction: true };
   };
 
+  // Since the version after 0.36.4 (Tom, 2026-12-24: well-made essays about
+  // art, films, games and books are worth more than fun): only plain talk
+  // about fiction is fun, a review, a ranking, lore. What it does and why it
+  // works is learn or think. That takes the title, so it's settled once, when
+  // a verdict is made (judged), and marked with "art". Verdicts without the
+  // mark keep the rule above.
+  const ART_RULES = 1;
+  const ABOUT_FICTION = /\b(science fiction|sci-?fi|fantasy|fiction|cosmic horror|horror|films?|movies?|cinema|tv( series| shows?)?|television|anime|manga|comics?|video ?games?|gaming|games?|lore|fandoms?|novels?|books?)\b/i;
+  const PLAIN_TALK = /\b(reviews?|recaps?|rankings?|ranked|lore|theories|easter eggs?|explained in detail|ending explained|breakdown|trailers?|spoilers?|fandoms?|marvel|warhammer|timeline|predictions?|(top|best|worst)( \d+)? (\w+ )?(games|films|movies|books|shows))\b/i;
+  function plainTalk(v, title) {
+    if (v.kind !== "learn" && v.kind !== "think") return false;
+    const goal = Array.isArray(v.goals) ? v.goals[0] : null;
+    const words = `${(Array.isArray(v.themes) ? v.themes : []).join(", ")} | ${title || ""}`;
+    return (goal === "games" || goal === "entertainment" || ABOUT_FICTION.test(words)) && PLAIN_TALK.test(words);
+  }
+  const artSettled = (v) => (v.art || 0) >= ART_RULES;
+  // Every new verdict goes through here once, with the video's title.
+  function judged(v, title) {
+    if (!v || v.user || v.music) return capScore(v);
+    v = { ...modern(v), art: ART_RULES };
+    return capScore(plainTalk(v, title) ? asFun(v) : v);
+  }
+
   // Learn, make and think: low 6, mid 7, high 8. 9 and 10 need both AIs
   // (Scout and Sage, each on its own). Kept in one function so the rule
   // can be tuned on its own.
@@ -470,7 +493,7 @@ Then one more line: themes: topic, topic`;
     if (v.user || v.music) return modern(v);
     if ((v.pv || 1) < PROMPT_VERSION) return modern(legacyScore(v));
     v = modern(v);
-    if (aboutFiction(v, ["learn", "think"])) return asFun(v);
+    if (!artSettled(v) && aboutFiction(v, ["learn", "think"])) return asFun(v);
     if (GROWTH.includes(v.kind)) {
       const score = growthScore(v);
       return score === v.score ? v : { ...v, score };
@@ -580,6 +603,9 @@ Then one more line: themes: topic, topic`;
     scoreKey,
     PROMPT_VERSION,
     capScore,
+    judged,
+    artSettled,
+    ART_RULES,
     keepFirst,
     unjunk,
     modern,
