@@ -2228,10 +2228,16 @@ async function makeBackup(reason) {
   // one after the other, the second only when the first is there, whole: at
   // every moment one of them is good. Cut off halfway (the browser closed, a
   // new version was loaded), it's made again at the next start.
+  // The file the last one stopped at may be gone or broken, and then the
+  // other is the only good one: so that one waits for its turn.
+  const stoppedAt = all.backupUnfinished && all.backupUnfinished.file;
+  if (stoppedAt === files[1]) files.reverse();
   const saved = [];
-  await store.set({ backupUnfinished: { at: Date.now() } });
+  let writing = null;
   try {
     for (const filename of files) {
+      writing = filename;
+      await store.set({ backupUnfinished: { at: Date.now(), file: filename } });
       try {
         await saveFile(url, blob.size, filename);
       } catch (e) {
@@ -2248,7 +2254,8 @@ async function makeBackup(reason) {
   } catch (e) {
     const error = String(e.message || e);
     log({ type: "error", kind: "backup", error, saved });
-    await store.set({ backupUnfinished: { at: Date.now(), failed: true } });
+    // On a full disk this can fail too; the note from before the writing stays then.
+    await store.set({ backupUnfinished: { at: Date.now(), failed: true, file: writing } }).catch(() => {});
     return { ok: false, error, saved };
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), FILE_WAIT_MS);
@@ -2298,9 +2305,9 @@ function runDueBackup() {
   return (dueTurn = dueTurn.then(dueBackup, dueBackup));
 }
 async function dueBackup() {
-  const { backupDueAt = 0 } = await store.get({ backupDueAt: 0 });
+  const { backupDueAt = 0, backupUnfinished: cut = null } = await store.get({ backupDueAt: 0, backupUnfinished: null });
   if (!backupDueAt || Date.now() < backupDueAt - 1000) return;
-  await store.set({ backupDueAt: 0, backupUnfinished: { at: Date.now() } });
+  await store.set({ backupDueAt: 0, backupUnfinished: { at: Date.now(), ...(cut && cut.file ? { file: cut.file } : {}) } });
   await backup("your marks");
 }
 if (!globalThis.BYT_REVIEW_TIMING) {

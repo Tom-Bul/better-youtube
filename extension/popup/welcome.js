@@ -167,7 +167,7 @@ if (backupFile && typeof browser !== "undefined") {
       await restore(JSON.parse(await file.text()), false);
     } catch (e) {
       if (globalThis.BYT_REPORT) globalThis.BYT_REPORT(`restore: ${e.message || e}`, e.stack);
-      restoreResult.textContent = "That file isn't a Sprout backup.";
+      restoreResult.textContent = "That file isn't a Sprout backup, or it's broken. There's a copy for each day in Downloads/better-youtube/backups.";
       restoreResult.className = "note bad";
     }
     backupFile.value = "";

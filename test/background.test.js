@@ -822,6 +822,23 @@ test("a main file that fails once is written again; twice, and the dated copy is
   assert.deepStrictEqual(Object.keys(twice), [DAY_FILE()]);
 });
 
+test("after a main file that failed, the good dated copy waits until the main file is there", async () => {
+  const disk = {};
+  const local = withLibrary();
+  let app = start({ local, saved: firefoxDownloads(disk, { fails: (f) => f === MAIN_FILE }) });
+  await app.listener({ type: "backup" }, {});
+  assert.strictEqual(local.backupUnfinished.file, MAIN_FILE);
+  // Still no room, for any file: the dated copy is left alone.
+  app = start({ local, saved: firefoxDownloads(disk, { fails: () => true }) });
+  assert.strictEqual((await app.listener({ type: "backup" }, {})).ok, false);
+  assert.deepStrictEqual(Object.keys(disk), [DAY_FILE()]);
+  // Room again: both, and the next one starts with the dated copy as usual.
+  app = start({ local, saved: firefoxDownloads(disk) });
+  assert.deepStrictEqual([...(await app.listener({ type: "backup" }, {})).files], [MAIN_FILE, DAY_FILE()]);
+  assert.deepStrictEqual([...(await app.listener({ type: "backup" }, {})).files], [DAY_FILE(), MAIN_FILE]);
+  assert.ok(!local.backupUnfinished);
+});
+
 const SCOUT = "gemma4:e2b-it-qat";
 const song = (more = {}) => ({ score: 5, kind: "music", music: true, model: SCOUT, pv: 3, t: 1, ...more });
 

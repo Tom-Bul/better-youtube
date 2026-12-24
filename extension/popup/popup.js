@@ -468,7 +468,8 @@ function sayBackup(r) {
   if (r && r.ok) return `Just now: ${r.videos} videos and ${r.marks} of your marks.`;
   if (r && r.error === "nothing to back up") return "There's nothing to back up yet.";
   if (r && r.switching) return "Sprout was just changing accounts. Try again in a moment.";
-  // The dated copy is written first, so it can be there when the main file isn't.
+  // One of the two files can be there when the other isn't.
+  if (r && r.saved && r.saved.length && !r.saved[0].includes("/backups/")) return "Only half worked: the main file is saved, but today's copy in Downloads/better-youtube/backups isn't. Try again in a moment.";
   if (r && r.saved && r.saved.length) return "Only half worked: today's copy is in Downloads/better-youtube/backups, but the main file couldn't be saved. Try again in a moment.";
   return "The backup didn't work, so nothing new was saved. Check that your disk isn't full, then try again.";
 }
