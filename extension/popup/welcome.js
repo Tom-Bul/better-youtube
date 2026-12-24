@@ -40,7 +40,7 @@ async function check() {
       ? "Scout is ready. Sage isn't downloaded yet: with 16 GB of memory or more, do that step too."
       : r && r.installed
         ? "All set: Scout and Sage are ready."
-        : "All set: Scout is ready."
+        : "All set: Scout is ready. You can switch Sage on later in Sprout's panel."
     : s.problem === "memory"
       ? "Everything is installed, but the AI doesn't fit in the free memory. Close some apps or tabs, then reload YouTube."
       : stuck
@@ -59,6 +59,11 @@ for (const b of document.querySelectorAll(".copy")) {
     }
   });
 }
+// Off, so the corner pill doesn't keep saying that Sage is missing.
+$("skipSage").addEventListener("click", async () => {
+  await browser.storage.sync.set({ reviewOn: false });
+  check();
+});
 $("check").addEventListener("click", () => {
   $("overall").textContent = "checking…";
   $("overall").dataset.state = "";

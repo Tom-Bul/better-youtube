@@ -509,9 +509,10 @@ async function showReview() {
     r = null;
   }
   cmd.hidden = !r || !r.on || r.installed || !!r.problem;
-  // While it's missing, look again: it may be downloading right now.
+  // Look again while the panel is open, sooner while it's missing: it may be
+  // downloading right now.
   clearTimeout(reviewLook);
-  if (!cmd.hidden) reviewLook = setTimeout(showReview, 5000);
+  reviewLook = setTimeout(showReview, cmd.hidden ? 10000 : 5000);
   if (!r) {
     line.textContent = "";
     return;
