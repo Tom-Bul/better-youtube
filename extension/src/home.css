@@ -219,6 +219,29 @@ html[dark] #byt-mypage {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Channel · views · age: the channel's name shortens first, down to a few
+   letters, and only then the rest. */
+.byt-home-meta-line {
+  display: flex;
+  min-width: 0;
+}
+.byt-home-chan,
+.byt-home-rest {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.byt-home-chan {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.byt-home-chan.long {
+  min-width: 3em;
+}
+.byt-home-rest {
+  flex: none;
+  max-width: calc(100% - 3em);
+}
 
 /* Library controls. */
 .byt-home-chips {
@@ -631,6 +654,8 @@ html body {
   --byt-seg: rgba(0, 0, 0, 0.05);
   --byt-seg-on: #0f0f0f;
   --byt-seg-on-text: #fff;
+  --byt-seg-open: #f2f2f2;
+  --byt-bar: #fff;
   --byt-i: 0;
   position: relative;
   flex: none;
@@ -638,16 +663,24 @@ html body {
   align-items: center;
   height: 36px;
   margin-left: 12px;
-  padding: 3px;
-  box-sizing: border-box;
-  border-radius: 18px;
-  background: var(--byt-seg);
 }
 html[dark] #byt-music {
   --byt-text: #f1f1f1;
   --byt-seg: rgba(255, 255, 255, 0.1);
   --byt-seg-on: #f1f1f1;
   --byt-seg-on-text: #0f0f0f;
+  --byt-seg-open: #272727;
+  --byt-bar: #0f0f0f;
+}
+.byt-music-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 3px;
+  box-sizing: border-box;
+  border-radius: 18px;
+  background: var(--byt-track, var(--byt-seg));
 }
 .byt-music-thumb {
   position: absolute;
@@ -723,8 +756,33 @@ html[dark] #byt-music {
     animation: none;
   }
 }
-@media (max-width: 760px) {
-  #byt-music { display: none; }
+/* In a narrower window it folds down to the one you chose, and opens out
+   over its neighbours, to the left, when you point at it (or reach it with
+   the keyboard); choosing doesn't move it under your pointer. It folds
+   back when you leave. */
+@media (max-width: 1240px) {
+  #byt-music {
+    width: 44px;
+    margin-left: 8px;
+  }
+  #byt-music .byt-music-track {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 3;
+    transform: translateX(calc((2 - var(--byt-i)) * 38px));
+    clip-path: inset(0 calc((2 - var(--byt-i)) * 38px) 0 calc(var(--byt-i) * 38px) round 18px);
+    transition: transform 0.3s cubic-bezier(0.25, 1, 0.5, 1), clip-path 0.3s cubic-bezier(0.25, 1, 0.5, 1), background-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  #byt-music:is(:hover, :has(:focus-visible)) .byt-music-track {
+    transform: none;
+    clip-path: inset(-16px round 34px);
+    background: var(--byt-seg-open);
+    /* A ring of the bar's own colour, so the round buttons it covers don't
+       peek out above and below it. */
+    box-shadow: 0 0 0 3px var(--byt-bar), 0 4px 14px rgba(0, 0, 0, 0.3);
+    transition-delay: 0.08s;
+  }
 }
 
 /* ---------- Your page takes over the frame ----------
@@ -846,6 +904,54 @@ html[dark] #byt-home-link:hover {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* Narrow windows (the Tester, 0.36.3: the search box lost its room). The
+   search box keeps close to what YouTube gives it, and nothing overlaps:
+   Sprout's things give way first. In a wide window the middle of the bar
+   takes the music switch's room on top of YouTube's own. From 1240 px the
+   music switch folds down to the one you chose (above), and Home and the
+   island's tabs drop their words; from 1120 px the gaps narrow and Create
+   keeps only its +. Sprout's name stays: where it stands in for YouTube's
+   logo it takes no more room than the logo did. */
+@media (min-width: 1241px) {
+  ytd-masthead #container > #center {
+    flex-basis: 864px !important;
+  }
+}
+@media (max-width: 1240px) {
+  #byt-home-link {
+    margin-left: 4px;
+    padding: 0 8px;
+  }
+  #byt-home-link span {
+    display: none;
+  }
+}
+@media (max-width: 1120px) {
+  ytd-masthead #center :is(yt-searchbox, ytd-searchbox) {
+    margin-left: 16px !important;
+  }
+  ytd-masthead #container > #end {
+    min-width: 0 !important;
+  }
+  #byt-mypage {
+    margin-left: 8px;
+  }
+  #byt-music {
+    margin-left: 6px;
+  }
+  ytd-masthead #end :is(button, a)[aria-label="Create"] {
+    width: 36px;
+    min-width: 0;
+    padding: 0 !important;
+    justify-content: center;
+  }
+  ytd-masthead #end :is(button, a)[aria-label="Create"] .yt-spec-button-shape-next__icon {
+    margin: 0 !important;
+  }
+  ytd-masthead #end :is(button, a)[aria-label="Create"] .yt-spec-button-shape-next__button-text-content {
+    display: none;
+  }
+}
 html:is(.byt-myhome, .byt-watch) #byt-mypage {
   --byt-knob: 36px;
   margin-left: 2px;
@@ -952,7 +1058,9 @@ html:is(.byt-myhome, .byt-watch) ytd-masthead :is(.ytSearchboxComponentSearchBut
   border-color: rgba(140, 240, 190, 0.14) !important;
 }
 html:is(.byt-myhome, .byt-watch) #byt-music {
-  background: rgba(255, 255, 255, 0.06);
+  --byt-track: rgba(255, 255, 255, 0.06);
+  --byt-seg-open: #173226;
+  --byt-bar: #0f2219;
 }
 html:is(.byt-myhome, .byt-watch) #byt-mypage {
   height: 44px;
@@ -1001,7 +1109,7 @@ html:is(.byt-myhome, .byt-watch) #byt-mypage {
   outline-offset: 1px;
 }
 /* A narrower window keeps the icons and drops the words. */
-@media (max-width: 1180px) {
+@media (max-width: 1240px) {
   #byt-island-nav .byt-home-tab {
     padding: 0 11px;
   }
@@ -1755,6 +1863,26 @@ html.byt-music-only #byt-home .byt-home-timeby-menu button.on {
   margin-left: 6px;
   padding-left: 16px;
   border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+/* In a narrow window (the Tester, 0.36.3: at 600 and 500 px they sat on
+   the right with the line loose beside them): once the switches go under
+   the title they line up on the left, and once they no longer fit side by
+   side the line between them goes. */
+.byt-home-top {
+  container: byt-top / inline-size;
+}
+@container byt-top (max-width: 830px) {
+  .byt-home-switches {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+}
+@container byt-top (max-width: 640px) {
+  .byt-home-switches > .byt-home-source + .byt-home-since-wrap {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
 }
 
 /* =====================================================================
