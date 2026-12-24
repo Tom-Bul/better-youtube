@@ -1662,7 +1662,7 @@
   let sized = [];
   function levelBadge(b, likes) {
     const like = likes && likes.querySelector("like-button-view-model button, segmented-like-dislike-button-view-model button, button");
-    const parts = likes ? [b.parentElement, likes, like].filter(Boolean) : [];
+    const parts = likes ? [b.parentElement, b, likes, like].filter(Boolean) : [];
     if (parts.length !== sized.length || parts.some((el, i) => el !== sized[i])) {
       likesSize.disconnect();
       sized = parts;
@@ -1673,13 +1673,26 @@
     if (!l.height) return;
     const height = `${Math.round(l.height)}px`;
     if (b.style.getPropertyValue("--byt-like-h") !== height) b.style.setProperty("--byt-like-h", height);
+    fitBadge(b, like);
+    const at = like.getBoundingClientRect(); // a tighter badge can move it
     const r = b.getBoundingClientRect();
     const now = parseFloat(b.style.getPropertyValue("--byt-like-y")) || 0;
-    let off = Math.round(now + (l.top + l.height / 2) - (r.top + r.height / 2));
+    let off = Math.round(now + (at.top + at.height / 2) - (r.top + r.height / 2));
     // Far apart: the row wrapped and the badge has a line of its own, where
     // it stays, or it would lie on the buttons.
     if (Math.abs(off) > l.height / 2) off = 0;
     if (Math.abs(off - now) >= 1) b.style.setProperty("--byt-like-y", `${off}px`);
+  }
+  // No room (a channel with Join, Subscribe and the bell, a narrow window):
+  // YouTube's row would put its own buttons on a second line, half cut off.
+  // The badge then drops its word and keeps the icon and the score. The full
+  // badge is tried first each time, within one frame, so nothing flickers
+  // and it comes back as soon as there is room.
+  function fitBadge(b, like) {
+    delete b.dataset.tight;
+    const l = like.getBoundingClientRect();
+    const spots = [...b.parentElement.children].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
+    if (spots.some((r) => r.top >= l.bottom - 1 || r.bottom <= l.top + 1)) b.dataset.tight = "1";
   }
 
   // Two Sprout chips after YouTube's own (All, From the channel, Related…).
