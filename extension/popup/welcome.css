@@ -174,6 +174,17 @@ a { color: var(--accent); }
 .steps li[data-state="current"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .steps li[data-state="current"]::before { background: var(--accent); color: #fff; }
 .steps li[data-state="done"] .command { display: none; }
+.steps .tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  vertical-align: 2px;
+}
 
 .command {
   display: flex;

@@ -95,10 +95,17 @@
         </li>
         <li data-step="model">
           <div>
-            <h3>Download the model</h3>
-            <p>About a 4 GB download. Paste this in <span class="os-mac">Terminal</span><span class="os-win">PowerShell</span>; it shows its progress and is done when it says "success":</p>
+            <h3>Download Scout, the quick AI</h3>
+            <p>It sorts every video as it appears. About a 4 GB download. Paste this in <span class="os-mac">Terminal</span><span class="os-win">PowerShell</span>; it shows its progress and is done when it says "success":</p>
             <div class="command"><code id="pullCommand">ollama pull gemma4:e2b-it-qat</code><button type="button" class="copy">Copy</button></div>
-            <p class="note">Optional, for computers with 16 GB of memory or more: Sage, a smarter AI that checks the best videos again. Another 6 GB, with <code>ollama pull gemma4:e4b-it-qat</code></p>
+          </div>
+        </li>
+        <li data-step="sage">
+          <div>
+            <h3>Download Sage, the smarter AI <span class="tag">for 16 GB of memory or more</span></h3>
+            <p>A second download, about 6 GB. When Scout is idle, Sage checks the best videos again, and its answer stays. Paste this in <span class="os-mac">Terminal</span><span class="os-win">PowerShell</span> too, and wait for "success":</p>
+            <div class="command"><code id="sageCommand">ollama pull gemma4:e4b-it-qat</code><button type="button" class="copy">Copy</button></div>
+            <p class="note">Optional. With less memory, skip it: Scout is enough. <span class="os-mac">Not sure how much you have? Apple menu, "About This Mac".</span><span class="os-win">Not sure how much you have? Windows Settings, System, About.</span></p>
           </div>
         </li>
       </ol>

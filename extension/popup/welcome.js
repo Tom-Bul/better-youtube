@@ -7,9 +7,9 @@ document.documentElement.dataset.os = /Win/i.test(navigator.platform || navigato
 // Which step a problem from the background's status check points at.
 const FIRST_UNDONE = { offline: "install", ollama: "install", origin: "origin", model: "model" };
 
+let sageMissing = false;
+
 async function check() {
-  $("overall").textContent = "checking…";
-  $("overall").dataset.state = "";
   let s;
   try {
     s = await browser.runtime.sendMessage({ type: "status" });
@@ -24,10 +24,23 @@ async function check() {
     const li = document.querySelector(`[data-step="${step}"]`);
     li.dataset.state = i < undone ? "done" : i === undone ? "current" : "";
   });
+  // Sage is a download of its own. As a small note under Scout's it was
+  // missed: the second laptop's owner thought Scout was everything (Tom,
+  // 2026-12-24). Switched off in the panel, its step isn't shown.
+  const r = await browser.runtime.sendMessage({ type: "reviewStatus" }).catch(() => null);
+  const sage = document.querySelector('[data-step="sage"]');
+  sage.hidden = !!r && !r.on;
+  sage.dataset.state = r && r.installed ? "done" : "";
+  if (r && r.model) $("sageCommand").textContent = `ollama pull ${r.model}`;
+  sageMissing = !!r && r.on && !r.installed;
   $("overall").textContent = s.ok ? "ready" : "not yet";
   $("overall").dataset.state = s.ok ? "ok" : "todo";
   $("checkResult").textContent = s.ok
-    ? `All set: ${s.model} is ready.`
+    ? sageMissing
+      ? "Scout is ready. Sage isn't downloaded yet: with 16 GB of memory or more, do that step too."
+      : r && r.installed
+        ? "All set: Scout and Sage are ready."
+        : "All set: Scout is ready."
     : s.problem === "memory"
       ? "Everything is installed, but the AI doesn't fit in the free memory. Close some apps or tabs, then reload YouTube."
       : stuck
@@ -46,12 +59,16 @@ for (const b of document.querySelectorAll(".copy")) {
     }
   });
 }
-$("check").addEventListener("click", check);
+$("check").addEventListener("click", () => {
+  $("overall").textContent = "checking…";
+  $("overall").dataset.state = "";
+  check();
+});
 check();
 // Keep checking by itself while a step is open, so each one ticks off
 // as soon as it's done (no need to come back and press a button).
 setInterval(() => {
-  if (document.visibilityState === "visible" && $("overall").dataset.state === "todo") check();
+  if (document.visibilityState === "visible" && ($("overall").dataset.state === "todo" || sageMissing)) check();
 }, 5000);
 
 // Joining the shared list, if there is one.

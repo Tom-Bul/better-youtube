@@ -35,7 +35,8 @@ at about a third of the time per video on a MacBook Air M3. Any Ollama model can
 
 Setup on a Mac:
 1. Install Ollama from https://ollama.com/download and open it.
-2. In Terminal: `ollama pull gemma4:e2b-it-qat`
+2. In Terminal: `ollama pull gemma4:e2b-it-qat` (Scout, the quick AI)
+   and, with 16 GB of memory or more, `ollama pull gemma4:e4b-it-qat` (Sage, which checks the best videos again)
 3. Open the extension's panel: it should say "Connected".
 
 If the panel says Ollama is blocking the extension, run
