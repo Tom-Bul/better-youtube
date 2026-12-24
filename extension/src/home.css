@@ -349,31 +349,42 @@ html.byt-myhome #byt-calm-home {
   padding: 0 4px;
   border: 0;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.1);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  /* Depth (Tom, 2026-12-24: "like it's a toggle that has depth"): the
+     track is sunk into the bar, shaded from above, with a faint lit lip
+     below; the knob stands on it, lit on top, shadowed underneath, and
+     presses in when clicked. */
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.07));
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.22), inset 0 0 0 1px rgba(0, 0, 0, 0.08), 0 1px 0 rgba(255, 255, 255, 0.7);
   color: var(--byt-text);
   cursor: pointer;
   transition: background-color 0.2s ease, box-shadow 0.2s ease, margin 0.5s var(--byt-spring), padding 0.5s var(--byt-spring), height 0.45s var(--byt-spring), transform 0.4s var(--byt-spring);
 }
 #byt-mypage:hover {
-  background: rgba(0, 0, 0, 0.16);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.1));
 }
 html[dark] #byt-mypage {
-  background: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  background: linear-gradient(180deg, #1a1a1a, #333333);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 html[dark] #byt-mypage:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: linear-gradient(180deg, #1f1f1f, #3d3d3d);
+}
+/* The press goes into the knob, not the whole switch. */
+#byt-mypage:active {
+  transform: none;
 }
 #byt-mypage.on,
 html[dark] #byt-mypage.on {
-  background: #2e7d5b;
-  box-shadow: none;
+  background: linear-gradient(180deg, #23644a, #2f8662);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(0, 0, 0, 0.12), 0 1px 0 rgba(255, 255, 255, 0.1);
   color: #fff;
 }
 #byt-mypage.on:hover,
 html[dark] #byt-mypage.on:hover {
-  background: #2a7051;
+  background: linear-gradient(180deg, #205c44, #2b7b5a);
+}
+#byt-mypage .byt-mypage-word {
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
 }
 .byt-mypage-knob {
   flex: none;
@@ -382,10 +393,19 @@ html[dark] #byt-mypage.on:hover {
   width: var(--byt-knob);
   height: var(--byt-knob);
   border-radius: 50%;
-  background: #fff;
+  background: linear-gradient(180deg, #ffffff 0%, #f1f4f2 55%, #dfe5e1 100%);
   color: #8b948f;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: width 0.45s var(--byt-spring), height 0.45s var(--byt-spring), color 0.2s ease;
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.35), 0 4px 8px rgba(0, 0, 0, 0.18), inset 0 1px 0 #fff, inset 0 -2px 2px rgba(0, 0, 0, 0.1);
+  transition: width 0.45s var(--byt-spring), height 0.45s var(--byt-spring), color 0.2s ease, transform 0.4s var(--byt-spring), box-shadow 0.2s ease;
+}
+#byt-mypage:active .byt-mypage-knob {
+  transform: translateY(1px) scale(0.93);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.35), inset 0 1px 0 #fff, inset 0 -1px 1px rgba(0, 0, 0, 0.1);
+  transition-duration: 0.45s, 0.45s, 0.2s, 0.08s, 0.08s;
+}
+/* The leaf is pressed into the knob. */
+#byt-mypage .byt-mypage-knob svg {
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.9));
 }
 #byt-mypage.on .byt-mypage-knob {
   color: #2e7d5b;
@@ -592,7 +612,7 @@ ytd-masthead #end :is(ytd-button-renderer, ytd-topbar-menu-button-renderer):has(
   transition: max-width 0.5s var(--byt-spring), opacity 0.25s ease, transform 0.5s var(--byt-spring), margin 0.5s var(--byt-spring);
 }
 html:is(.byt-myhome, .byt-watch) ytd-masthead #start #guide-button,
-html:is(.byt-myhome, .byt-watch) ytd-masthead #start ytd-topbar-logo-renderer,
+html:is(.byt-myhome, .byt-watch, .byt-sprout-on) ytd-masthead #start ytd-topbar-logo-renderer,
 html:is(.byt-myhome, .byt-watch) ytd-masthead #voice-search-button,
 html:is(.byt-myhome, .byt-watch) ytd-masthead #end :is(ytd-button-renderer, ytd-topbar-menu-button-renderer):has(button[aria-label="Create"], a[aria-label="Create"]) {
   max-width: 0 !important;
@@ -603,7 +623,7 @@ html:is(.byt-myhome, .byt-watch) ytd-masthead #end :is(ytd-button-renderer, ytd-
   transform: scale(0.6);
   pointer-events: none;
 }
-html:is(.byt-myhome, .byt-watch) ytd-masthead #start ytd-topbar-logo-renderer {
+html:is(.byt-myhome, .byt-watch, .byt-sprout-on) ytd-masthead #start ytd-topbar-logo-renderer {
   transform: translateX(-24px) scale(0.8);
 }
 /* The side strip slides away and the page takes its room. */
@@ -636,6 +656,61 @@ html:is(.byt-myhome, .byt-watch) ytd-app ytd-page-manager {
 }
 #byt-mypage.on .byt-mypage-word {
   max-width: 22px;
+}
+/* On, on every page (Tom, 2026-12-24: "i still want the logo to replace the
+   yt logo when it's turned on"): YouTube's logo steps aside and the switch
+   carries Sprout's name where it was. Off, YouTube's logo is back and the
+   switch is the small grey one beside it. The island's rules below win on
+   the Sprout page and on videos. */
+html.byt-sprout-on #byt-mypage {
+  margin-left: 6px;
+  padding: 0 4px 0 14px;
+}
+html.byt-sprout-on #byt-mypage .byt-mypage-word {
+  max-width: 90px;
+  margin-right: 8px;
+  opacity: 1;
+}
+/* Home, beside it, where YouTube's logo used to take you (not on the Sprout
+   page or videos: the island has its own). */
+#byt-home-link {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  margin-left: 8px;
+  padding: 0 14px 0 10px;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  color: var(--yt-spec-text-primary, #0f0f0f);
+  font: 500 1.4rem/1 "Roboto", "Arial", sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+html[dark] #byt-home-link {
+  color: var(--yt-spec-text-primary, #f1f1f1);
+}
+#byt-home-link:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+html[dark] #byt-home-link:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+#byt-home-link:focus-visible {
+  outline: 2px solid #2e7d5b;
+  outline-offset: 2px;
+}
+#byt-home-link svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 html:is(.byt-myhome, .byt-watch) #byt-mypage {
   --byt-knob: 36px;
