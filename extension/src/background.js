@@ -823,7 +823,7 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   // page opened is a request to YouTube (Tom's legal check: keep them few).
   // Transcripts aren't fetched: without YouTube's own player token they
   // came back empty for every check in Tom's logs.
-  const image = await fetchThumbnail(video.id, signal);
+  const image = video.linkOnly ? null : await fetchThumbnail(video.id, signal);
   if (signal.aborted) throw new Error("cancelled");
   const askKind = review
     ? { kind: "review", deep: true, keepAlive: "10m", fast: verdict.kind || verdict.score }
@@ -841,7 +841,7 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   let a = await look({ ...video, transcriptStatus: "not fetched" }, image);
   if (!a) throw new Error("no score in the full check");
   let page = null;
-  if (await pageCouldChange(a, verdict, review)) {
+  if (!video.linkOnly && (await pageCouldChange(a, verdict, review))) {
     page = await fetchVideoPage(video.id, signal);
     if (signal.aborted) throw new Error("cancelled");
     if (page && page.category === "Music") a = { ...F.MUSIC };
@@ -1048,14 +1048,19 @@ async function lookup(videos, tabId) {
   return { verdicts: known, quick };
 }
 
-// The video page reads saved scores only. A video without one may still have
-// a final answer, the same its card shows: music by its title or channel.
-async function watchVerdict(id) {
+// The video page reads saved scores only. For a video without one:
+// { verdict } is what its card would show right away (a final answer, or a
+// guess with .quick set), and with score: true Scout scores it, like a card.
+// No tab is passed on: that would queue a full check, which asks YouTube
+// for a page Tom already has open.
+async function watchVerdict(id, score) {
   if (!id) return { verdict: null };
   const k = L.libKey(id);
   const rec = (await store.get([k]))[k];
-  const saved = (await readCache([id]))[id];
-  return { verdict: saved || !rec ? null : musicByRule(rec) };
+  if (!rec || !rec.title) return { verdict: null };
+  const video = { id, title: rec.title, channel: rec.channel, duration: rec.durationText };
+  const { verdicts, quick = {}, error } = await (score ? classify([video], null) : lookup([video], null));
+  return { verdict: verdicts[id] || quick[id] || null, error };
 }
 
 async function classify(videos, tabId) {
@@ -1395,6 +1400,10 @@ const wantsReview = (saved, v = F.unjunk(saved)) =>
   !!v && (!v.refined || staleRefined(v) || (!!v.second && v.kind !== "junk")) && !v.user && !v.music && v.kind !== "music" && !v.rule && !v.quick && !v.checking &&
   Number.isFinite(v.score) && v.score >= SAGE_MIN_SCORE;
 
+// Never seen in a list, only opened from a link: Sage looks at its title and
+// channel and asks YouTube for nothing.
+const linkOnly = (rec) => Object.keys(rec.where || {}).join() === "direct";
+
 // The best-scored unreviewed videos we know a title for.
 async function nextReview() {
   await memoryLoaded;
@@ -1408,7 +1417,7 @@ async function nextReview() {
   for (const [id, verdict] of candidates) {
     const rec = libs[L.libKey(id)];
     if (rec && rec.title) {
-      return { video: { id, title: rec.title, channel: rec.channel, duration: rec.durationText, meta: [rec.viewsText, rec.ageText].filter(Boolean).join(", ") }, verdict, tabId: null };
+      return { video: { id, title: rec.title, channel: rec.channel, duration: rec.durationText, meta: [rec.viewsText, rec.ageText].filter(Boolean).join(", "), linkOnly: linkOnly(rec) }, verdict, tabId: null };
     }
     reviewSkip.add(id);
   }
@@ -2383,7 +2392,7 @@ BYT_ACCOUNT.listen((msg, sender) => {
     return lookup(msg.videos || [], tabId);
   }
   if (msg && msg.type === "watch") return rememberWatch(msg.report);
-  if (msg && msg.type === "watchVerdict") return watchVerdict(msg.id);
+  if (msg && msg.type === "watchVerdict") return watchVerdict(msg.id, msg.score);
   if (msg && msg.type === "library") return library(msg);
   if (msg && msg.type === "themes") return themes();
   if (msg && msg.type === "classify") return classify(msg.videos || [], tabId);

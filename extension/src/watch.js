@@ -4,8 +4,10 @@
 // and nowhere else. Ads are not counted.
 (function () {
   const REPORT_MS = 10000;
+  const FIRST_MS = 3000; // a video opened from a link gets its badge soon
   let current = null; // { id, lastTime, played, sentOpen }
   let timer = null;
+  let first = null;
 
   const videoId = () => (location.pathname === "/watch" ? new URLSearchParams(location.search).get("v") : null);
   const player = () => document.querySelector("#movie_player");
@@ -15,10 +17,14 @@
     return !!(p && (p.classList.contains("ad-showing") || p.classList.contains("ad-interrupting")));
   };
 
-  function pageInfo() {
+  // Nothing while the page still shows (or already shows) another video:
+  // its title would be saved, and scored, as this one's.
+  function pageInfo(id) {
+    const flexy = document.querySelector("ytd-watch-flexy[video-id]");
+    if (videoId() !== id || (flexy && flexy.getAttribute("video-id") !== id)) return { title: "", channel: "" };
     const title =
       (document.querySelector("ytd-watch-metadata h1, h1.ytd-watch-metadata") || {}).textContent ||
-      document.title.replace(/ - YouTube$/, "");
+      document.title.replace(/^\(\d+\) /, "").replace(/( - |^)YouTube$/, "");
     const channel = (document.querySelector("ytd-watch-metadata #owner #channel-name a, #owner #channel-name a") || {}).textContent || "";
     return { title: (title || "").trim(), channel: channel.trim() };
   }
@@ -39,7 +45,7 @@
     if (!current.sentOpen) {
       // Wait until the page shows this video's title, so a direct link
       // can still go into the library.
-      const info = pageInfo();
+      const info = pageInfo(current.id);
       if (!info.title && !final) return;
       Object.assign(report, info, { opened: true });
       if (report.duration) {
@@ -69,7 +75,10 @@
     flush(true);
     current = id ? { id, lastTime: null, played: 0, sentOpen: false } : null;
     clearInterval(timer);
-    if (current) timer = setInterval(() => flush(false), REPORT_MS);
+    clearTimeout(first);
+    if (!current) return;
+    timer = setInterval(() => flush(false), REPORT_MS);
+    first = setTimeout(() => flush(false), FIRST_MS);
   }
 
   document.addEventListener("timeupdate", onTime, true);

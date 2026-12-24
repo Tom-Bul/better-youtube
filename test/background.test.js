@@ -38,8 +38,10 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
   const formats = [];
   const reviewOrder = [];
   let listener;
+  const toYouTube = [];
   const fetch = async (url, init = {}) => {
     url = String(url);
+    if (/youtube\.com|ytimg/.test(url)) toYouTube.push(url);
     const step = async (name, ms = 1) => {
       calls.push(name);
       await sleep(slow === name ? 1500 : ms, init.signal);
@@ -113,7 +115,7 @@ function start({ local = {}, sync = {}, slow, kind = "light", deepKind = null, t
     vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
   }
   const send = (type, ...videos) => listener({ type, videos }, { tab: { id: 1 } });
-  return { send, calls, formats, local, sync, reviewOrder, listener: (...a) => listener(...a) };
+  return { send, calls, toYouTube, formats, local, sync, reviewOrder, listener: (...a) => listener(...a) };
 }
 
 const video = (id) => ({ id, title: `Thing ${id}`, channel: `Channel ${id}` });
@@ -313,11 +315,25 @@ test("music known by its title shows on its own page and stays music when you ma
   let { verdict } = await adjust({ action: "nudge", delta: 1 });
   assert.strictEqual(verdict.kind, "music");
   assert.strictEqual(verdict.user, "up");
-  assert.strictEqual(await ask("m"), null); // the saved mark counts now
+  assert.strictEqual((await ask("m")).user, "up"); // the saved mark counts now
   ({ verdict } = await adjust({ action: "reset" }));
   assert.strictEqual(verdict.music, true);
   assert.ok(!app.local["s6:m"] && !app.local["fb:m"]);
   assert.strictEqual((await ask("m")).music, true);
+});
+
+test("a video opened from a link is scored by Scout and Sage with no request to YouTube", async () => {
+  const opened = { id: "n", title: "How bridges are built", channel: "Bridges" };
+  const tags = [{ name: "gemma4:e4b-it-qat" }];
+  const run = async (where) => {
+    const app = start({ local: { "lib:n": { ...opened, where } }, sync: { reviewOn: true }, kind: "learn:mid", tags });
+    const { verdict } = await app.listener({ type: "watchVerdict", id: "n", score: true }, { tab: { id: 1 } });
+    assert.ok(verdict && !verdict.quick && Number.isFinite(verdict.score));
+    await until(() => app.local["s6:n"].refined);
+    return app.toYouTube;
+  };
+  assert.deepStrictEqual(await run({ direct: 1 }), []);
+  assert.ok((await run({ direct: 1, home: 1 })).length); // seen in a list too: as always
 });
 
 test("the review model re-checks the best scores first once the fast one is idle", async () => {

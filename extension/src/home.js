@@ -36,6 +36,13 @@
       /* fine */
     }
   }
+  function lastHome() {
+    try {
+      return localStorage.getItem(BOOT_KEY) === "1";
+    } catch (e) {
+      return false;
+    }
+  }
   let settingsReady = false;
   const SHELVES = [
     { key: "learn", title: "Learn", note: "Understand how something works", test: (it) => kind(it) === "learn" },
@@ -114,12 +121,12 @@
   let loading = null;
   // View state lives for the tab, so going to a video and back keeps it.
   const state = Object.assign(
-    { view: "home", source: "mine", filter: "all", goal: "", sub: "", artist: "", mkind: "", since: "any", timeBy: "shown", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE, feedOnly: false },
+    { view: "home", source: "mine", filter: "all", goal: "", sub: "", artist: "", mkind: "", since: "any", timeBy: "shown", length: "any", sort: "score", hideWatched: true, search: "", shown: PAGE },
     JSON.parse(sessionStorage.getItem("byt-home") || "{}")
   );
   // A filter from before the categories changed (deep dives, gaming).
   if (!FILTERS.some((f) => f.key === state.filter)) state.filter = "all";
-  const saveState = () => sessionStorage.setItem("byt-home", JSON.stringify({ ...state, shown: PAGE, feedOnly: false }));
+  const saveState = () => sessionStorage.setItem("byt-home", JSON.stringify({ ...state, shown: PAGE }));
 
   const isMusic = (it) => !!it.verdict && (it.verdict.music || it.verdict.kind === "music");
   // The music switch in the top bar decides whether music shows here too.
@@ -1336,7 +1343,7 @@
     if (onWatch()) {
       // From a video page: to your page, through YouTube's own way home
       // (its logo link) so the page doesn't load again.
-      Object.assign(state, { source, view, feedOnly: false, shown: PAGE }, state.source !== source ? { goal: "", sub: "" } : {});
+      Object.assign(state, { source, view, shown: PAGE }, state.source !== source ? { goal: "", sub: "" } : {});
       saveState();
       const logo = document.querySelector("ytd-masthead ytd-topbar-logo-renderer a#logo, ytd-masthead a#logo");
       const from = watchId();
@@ -1459,14 +1466,14 @@
     watchPage();
     const browse = document.querySelector('ytd-browse[page-subtype="home"]');
     let root = document.getElementById(ROOT_ID);
-    const active = onHome() && !state.feedOnly && browse;
+    const active = onHome() && browse;
     document.documentElement.classList.toggle("byt-myhome", !!active);
     darkText();
     if (!active) {
       if (root) root.remove();
       ensureButton();
       // Not going to show the Sprout page after all: lift the cover.
-      if (settingsReady && !(onHome() && !state.feedOnly)) bootDone();
+      if (settingsReady && !onHome()) bootDone();
       return;
     }
     // YouTube's feed keeps loading below, filtered, so new videos keep
@@ -1507,9 +1514,25 @@
     if (document.getElementById(ROOT_ID)) requestAnimationFrame(bootDone);
   }
 
-  // A "My page" button next to the YouTube logo, on every page, so the
-  // page is one click away (and switches the feature on if it's off).
+  // The Sprout button next to the YouTube logo is one switch between
+  // Sprout's look and YouTube's own, on every page (Tom, 2026-12-24). It's
+  // the myHome setting, so it stays as you left it: on the next page, after
+  // a reload and in your other tabs.
   const BUTTON_ID = "byt-mypage";
+  async function toggleSprout() {
+    if (!settingsReady) return;
+    const on = !settings.myHome;
+    settings = { ...settings, myHome: on };
+    rememberHome(on);
+    browser.storage.sync.set({ myHome: on }).catch(() => {});
+    if (onHome()) await show(true);
+    else render();
+    toTop();
+    // Search, channels and the rest look the same either way.
+    if (location.pathname !== "/" && location.pathname !== "/watch") {
+      BYT_UI.toast(on ? "Sprout is on. You'll see it on the home page and on videos." : "YouTube's own look is on, on the home page and on videos too.");
+    }
+  }
   // The Better YouTube mark: a stem with two leaves.
   function sprout() {
     const NS = "http://www.w3.org/2000/svg";
@@ -1539,28 +1562,9 @@
         {
           type: "button",
           id: BUTTON_ID,
-          title: "Your Sprout page: the best videos you've been shown",
-          onclick: async (e) => {
+          onclick: (e) => {
             e.preventDefault();
-            // Already on it: the button switches back to YouTube's own home.
-            if (document.getElementById(ROOT_ID)) {
-              state.feedOnly = true;
-              renderTop();
-              return;
-            }
-            // From a video: the same way as the island's other buttons.
-            if (onWatch()) return go(state.source, "home");
-            Object.assign(state, { view: "home", feedOnly: false, shown: PAGE });
-            saveState();
-            if (!settings.myHome) {
-              settings = { ...settings, myHome: true };
-              await browser.storage.sync.set({ myHome: true });
-            }
-            if (location.pathname !== "/") location.assign("/");
-            else {
-              await show(true);
-              toTop();
-            }
+            toggleSprout();
           },
         },
         sprout(),
@@ -1568,16 +1572,13 @@
         // YouTube's logo was (home.css).
         h("span", { className: "byt-mypage-word", "aria-hidden": "true" }, "Sprout")
       );
-      b.setAttribute("aria-label", "Sprout: your page");
       start.append(b);
     }
-    const on = !!document.getElementById(ROOT_ID);
+    const on = settingsReady ? settings.myHome : lastHome();
     b.classList.toggle("on", on);
     b.setAttribute("aria-pressed", on ? "true" : "false");
-    b.setAttribute("aria-label", on ? "Back to YouTube" : "Sprout: your page");
-    b.title = on
-      ? "Back to YouTube's home"
-      : "Your page: the best videos you've been shown";
+    b.setAttribute("aria-label", "Sprout's look");
+    b.title = on ? "Sprout is on. Click for YouTube's own look." : "YouTube's own look. Click for Sprout.";
     islandNav();
   }
 
@@ -1597,19 +1598,35 @@
   // This video's own record, read by itself: the whole library is only
   // needed for "Your library", and reading it every half minute while a
   // video plays would keep the computer busy. Not known yet (opened from a
-  // link, or not scored): looked up again now and then.
-  const now = { id: "", at: 0, item: null };
+  // link, or not scored): it gets what its card would show (asked), Scout
+  // scores it, and it's looked up again now and then.
+  const now = { id: "", at: 0, item: null, asked: false };
   const WATCH_AGAIN = 5000;
   async function readWatch() {
     const id = watchId();
-    if (now.id === id && ((now.item && now.item.verdict) || Date.now() - now.at < WATCH_AGAIN)) return;
-    if (now.id !== id) now.item = null;
+    const settled = now.item && now.item.verdict && !now.item.verdict.quick;
+    if (now.id === id && (settled || Date.now() - now.at < WATCH_AGAIN)) return;
+    if (now.id !== id) Object.assign(now, { item: null, asked: false });
     Object.assign(now, { id, at: Date.now() });
     const keys = [BYT_LIBRARY.libKey(id), BYT_FILTER.scoreKey(id)];
     const got = await BYT_ACCOUNT.read(keys);
-    let verdict = BYT_FILTER.capScore(got[keys[1]] || null);
-    if (got[keys[0]] && !verdict) verdict = ((await BYT_ACCOUNT.send({ type: "watchVerdict", id })) || {}).verdict || null;
-    if (now.id === id) now.item = got[keys[0]] ? { ...got[keys[0]], verdict } : null;
+    if (now.id !== id) return;
+    const rec = got[keys[0]];
+    const saved = BYT_FILTER.capScore(got[keys[1]] || null);
+    now.item = rec ? { ...rec, verdict: saved || (now.item && now.item.verdict) || null } : null;
+    if (!rec || saved || now.asked || !settings.aiFilter) return;
+    now.asked = true;
+    const ask = async (score) => {
+      const { verdict } = (await BYT_ACCOUNT.send({ type: "watchVerdict", id, score })) || {};
+      // Something settled meanwhile (your own mark) stays.
+      if (now.id !== id || !now.item || !verdict || (now.item.verdict && !now.item.verdict.quick)) return;
+      now.item = { ...now.item, verdict };
+    };
+    await ask(false);
+    if (now.id !== id || (now.item && now.item.verdict && !now.item.verdict.quick)) return;
+    // Scout may be busy for a while: the page doesn't wait for it. With
+    // Ollama closed the background scores it later.
+    ask(true).then(() => onWatch() && watchId() === id && watchPage(), () => now.id === id && (now.asked = false));
   }
   // The island shows "Everyone" only when there is a shared list.
   let shareAsked = false;
@@ -2068,7 +2085,7 @@
     feedTimer = 0;
     // Everything in the feed is being shown to you right now, so only
     // "Uploaded" filters it.
-    const on = onHome() && !state.feedOnly && state.since !== "any" && sinceOk() && !byShown();
+    const on = onHome() && state.since !== "any" && sinceOk() && !byShown();
     const start = on ? sinceStart() : 0;
     const parse = globalThis.BYT_LIBRARY && BYT_LIBRARY.parseAge;
     const cards = document.querySelectorAll(FEED_CARDS);
@@ -2101,7 +2118,7 @@
       }, 400);
     }
     if (pending) return;
-    const needPage = onHome() && !state.feedOnly && !document.getElementById(ROOT_ID);
+    const needPage = onHome() && !document.getElementById(ROOT_ID);
     const needButton =
       (!document.getElementById(BUTTON_ID) && document.querySelector("ytd-masthead #start")) ||
       (!document.getElementById(MUSIC_ID) && document.querySelector("ytd-masthead #center"));
@@ -2116,7 +2133,6 @@
   }).observe(document.documentElement, { childList: true, subtree: true });
 
   document.addEventListener("yt-navigate-finish", () => {
-    state.feedOnly = false;
     show(true);
   });
   document.addEventListener("visibilitychange", () => {
@@ -2137,10 +2153,12 @@
       if (joined || seen() !== before) render();
     }
     if (area !== "sync") return;
+    const before = settings.myHome;
     const next = { ...settings };
     for (const [key, change] of Object.entries(changes)) next[key] = change.newValue;
     settings = BYT.withDefaults(next);
-    if ("myHome" in changes) {
+    // Not for a switch made here: it's already done (toggleSprout).
+    if ("myHome" in changes && settings.myHome !== before) {
       rememberHome(settings.myHome);
       show(true);
     }
@@ -2148,6 +2166,16 @@
       syncMusic();
       if (document.getElementById(ROOT_ID)) render();
     }
+  });
+
+  // A page brought back by the Back button heard nothing while it was away.
+  window.addEventListener("pageshow", async (e) => {
+    if (!e.persisted) return;
+    const { myHome } = await browser.storage.sync.get({ myHome: BYT.DEFAULTS.myHome });
+    if (myHome === settings.myHome) return;
+    settings = { ...settings, myHome };
+    rememberHome(myHome);
+    show(true);
   });
 
   browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
