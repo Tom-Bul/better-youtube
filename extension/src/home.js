@@ -398,7 +398,10 @@
       it.durationText ? h("span", { className: "byt-home-time" }, it.durationText) : null,
       share > 0.02 ? h("span", { className: "byt-home-progress", style: `width:${Math.round(share * 100)}%` }) : null
     );
-    const meta = [it.channel, it.viewsText, agoText(it)].filter(Boolean).join(" · ");
+    // The channel's name gives way first, so a long one never hides how old
+    // the video is (the Tester, 0.36.3); the rest gives way only after it.
+    const rest = [it.viewsText, agoText(it)].filter(Boolean).join(" · ");
+    const meta = [it.channel, rest].filter(Boolean).join(" · ");
     const who = everyoneOn() ? sharedBy(it) : "";
     const el = h(
       "div",
@@ -415,7 +418,18 @@
       },
       thumb,
       h("a", { className: "byt-home-title", href, title: it.title || "" }, it.title || "Untitled video"),
-      h("div", { className: "byt-home-meta" }, meta, isWatched(it) ? h("span", { className: "byt-home-watched" }, " · watched") : null),
+      h(
+        "div",
+        { className: "byt-home-meta byt-home-meta-line", title: meta },
+        // A few letters of a long name stay (home.css).
+        it.channel ? h("span", { className: it.channel.length > 6 ? "byt-home-chan long" : "byt-home-chan" }, it.channel) : null,
+        h(
+          "span",
+          { className: "byt-home-rest" },
+          it.channel && rest ? ` · ${rest}` : rest,
+          isWatched(it) ? h("span", { className: "byt-home-watched" }, " · watched") : null
+        )
+      ),
       who ? h("div", { className: "byt-home-meta byt-home-who" }, who) : null
     );
     if (it.verdict) BYT_UI.renderBadge(el, it.verdict);
@@ -1616,6 +1630,7 @@
     }
     return svg;
   }
+  let logoWidth = 0;
   function ensureButton() {
     const start = document.querySelector("ytd-masthead #start");
     if (!start) return;
@@ -1628,6 +1643,9 @@
           id: BUTTON_ID,
           onclick: (e) => {
             e.preventDefault();
+            // The click at the end of the knob's travel plays only after a
+            // click, not when a page opens (home.css).
+            e.currentTarget.classList.add("byt-moved");
             toggleSprout();
           },
         },
@@ -1641,9 +1659,22 @@
       start.append(b);
     }
     const on = settingsReady ? settings.myHome : lastHome();
+    // YouTube's logo narrows away in step with the knob only if it starts
+    // from its real width, not from a guess (home.css). Measured while it
+    // shows; the widest seen, as YouTube's logo is narrower in a narrow
+    // window.
+    const html = document.documentElement;
+    const logo = start.querySelector("ytd-topbar-logo-renderer");
+    if (logo && !html.matches(".byt-sprout-on, .byt-myhome, .byt-watch")) {
+      const w = logo.getBoundingClientRect().width;
+      if (w > logoWidth && w < 400) {
+        logoWidth = w;
+        html.style.setProperty("--byt-logo-w", `${Math.ceil(w) + 8}px`);
+      }
+    }
     // On, Sprout's name takes the place of YouTube's logo on every page
     // (Tom, 2026-12-24); off, YouTube's logo is back (home.css).
-    document.documentElement.classList.toggle("byt-sprout-on", !!on);
+    html.classList.toggle("byt-sprout-on", !!on);
     b.classList.toggle("on", on);
     b.setAttribute("role", "switch");
     b.setAttribute("aria-checked", on ? "true" : "false");
@@ -2113,22 +2144,29 @@
           box.querySelector(`button[data-mode="${next.key}"]`)?.focus();
         },
       },
-      h("span", { className: "byt-music-thumb", "aria-hidden": "true" }),
-      MUSIC_MODES.map((m) =>
-        h(
-          "button",
-          {
-            type: "button",
-            role: "radio",
-            title: m.title,
-            "aria-label": m.title,
-            dataset: { mode: m.key },
-            onclick: (e) => {
-              e.preventDefault();
-              setMusic(m.key);
+      // The pill itself sits in a track of its own, so that in a narrow
+      // window it can fold down to the one you chose and open out over its
+      // neighbours when pointed at (home.css).
+      h(
+        "span",
+        { className: "byt-music-track" },
+        h("span", { className: "byt-music-thumb", "aria-hidden": "true" }),
+        MUSIC_MODES.map((m) =>
+          h(
+            "button",
+            {
+              type: "button",
+              role: "radio",
+              title: m.title,
+              "aria-label": m.title,
+              dataset: { mode: m.key },
+              onclick: (e) => {
+                e.preventDefault();
+                setMusic(m.key);
+              },
             },
-          },
-          glyph(m.paths)
+            glyph(m.paths)
+          )
         )
       )
     );

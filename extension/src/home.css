@@ -219,6 +219,29 @@ html[dark] #byt-mypage {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Channel · views · age: the channel's name shortens first, down to a few
+   letters, and only then the rest. */
+.byt-home-meta-line {
+  display: flex;
+  min-width: 0;
+}
+.byt-home-chan,
+.byt-home-rest {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.byt-home-chan {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.byt-home-chan.long {
+  min-width: 3em;
+}
+.byt-home-rest {
+  flex: none;
+  max-width: calc(100% - 3em);
+}
 
 /* Library controls. */
 .byt-home-chips {
@@ -357,11 +380,21 @@ html.byt-myhome #byt-calm-home {
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.22), inset 0 0 0 1px rgba(0, 0, 0, 0.08), 0 1px 0 rgba(255, 255, 255, 0.7);
   color: var(--byt-text);
   cursor: pointer;
-  /* A hard switch (Tom, 2026-12-24: "it's should be hard material that
-     switches without squizing"): everything on it moves with a quick start
-     and a firm stop, never a bounce. */
+  /* Size changes (the island growing small) use a quick, firm ease. */
   --byt-firm: cubic-bezier(0.25, 1, 0.5, 1);
-  transition: background-color 0.2s ease, box-shadow 0.2s ease, margin 0.35s var(--byt-firm), padding 0.35s var(--byt-firm), height 0.35s var(--byt-firm);
+  transition: background-color 0.2s ease, box-shadow 0.2s ease, margin var(--byt-travel) var(--byt-heavy), padding var(--byt-travel) var(--byt-heavy), height 0.35s var(--byt-firm);
+}
+/* A hard, slightly heavy switch (Tom, 2026-12-24: "hard material that
+   switches without squizing", then "make it slower there is no rush. make
+   it tacktile"). Pressed, the knob sinks at once (shadow only). Let go, it
+   starts against a little resistance, travels at an easy pace, and stops
+   at the end with a definite click: its shadow seats into the track. No
+   bounce, nothing changes size. The green, the leaf, the page's colour
+   and YouTube's logo move at the same pace. A second press on the way
+   turns it back from where it is. */
+html {
+  --byt-travel: 0.7s;
+  --byt-heavy: cubic-bezier(0.5, 0, 0.65, 0.9);
 }
 #byt-mypage:hover {
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.1));
@@ -397,7 +430,7 @@ html[dark] #byt-mypage:hover {
   box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(0, 0, 0, 0.12);
   clip-path: inset(0 100% 0 0 round 999px);
   opacity: 0;
-  transition: clip-path 0.32s var(--byt-firm), opacity 0.2s ease, filter 0.2s ease;
+  transition: clip-path var(--byt-travel) var(--byt-heavy), opacity 0.3s ease, filter 0.2s ease;
 }
 #byt-mypage.on::before {
   clip-path: inset(0 0 0 0 round 999px);
@@ -418,13 +451,75 @@ html[dark] #byt-mypage:hover {
   border-radius: 50%;
   background: linear-gradient(180deg, #ffffff 0%, #f1f4f2 55%, #dfe5e1 100%);
   color: #8b948f;
-  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.35), 0 4px 8px rgba(0, 0, 0, 0.18), inset 0 1px 0 #fff, inset 0 -2px 2px rgba(0, 0, 0, 0.1);
-  transition: width 0.35s var(--byt-firm), height 0.35s var(--byt-firm), color 0.3s ease, box-shadow 0.12s ease;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.3), inset 0 1px 0 #fff, inset 0 -2px 2px rgba(0, 0, 0, 0.1);
+  position: relative;
+  transition: width 0.35s var(--byt-firm), height 0.35s var(--byt-firm), color 0.5s ease 0.1s, box-shadow 0.08s ease;
 }
-/* Pressed: the knob keeps its size; only its shadow tightens, as if pushed
-   down into the track. */
+/* The knob's cast shadow, on a layer of its own under it: it tells how
+   high the knob stands. */
+.byt-mypage-knob::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 50%;
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.35), 0 4px 8px rgba(0, 0, 0, 0.18);
+  pointer-events: none;
+  transition: opacity 0.08s ease;
+}
+/* The travel and the click, only after a click (byt-moved), never when a
+   page opens. While it rides over, its shadow falls a little further, as
+   if it rose off the track. At the end it drops into its seat: the shadow
+   snaps in tight and its top shades, as when pressed, then both settle
+   back. The second layer is the top's shade. */
+.byt-mypage-knob::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+}
+#byt-mypage.byt-moved.on .byt-mypage-knob::before {
+  animation: byt-ride-on calc(var(--byt-travel) + 0.3s) linear;
+}
+#byt-mypage.byt-moved:not(.on) .byt-mypage-knob::before {
+  animation: byt-ride-off calc(var(--byt-travel) + 0.3s) linear;
+}
+#byt-mypage.byt-moved.on .byt-mypage-knob::after {
+  animation: byt-seat-on calc(var(--byt-travel) + 0.3s) linear;
+}
+#byt-mypage.byt-moved:not(.on) .byt-mypage-knob::after {
+  animation: byt-seat-off calc(var(--byt-travel) + 0.3s) linear;
+}
+@keyframes byt-ride-on {
+  0% { opacity: 1; transform: none; }
+  15%, 58% { opacity: 1; transform: translateY(1.5px); }
+  70% { opacity: 0.15; transform: none; }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes byt-ride-off {
+  0% { opacity: 1; transform: none; }
+  15%, 58% { opacity: 1; transform: translateY(1.5px); }
+  70% { opacity: 0.15; transform: none; }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes byt-seat-on {
+  0%, 60% { box-shadow: 0 0 0 rgba(0, 0, 0, 0), inset 0 0 0 rgba(0, 0, 0, 0); }
+  70% { box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35), inset 0 2px 4px rgba(0, 0, 0, 0.24); }
+  100% { box-shadow: 0 0 0 rgba(0, 0, 0, 0), inset 0 0 0 rgba(0, 0, 0, 0); }
+}
+@keyframes byt-seat-off {
+  0%, 60% { box-shadow: 0 0 0 rgba(0, 0, 0, 0), inset 0 0 0 rgba(0, 0, 0, 0); }
+  70% { box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35), inset 0 2px 4px rgba(0, 0, 0, 0.24); }
+  100% { box-shadow: 0 0 0 rgba(0, 0, 0, 0), inset 0 0 0 rgba(0, 0, 0, 0); }
+}
+/* Pressed: the knob keeps its size; its cast shadow all but goes and its
+   top shades, as if pushed down into the track. */
 #byt-mypage:active .byt-mypage-knob {
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.4), inset 0 1px 0 #fff, inset 0 -1px 1px rgba(0, 0, 0, 0.12), inset 0 1px 3px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.45), inset 0 1px 0 #fff, inset 0 -1px 1px rgba(0, 0, 0, 0.12), inset 0 2px 4px rgba(0, 0, 0, 0.18);
+}
+#byt-mypage:active .byt-mypage-knob::before {
+  opacity: 0.2;
 }
 /* The leaf is pressed into the knob. Off, it's a closed bud: the stem a
    little shorter, both leaves folded up against it. On, it grows and
@@ -435,7 +530,7 @@ html[dark] #byt-mypage:hover {
 }
 #byt-mypage .byt-mypage-knob path {
   transform-box: fill-box;
-  transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.2, 1);
+  transition: transform 0.6s cubic-bezier(0.4, 0, 0.3, 1);
 }
 #byt-mypage .byt-mypage-knob path:nth-of-type(1) {
   transform-origin: 50% 100%;
@@ -453,14 +548,14 @@ html[dark] #byt-mypage:hover {
   transform: none;
 }
 #byt-mypage.on .byt-mypage-knob path:nth-of-type(2) {
-  transition-delay: 0.1s;
+  transition-delay: 0.12s;
 }
 #byt-mypage.on .byt-mypage-knob path:nth-of-type(3) {
-  transition-delay: 0.17s;
+  transition-delay: 0.22s;
 }
 /* The page's own colour eases over with it. */
 html body {
-  transition: background-color 0.45s ease;
+  transition: background-color var(--byt-travel) ease;
 }
 #byt-mypage.on .byt-mypage-knob {
   color: #2e7d5b;
@@ -559,6 +654,8 @@ html body {
   --byt-seg: rgba(0, 0, 0, 0.05);
   --byt-seg-on: #0f0f0f;
   --byt-seg-on-text: #fff;
+  --byt-seg-open: #f2f2f2;
+  --byt-bar: #fff;
   --byt-i: 0;
   position: relative;
   flex: none;
@@ -566,16 +663,24 @@ html body {
   align-items: center;
   height: 36px;
   margin-left: 12px;
-  padding: 3px;
-  box-sizing: border-box;
-  border-radius: 18px;
-  background: var(--byt-seg);
 }
 html[dark] #byt-music {
   --byt-text: #f1f1f1;
   --byt-seg: rgba(255, 255, 255, 0.1);
   --byt-seg-on: #f1f1f1;
   --byt-seg-on-text: #0f0f0f;
+  --byt-seg-open: #272727;
+  --byt-bar: #0f0f0f;
+}
+.byt-music-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 3px;
+  box-sizing: border-box;
+  border-radius: 18px;
+  background: var(--byt-track, var(--byt-seg));
 }
 .byt-music-thumb {
   position: absolute;
@@ -651,8 +756,33 @@ html[dark] #byt-music {
     animation: none;
   }
 }
-@media (max-width: 760px) {
-  #byt-music { display: none; }
+/* In a narrower window it folds down to the one you chose, and opens out
+   over its neighbours, to the left, when you point at it (or reach it with
+   the keyboard); choosing doesn't move it under your pointer. It folds
+   back when you leave. */
+@media (max-width: 1240px) {
+  #byt-music {
+    width: 44px;
+    margin-left: 8px;
+  }
+  #byt-music .byt-music-track {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 3;
+    transform: translateX(calc((2 - var(--byt-i)) * 38px));
+    clip-path: inset(0 calc((2 - var(--byt-i)) * 38px) 0 calc(var(--byt-i) * 38px) round 18px);
+    transition: transform 0.3s cubic-bezier(0.25, 1, 0.5, 1), clip-path 0.3s cubic-bezier(0.25, 1, 0.5, 1), background-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  #byt-music:is(:hover, :has(:focus-visible)) .byt-music-track {
+    transform: none;
+    clip-path: inset(-16px round 34px);
+    background: var(--byt-seg-open);
+    /* A ring of the bar's own colour, so the round buttons it covers don't
+       peek out above and below it. */
+    box-shadow: 0 0 0 3px var(--byt-bar), 0 4px 14px rgba(0, 0, 0, 0.3);
+    transition-delay: 0.08s;
+  }
 }
 
 /* ---------- Your page takes over the frame ----------
@@ -668,7 +798,10 @@ ytd-masthead #end :is(ytd-button-renderer, ytd-topbar-menu-button-renderer):has(
 }
 /* YouTube's logo and Sprout's change places calmly, in step with the switch. */
 ytd-masthead #start ytd-topbar-logo-renderer {
-  transition: max-width 0.35s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.2s ease, transform 0.35s cubic-bezier(0.25, 1, 0.5, 1), margin 0.35s cubic-bezier(0.25, 1, 0.5, 1);
+  /* Its own width, measured (home.js), so that it narrows from the first
+     moment, in step with the knob, rather than after a pause. */
+  max-width: var(--byt-logo-w, 220px);
+  transition: max-width var(--byt-travel) var(--byt-heavy), opacity 0.35s ease, transform var(--byt-travel) var(--byt-heavy), margin var(--byt-travel) var(--byt-heavy);
 }
 html:is(.byt-myhome, .byt-watch) ytd-masthead #start #guide-button,
 html:is(.byt-myhome, .byt-watch, .byt-sprout-on) ytd-masthead #start ytd-topbar-logo-renderer,
@@ -711,7 +844,7 @@ html:is(.byt-myhome, .byt-watch) ytd-app ytd-page-manager {
   white-space: nowrap;
   font: 700 1.8rem/1 "Roboto", "Arial", sans-serif;
   letter-spacing: -0.3px;
-  transition: max-width 0.35s var(--byt-firm, ease-out), opacity 0.25s ease 0.05s, margin 0.35s var(--byt-firm, ease-out);
+  transition: max-width var(--byt-travel) var(--byt-heavy), opacity 0.4s ease 0.1s, margin var(--byt-travel) var(--byt-heavy);
 }
 #byt-mypage.on .byt-mypage-word {
   max-width: 22px;
@@ -771,6 +904,54 @@ html[dark] #byt-home-link:hover {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* Narrow windows (the Tester, 0.36.3: the search box lost its room). The
+   search box keeps close to what YouTube gives it, and nothing overlaps:
+   Sprout's things give way first. In a wide window the middle of the bar
+   takes the music switch's room on top of YouTube's own. From 1240 px the
+   music switch folds down to the one you chose (above), and Home and the
+   island's tabs drop their words; from 1120 px the gaps narrow and Create
+   keeps only its +. Sprout's name stays: where it stands in for YouTube's
+   logo it takes no more room than the logo did. */
+@media (min-width: 1241px) {
+  ytd-masthead #container > #center {
+    flex-basis: 864px !important;
+  }
+}
+@media (max-width: 1240px) {
+  #byt-home-link {
+    margin-left: 4px;
+    padding: 0 8px;
+  }
+  #byt-home-link span {
+    display: none;
+  }
+}
+@media (max-width: 1120px) {
+  ytd-masthead #center :is(yt-searchbox, ytd-searchbox) {
+    margin-left: 16px !important;
+  }
+  ytd-masthead #container > #end {
+    min-width: 0 !important;
+  }
+  #byt-mypage {
+    margin-left: 8px;
+  }
+  #byt-music {
+    margin-left: 6px;
+  }
+  ytd-masthead #end :is(button, a)[aria-label="Create"] {
+    width: 36px;
+    min-width: 0;
+    padding: 0 !important;
+    justify-content: center;
+  }
+  ytd-masthead #end :is(button, a)[aria-label="Create"] .yt-spec-button-shape-next__icon {
+    margin: 0 !important;
+  }
+  ytd-masthead #end :is(button, a)[aria-label="Create"] .yt-spec-button-shape-next__button-text-content {
+    display: none;
+  }
+}
 html:is(.byt-myhome, .byt-watch) #byt-mypage {
   --byt-knob: 36px;
   margin-left: 2px;
@@ -790,6 +971,8 @@ html:is(.byt-myhome, .byt-watch) #byt-mypage .byt-mypage-word {
   #byt-mypage,
   #byt-mypage::before,
   .byt-mypage-knob,
+  .byt-mypage-knob::before,
+  .byt-mypage-knob::after,
   .byt-mypage-knob path,
   .byt-mypage-word,
   html body {
@@ -875,7 +1058,9 @@ html:is(.byt-myhome, .byt-watch) ytd-masthead :is(.ytSearchboxComponentSearchBut
   border-color: rgba(140, 240, 190, 0.14) !important;
 }
 html:is(.byt-myhome, .byt-watch) #byt-music {
-  background: rgba(255, 255, 255, 0.06);
+  --byt-track: rgba(255, 255, 255, 0.06);
+  --byt-seg-open: #173226;
+  --byt-bar: #0f2219;
 }
 html:is(.byt-myhome, .byt-watch) #byt-mypage {
   height: 44px;
@@ -924,7 +1109,7 @@ html:is(.byt-myhome, .byt-watch) #byt-mypage {
   outline-offset: 1px;
 }
 /* A narrower window keeps the icons and drops the words. */
-@media (max-width: 1180px) {
+@media (max-width: 1240px) {
   #byt-island-nav .byt-home-tab {
     padding: 0 11px;
   }
@@ -1678,6 +1863,26 @@ html.byt-music-only #byt-home .byt-home-timeby-menu button.on {
   margin-left: 6px;
   padding-left: 16px;
   border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+/* In a narrow window (the Tester, 0.36.3: at 600 and 500 px they sat on
+   the right with the line loose beside them): once the switches go under
+   the title they line up on the left, and once they no longer fit side by
+   side the line between them goes. */
+.byt-home-top {
+  container: byt-top / inline-size;
+}
+@container byt-top (max-width: 830px) {
+  .byt-home-switches {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+}
+@container byt-top (max-width: 640px) {
+  .byt-home-switches > .byt-home-source + .byt-home-since-wrap {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
 }
 
 /* =====================================================================
