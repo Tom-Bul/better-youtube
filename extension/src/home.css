@@ -1937,6 +1937,12 @@ html.byt-watch :is(#cinematics, #cinematics-container, #cinematics-full-bleed-co
 html[data-byt-light]:not([dark]) :is(#cinematics, #cinematics-container, #cinematics-full-bleed-container, [id*="cinematic"], [class*="cinematic"], [class*="Cinematic"]):not(:has(video)) {
   display: none !important;
 }
+/* On a dark video page YouTube makes its bar see-through at the top, by
+   writing the opacity into it, and in the light theme it no longer changes
+   that: the page would show through the bar as you scroll. */
+html[data-byt-light]:not([dark]) ytd-masthead #background[style*="opacity"] {
+  opacity: 1 !important;
+}
 /* YouTube's moving icons (the thumb on the like button) have the dark
    theme's white written into them when they're drawn. Not over pictures, in
    the player, in the bar while it's black (theatre mode), or on buttons that
