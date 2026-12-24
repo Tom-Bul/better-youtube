@@ -10,6 +10,8 @@
   if (!html) return;
   const old = [...document.querySelectorAll(OURS)].filter((el) => el !== html);
   if (!old.length) return;
+  // The dark theme Sprout switched on (darkText in home.js), not YouTube's own.
+  if (html.hasAttribute("data-byt-dark")) html.removeAttribute("dark");
   // Swapped cards: YouTube's own parts were cut open for the folded corner.
   for (const part of document.querySelectorAll("[data-byt-swapped] > *")) part.style.removeProperty("clip-path");
   for (const el of old) el.remove();

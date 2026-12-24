@@ -1424,16 +1424,17 @@
   // Both of Sprout's pages are dark. With YouTube's light theme its own text
   // and icons there would stay black on dark green, so YouTube's dark theme
   // is on for as long as you're on one of them.
-  let madeDark = false;
+  // The mark on <html> tells the next version that the dark theme is ours
+  // (leftovers.js), or it would stay on until the page is loaded again.
   function darkText() {
     const root = document.documentElement;
     const ours = root.classList.contains("byt-myhome") || root.classList.contains("byt-watch");
     if (ours && !root.hasAttribute("dark")) {
       root.setAttribute("dark", "");
-      madeDark = true;
-    } else if (!ours && madeDark) {
+      root.setAttribute("data-byt-dark", "");
+    } else if (!ours && root.hasAttribute("data-byt-dark")) {
       root.removeAttribute("dark");
-      madeDark = false;
+      root.removeAttribute("data-byt-dark");
     }
   }
 
