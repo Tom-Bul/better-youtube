@@ -577,7 +577,15 @@
       el.append(b);
     }
     el.classList.remove("on");
-    void el.offsetWidth; // restart the slide-in
+    el.style.bottom = "";
+    // Never over the video page's badge: a second click on + would hit this.
+    const badge = document.getElementById("byt-watch-badge");
+    const b = badge && badge.getBoundingClientRect();
+    const t = el.getBoundingClientRect(); // also restarts the slide-in
+    if (b && b.width && b.bottom > t.top - 32 && b.top < innerHeight && b.right > t.left - 8 && b.left < t.right + 8) {
+      el.style.bottom = `${Math.round(innerHeight - b.top + 12)}px`;
+      void el.offsetWidth;
+    }
     el.classList.add("on");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove("on"), onUndo ? 7000 : 3000);

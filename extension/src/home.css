@@ -1521,10 +1521,28 @@ html.byt-watch ytd-watch-metadata h1 {
 html.byt-watch ytd-watch-metadata :is(.yt-spec-button-shape-next--tonal, .ytSpecButtonShapeNextTonal, .yt-spec-button-shape-next--mono.yt-spec-button-shape-next--tonal) {
   box-shadow: inset 0 0 0 1px var(--byt-glass-line);
 }
+/* YouTube's own row stays as YouTube lays it out, only narrower: the strip
+   this leaves is for Sprout's badge. The strip is always there, so nothing
+   jumps when a score comes in. */
 html.byt-watch ytd-watch-metadata #actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  position: relative;
+  --byt-badge-room: 156px;
+}
+html.byt-watch[data-byt-tight] ytd-watch-metadata #actions {
+  --byt-badge-room: 106px;
+}
+html.byt-watch[data-byt-tight="2"] ytd-watch-metadata #actions {
+  --byt-badge-room: 50px;
+}
+html.byt-watch[data-byt-tight="3"] ytd-watch-metadata #actions {
+  --byt-badge-room: 0px;
+}
+html[data-byt-tight="3"] #byt-watch-badge {
+  display: none;
+}
+html.byt-watch.byt-show-scores ytd-watch-metadata #actions ytd-menu-renderer:has(> #top-level-buttons-computed) {
+  width: auto !important;
+  margin-left: var(--byt-badge-room) !important;
 }
 /* Sprout's badge for this video, right before the likes (Tom, 2026-12-23:
    the first one floated alone, a solid block among glass buttons, with
@@ -1533,13 +1551,16 @@ html.byt-watch ytd-watch-metadata #actions {
    a 24 px icon and 14 px words like the like button's, and the colour only
    in the category icon and the score. */
 #byt-watch-badge {
-  flex: none;
-  align-self: center;
+  position: absolute;
+  top: 0;
+  right: 0;
   display: inline-flex;
   align-items: center;
   height: var(--byt-like-h, 36px);
-  margin: 0 8px 0 auto;
-  transform: translateY(var(--byt-like-y, 0px));
+  transform: translate(var(--byt-like-x, 0px), var(--byt-like-y, 0px));
+}
+#byt-watch-badge[data-waiting] {
+  display: none;
 }
 html.byt-show-scores #byt-watch-badge > .byt-badge {
   position: static;
@@ -1646,22 +1667,42 @@ html.byt-show-scores #byt-watch-badge > .byt-badge:is([data-user="up"], [data-us
 #byt-watch-badge > .byt-badge .byt-badge-num {
   visibility: visible;
 }
-/* No room in the row: only the icon and the score. */
-#byt-watch-badge[data-tight] .byt-badge-score:has(.byt-badge-num) {
+/* Little room (a narrow window): no word. Pointing at it, the score steps
+   aside for −, + and ⋯, so you still see the number you're changing. */
+html.byt-show-scores[data-byt-tight] #byt-watch-badge > .byt-badge {
+  min-width: 96px;
+  box-sizing: border-box;
+}
+html[data-byt-tight] #byt-watch-badge .byt-badge-score:has(.byt-badge-num) {
   font-size: 0;
 }
-#byt-watch-badge[data-tight] .byt-badge-num {
+html[data-byt-tight] #byt-watch-badge .byt-badge-num {
   margin-left: 0;
 }
-#byt-watch-badge[data-tight] .byt-badge-mark {
-  display: none;
+html[data-byt-tight] #byt-watch-badge:is(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge .byt-badge-num {
+  transform: translateX(33px);
+  transition: transform 0s 0.12s;
 }
-#byt-watch-badge[data-tight]:is(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge .byt-badge-num {
+html[data-byt-tight] #byt-watch-badge:is(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge .byt-badge-mark {
   visibility: hidden;
   transition: visibility 0s 0.12s;
 }
-#byt-watch-badge[data-tight] > .byt-badge .byt-badge-votes {
-  padding-left: 4px;
+/* The narrowest windows: only the score. Pointing at it opens the badge to
+   the left, over whatever is there, so YouTube's buttons stay put. */
+html.byt-show-scores[data-byt-tight="2"] #byt-watch-badge:not(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge {
+  justify-content: center;
+  width: 42px;
+  min-width: 0;
+  padding: 0;
+}
+html[data-byt-tight="2"] #byt-watch-badge:not(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge > :is(.byt-badge-mark, .byt-badge-icon:has(+ .byt-badge-score .byt-badge-num), .byt-badge-score:not(:has(.byt-badge-num))) {
+  display: none;
+}
+html[data-byt-tight="2"] #byt-watch-badge:not(:hover, :focus-within, :has(> .byt-menu)) .byt-badge-score {
+  padding: 0;
+}
+html.byt-show-scores[data-byt-tight="2"] #byt-watch-badge:is(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge {
+  background: #26332c;
 }
 /* Description: a glass card. */
 html.byt-watch ytd-watch-metadata #description {
@@ -1843,7 +1884,4 @@ html.byt-show-scores .byt-next-thumb > .byt-badge {
 #byt-next-chips.alone {
   display: flex;
   margin: 0 0 12px;
-}
-html.byt-watch ytd-watch-metadata #actions {
-  justify-content: flex-end;
 }

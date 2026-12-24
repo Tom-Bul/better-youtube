@@ -1596,12 +1596,17 @@
 
   async function watchPage() {
     const on = onWatch();
-    document.documentElement.classList.toggle("byt-watch", on);
+    if (on !== document.documentElement.classList.contains("byt-watch")) {
+      document.documentElement.classList.toggle("byt-watch", on);
+      rowChanged();
+    }
     darkText();
     if (!on) {
       for (const id of [WATCH_BADGE, NEXT_CHIPS, NEXT_LIB]) document.getElementById(id)?.remove();
       likesSize.disconnect();
+      rowFill.disconnect();
       sized = [];
+      delete document.documentElement.dataset.bytTight;
       setNext("");
       return;
     }
@@ -1634,65 +1639,69 @@
       if (b) b.remove();
       return;
     }
-    // Right before YouTube's like button; its button group fills the row
-    // and keeps its buttons on the right.
-    const likes = row.querySelector("#top-level-buttons-computed");
-    const spot = likes ? likes.parentElement : row;
-    if (b && b.dataset.bytHomeId === it.id && b.parentElement === spot && b.bytScore === JSON.stringify(it.verdict)) return levelBadge(b, likes);
-    if (b) b.remove();
-    b = h("div", {
-      id: WATCH_BADGE,
-      dataset: { bytHomeId: it.id, bytTitle: it.title || "", bytChannel: it.channel || "", bytVerdict: "keep", bytScore: String(score(it)) },
-    });
-    b.bytScore = JSON.stringify(it.verdict);
-    BYT_UI.renderBadge(b, it.verdict);
-    if (likes) likes.before(b);
-    else row.prepend(b);
-    levelBadge(b, likes);
+    if (!(b && b.dataset.bytHomeId === it.id && b.parentElement === row && b.bytScore === JSON.stringify(it.verdict))) {
+      if (b) b.remove();
+      b = h("div", {
+        id: WATCH_BADGE,
+        dataset: { bytHomeId: it.id, bytTitle: it.title || "", bytChannel: it.channel || "", bytVerdict: "keep", bytScore: String(score(it)) },
+      });
+      b.bytScore = JSON.stringify(it.verdict);
+      BYT_UI.renderBadge(b, it.verdict);
+      row.append(b);
+    }
+    levelBadge();
   }
-  // The badge takes its height and its middle from YouTube's like button
-  // itself, so it lines up however YouTube spaces the row (signed in, it
-  // sat a few pixels off either way: Tom, 2026-12-23).
-  // Measured again whenever the likes or their row change size: YouTube
-  // often fills them in late, and theatre mode or a narrower window moves them.
-  const likesSize = new ResizeObserver(() => {
-    const b = document.getElementById(WATCH_BADGE);
-    if (b) levelBadge(b, b.parentElement.querySelector("#top-level-buttons-computed"));
-  });
+  // YouTube counts how many buttons fit in its row and moves the rest into
+  // its ⋯ menu. It doesn't know about the badge, so a badge among its buttons
+  // pushed its ⋯ out of sight (Tester, 2026-12-24). So the badge takes no part
+  // in the row: home.css makes YouTube's row narrower from the start, and the
+  // badge lies in that strip, right before the like button. It's measured from
+  // the like button itself, and again whenever anything in the row changes
+  // size: YouTube fills it in late, and theatre mode or a narrower window
+  // moves it.
+  const likesSize = new ResizeObserver(() => levelBadge());
   let sized = [];
-  function levelBadge(b, likes) {
+  // Buttons that come in late without changing any size.
+  const rowFill = new MutationObserver(() => levelBadge());
+  // YouTube's likes, share and ⋯ take about 250. What's left decides the badge:
+  // the whole one, "1" = without its word, "2" = only the score, "3" = none.
+  const rowRoom = (width) => (width >= 410 ? "" : width >= 356 ? "1" : width >= 300 ? "2" : "3");
+  function levelBadge() {
+    const row = document.querySelector("ytd-watch-metadata #actions");
+    const b = document.getElementById(WATCH_BADGE);
+    if (!row || !onWatch()) return;
+    const likes = row.querySelector("#top-level-buttons-computed");
     const like = likes && likes.querySelector("like-button-view-model button, segmented-like-dislike-button-view-model button, button");
-    const parts = likes ? [b.parentElement, b, likes, like].filter(Boolean) : [];
+    const parts = [row, likes && likes.parentElement, ...(likes ? likes.parentElement.children : []), like].filter(Boolean);
     if (parts.length !== sized.length || parts.some((el, i) => el !== sized[i])) {
       likesSize.disconnect();
       sized = parts;
       for (const el of parts) likesSize.observe(el);
+      rowFill.disconnect();
+      rowFill.observe(likes ? likes.parentElement : row, { childList: true, subtree: true });
     }
-    if (!like) return;
-    const l = like.getBoundingClientRect();
-    if (!l.height) return;
-    const height = `${Math.round(l.height)}px`;
-    if (b.style.getPropertyValue("--byt-like-h") !== height) b.style.setProperty("--byt-like-h", height);
-    fitBadge(b, like);
-    const at = like.getBoundingClientRect(); // a tighter badge can move it
-    const r = b.getBoundingClientRect();
-    const now = parseFloat(b.style.getPropertyValue("--byt-like-y")) || 0;
-    let off = Math.round(now + (at.top + at.height / 2) - (r.top + r.height / 2));
-    // Far apart: the row wrapped and the badge has a line of its own, where
-    // it stays, or it would lie on the buttons.
-    if (Math.abs(off) > l.height / 2) off = 0;
-    if (Math.abs(off - now) >= 1) b.style.setProperty("--byt-like-y", `${off}px`);
+    const all = row.getBoundingClientRect();
+    const root = document.documentElement;
+    const room = rowRoom(all.width);
+    if (all.width && room !== (root.dataset.bytTight || "")) {
+      if (room) root.dataset.bytTight = room;
+      else delete root.dataset.bytTight;
+      rowChanged();
+    }
+    if (!b) return;
+    const l = like && like.getBoundingClientRect();
+    b.toggleAttribute("data-waiting", !(l && l.height));
+    if (!l || !l.height) return;
+    const put = (name, value) => {
+      if (b.style.getPropertyValue(name) !== value) b.style.setProperty(name, value);
+    };
+    put("--byt-like-h", `${Math.round(l.height)}px`);
+    put("--byt-like-x", `${Math.round(l.left - all.right) - 8}px`);
+    put("--byt-like-y", `${Math.round(l.top - all.top)}px`);
   }
-  // No room (a channel with Join, Subscribe and the bell, a narrow window):
-  // YouTube's row would put its own buttons on a second line, half cut off.
-  // The badge then drops its word and keeps the icon and the score. The full
-  // badge is tried first each time, within one frame, so nothing flickers
-  // and it comes back as soon as there is room.
-  function fitBadge(b, like) {
-    delete b.dataset.tight;
-    const l = like.getBoundingClientRect();
-    const spots = [...b.parentElement.children].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
-    if (spots.some((r) => r.top >= l.bottom - 1 || r.bottom <= l.top + 1)) b.dataset.tight = "1";
+  // YouTube counts its buttons again when the window changes size.
+  function rowChanged() {
+    requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
   }
 
   // Two Sprout chips after YouTube's own (All, From the channel, Related…).
