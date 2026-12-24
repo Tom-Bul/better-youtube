@@ -1740,6 +1740,16 @@ html[data-byt-tight] #byt-watch-badge {
 }
 html.byt-show-scores[data-byt-tight] #byt-watch-badge > .byt-badge {
   min-width: calc(2 * var(--byt-step) + 38px);
+  /* As much room beside the icon as above it. The width stays the same. */
+  --byt-end: clamp(4px, calc((var(--byt-like-h, 36px) - 24px) / 2), 10px);
+  padding: 0 calc(20px - var(--byt-end)) 0 var(--byt-end);
+}
+/* The buttons stop at 28 px, so in a taller badge they need the same room at
+   the ends as above and below. It comes from between them and the score. */
+html[data-byt-tight="1"] #byt-watch-badge > .byt-badge .byt-badge-votes {
+  --byt-end: clamp(4px, calc((var(--byt-like-h, 36px) - var(--byt-step)) / 2), 8px);
+  padding: 0 var(--byt-end);
+  gap: calc(8px - var(--byt-end));
 }
 html[data-byt-tight] #byt-watch-badge .byt-badge-score:has(.byt-badge-num),
 html[data-byt-tight] #byt-watch-badge > .byt-badge[data-icon="music"] .byt-badge-score {

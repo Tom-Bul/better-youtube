@@ -240,6 +240,10 @@
     return `Filtered · ${kindName(v)}\n${why(v)}\nClick to show`;
   }
 
+  // Music shows no score, so its − and + don't speak of one.
+  const VOTE = { down: "Lower the score by 1", up: "Raise the score by 1" };
+  const VOTE_MUSIC = { down: "Not your kind of music", up: "Your kind of music" };
+
   function ensureBadge(card) {
     let badge = card.querySelector(":scope > .byt-badge");
     // A badge from an older version (e.g. a tab left open across an
@@ -256,8 +260,8 @@
       const votes = document.createElement("span");
       votes.className = "byt-badge-votes";
       for (const [act, icon, title] of [
-        ["down", "−", "Lower the score by 1"],
-        ["up", "+", "Raise the score by 1"],
+        ["down", "−", VOTE.down],
+        ["up", "+", VOTE.up],
         ["more", "⋯", "Hide, change category, more"],
       ]) {
         const b = document.createElement("button");
@@ -367,7 +371,16 @@
     const votes = badge.querySelector(":scope > .byt-badge-votes");
     // Without a category the words are "4/10"; music has no score.
     const bare = !kindOf(v) && !isHidden(v) && typeof v.score === "number" ? String(v.score) : "";
-    if (votes) votes.dataset.num = num ? num.textContent : bare;
+    if (votes) {
+      votes.dataset.num = num ? num.textContent : bare;
+      const music = kindOf(v) === "music";
+      for (const [act, title] of Object.entries(music ? VOTE_MUSIC : VOTE)) {
+        const b = votes.querySelector(`[data-act="${act}"]`);
+        if (!b || b.title === title) continue;
+        b.title = title;
+        b.setAttribute("aria-label", title);
+      }
+    }
     badge.title = tooltip(v);
     badge.dataset.band = band(v);
     badge.dataset.quick = v.quick ? "1" : "";
@@ -420,9 +433,10 @@
     const v = answer.verdict;
     publish(card, video.id, v);
     const who = video.channel || "this channel";
+    const music = kindOf(v) === "music";
     const text = {
-      up: `Raised to ${v.score}. Similar videos will rank a little higher.`,
-      down: `Lowered to ${v.score}. Similar videos will rank a little lower.`,
+      up: music ? "Noted: your kind of music. Music has no score, so the badge stays the same." : `Raised to ${v.score}. Similar videos will rank a little higher.`,
+      down: music ? "Noted: not your kind of music. To hide it, use ⋯." : `Lowered to ${v.score}. Similar videos will rank a little lower.`,
       hide: "Hidden. Only this video; nothing else changes.",
       hideChannel: `Hiding everything from ${who}. Other channels aren't affected.`,
       kind: extra.musicKind

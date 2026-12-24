@@ -809,8 +809,10 @@
         : null;
     const SHOW = 6;
     const sorted = byCount(goals);
-    const shown = allGoals ? sorted : sorted.slice(0, SHOW);
-    if (state.goal && !shown.some((g) => g.theme === state.goal)) shown.push(sorted.find((g) => g.theme === state.goal));
+    // The goal you picked is always there, even when it isn't in the first six.
+    const first = sorted.filter((g, i) => i < SHOW || g.theme === state.goal);
+    const shown = allGoals ? sorted : first;
+    const more = sorted.length - first.length;
     return h(
       "div",
       { className: "byt-home-goals", role: "group", "aria-label": "Your goals" },
@@ -831,7 +833,7 @@
           h("span", { className: "byt-home-goal-n" }, `${g.videos} good video${g.videos === 1 ? "" : "s"}`)
         )
       ),
-      goals.length > SHOW
+      more > 0
         ? h(
             "button",
             {
@@ -842,7 +844,7 @@
                 render();
               },
             },
-            allGoals ? "Fewer" : `${goals.length - SHOW} more`
+            allGoals ? "Fewer" : `${more} more`
           )
         : null,
       state.goal ? h("button", { type: "button", className: "byt-home-link", onclick: () => pick(state.goal) }, "Clear") : null,
@@ -1597,7 +1599,7 @@
   // video plays would keep the computer busy. Not known yet (opened from a
   // link, or not scored): looked up again now and then.
   const now = { id: "", at: 0, item: null };
-  const WATCH_AGAIN = 15000;
+  const WATCH_AGAIN = 5000;
   async function readWatch() {
     const id = watchId();
     if (now.id === id && ((now.item && now.item.verdict) || Date.now() - now.at < WATCH_AGAIN)) return;
@@ -1605,7 +1607,9 @@
     Object.assign(now, { id, at: Date.now() });
     const keys = [BYT_LIBRARY.libKey(id), BYT_FILTER.scoreKey(id)];
     const got = await BYT_ACCOUNT.read(keys);
-    if (now.id === id) now.item = got[keys[0]] ? { ...got[keys[0]], verdict: BYT_FILTER.capScore(got[keys[1]] || null) } : null;
+    let verdict = BYT_FILTER.capScore(got[keys[1]] || null);
+    if (got[keys[0]] && !verdict) verdict = ((await BYT_ACCOUNT.send({ type: "watchVerdict", id })) || {}).verdict || null;
+    if (now.id === id) now.item = got[keys[0]] ? { ...got[keys[0]], verdict } : null;
   }
   // The island shows "Everyone" only when there is a shared list.
   let shareAsked = false;

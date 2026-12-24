@@ -121,6 +121,15 @@ function musicChannel(channel) {
   return !!c && c.n >= MUSIC_CHANNEL_MIN && c.music / c.n >= MUSIC_CHANNEL_SHARE;
 }
 
+const channelRule = (v) => (musicChannel(v.channel) ? { score: 5, music: true, kind: "music", rule: "music channel" } : null);
+
+// Music by its title or channel alone. This answer is never saved, so
+// whatever needs a video's verdict outside a list has to ask for it here.
+function musicByRule(v) {
+  const q = channelRule(v) || Q.quickVerdict(null, v);
+  return q && q.music ? q : null;
+}
+
 async function readCache(ids) {
   await memoryLoaded;
   const out = {};
@@ -1006,7 +1015,7 @@ async function lookup(videos, tabId) {
     // A score from the previous model beats a guess from the title's words.
     const q =
       old[v.id] ||
-      (musicChannel(v.channel) ? { score: 5, music: true, kind: "music", rule: "music channel" } : null) ||
+      channelRule(v) ||
       shared[v.id] ||
       Q.quickVerdict(quickModel, v);
     if (q) quick[v.id] = q;
@@ -1037,6 +1046,16 @@ async function lookup(videos, tabId) {
   }
   queueDeep(unique, known, tabId);
   return { verdicts: known, quick };
+}
+
+// The video page reads saved scores only. A video without one may still have
+// a final answer, the same its card shows: music by its title or channel.
+async function watchVerdict(id) {
+  if (!id) return { verdict: null };
+  const k = L.libKey(id);
+  const rec = (await store.get([k]))[k];
+  const saved = (await readCache([id]))[id];
+  return { verdict: saved || !rec ? null : musicByRule(rec) };
 }
 
 async function classify(videos, tabId) {
@@ -1904,11 +1923,19 @@ async function channelVideos(channel) {
     .map(([, r]) => ({ id: r.id, title: r.title, channel: r.channel, verdict: all[cacheKey(r.id)] }));
 }
 
+// The verdict from before your mark, saved again. Music known by its title
+// or channel never had a saved score, so only the mark's goes away.
+async function putBack(id, verdict) {
+  if (!(verdict.rule && verdict.music && !verdict.user)) return writeCache({ [id]: verdict });
+  await store.remove(cacheKey(id));
+  memory.delete(id);
+}
+
 async function adjust(msg, tabId) {
   const video = msg.video || {};
   const { action } = msg;
   if (!video.id && action !== "unhideChannel") return { error: "no video" };
-  const cur = video.id ? (await readCache([video.id]))[video.id] || null : null;
+  const cur = video.id ? (await readCache([video.id]))[video.id] || musicByRule(video) : null;
   const ai = aiPart(cur);
   const base = { ...(ai || {}), ai, aiScore: ai ? ai.score : undefined };
   delete base.quick;
@@ -1918,9 +1945,13 @@ async function adjust(msg, tabId) {
   if (action === "nudge") {
     const delta = msg.delta > 0 ? 1 : -1;
     // Counted from what the badge showed, which may be the shared list's.
-    const seen = cur || (await sharedGuesses([video.id]))[video.id];
+    // Raising a hidden video brings it back, so that counts from the AI's
+    // score, not from the 1 that hiding gave it.
+    const back = delta > 0 && cur && cur.user === "hide";
+    const seen = (back ? ai : cur) || (await sharedGuesses([video.id]))[video.id];
     const score = clampScore(((seen && seen.score) ?? 5) + delta);
-    verdict = { ...base, ...(seen && seen.kind ? { kind: seen.kind } : {}), score, user: delta > 0 ? "up" : "down", userScore: score };
+    const kind = seen && (seen.music ? "music" : seen.kind); // music stays music
+    verdict = { ...base, ...(kind ? { kind } : {}), score, user: delta > 0 ? "up" : "down", userScore: score };
     if (seen && seen.themes) verdict.themes = seen.themes;
     if (seen && seen.goals) verdict.goals = seen.goals;
     delete verdict.music;
@@ -1951,7 +1982,7 @@ async function adjust(msg, tabId) {
       verdict = { ...ai };
       if (cur && cur.themes && !verdict.themes) verdict.themes = cur.themes;
       if (cur && cur.goals && !verdict.goals) verdict.goals = cur.goals;
-      await writeCache({ [video.id]: verdict });
+      await putBack(video.id, verdict);
     } else {
       // No AI score was kept (an old vote): score it again.
       await store.remove(cacheKey(video.id));
@@ -1971,7 +2002,7 @@ async function adjust(msg, tabId) {
     backupSoon();
     if (previous) {
       verdict = previous;
-      await writeCache({ [video.id]: verdict });
+      await putBack(video.id, verdict);
     } else {
       await store.remove(cacheKey(video.id));
       memory.delete(video.id);
@@ -2352,6 +2383,7 @@ BYT_ACCOUNT.listen((msg, sender) => {
     return lookup(msg.videos || [], tabId);
   }
   if (msg && msg.type === "watch") return rememberWatch(msg.report);
+  if (msg && msg.type === "watchVerdict") return watchVerdict(msg.id);
   if (msg && msg.type === "library") return library(msg);
   if (msg && msg.type === "themes") return themes();
   if (msg && msg.type === "classify") return classify(msg.videos || [], tabId);

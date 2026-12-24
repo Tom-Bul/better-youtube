@@ -286,6 +286,40 @@ test("adjust: nudge, kind, hide, hide a channel, reset and undo", async () => {
   assert.ok(!app.local["block:chan"]);
 });
 
+test("adjust: + on a video hidden by hand counts from the AI's score", async () => {
+  const local = { "s6:a": { score: 7, kind: "learn", quality: "mid", pv: 3, model: "gemma4:e2b-it-qat", t: 1 } };
+  const app = start({ local });
+  const adjust = (m) => app.listener({ type: "adjust", video: { id: "a", title: "Thing a", channel: "Chan" }, ...m }, {});
+  await adjust({ action: "hide" });
+  let { verdict } = await adjust({ action: "nudge", delta: 1 });
+  assert.strictEqual(verdict.score, 8);
+  assert.strictEqual(verdict.user, "up");
+  await adjust({ action: "hide" });
+  ({ verdict } = await adjust({ action: "nudge", delta: -1 }));
+  assert.strictEqual(verdict.score, 0); // lowering a hidden one doesn't bring it back
+});
+
+test("music known by its title shows on its own page and stays music when you mark it", async () => {
+  const local = {
+    "lib:m": { id: "m", title: "Some Band - Some Song (Official Video)", channel: "Some Band" },
+    "lib:t": { id: "t", title: "How bridges are built", channel: "Bridges" },
+  };
+  const app = start({ local });
+  const ask = async (id) => (await app.listener({ type: "watchVerdict", id }, {})).verdict;
+  assert.strictEqual((await ask("m")).music, true);
+  assert.strictEqual(await ask("t"), null);
+  assert.strictEqual(await ask("nowhere"), null);
+  const adjust = (m) => app.listener({ type: "adjust", video: local["lib:m"], ...m }, {});
+  let { verdict } = await adjust({ action: "nudge", delta: 1 });
+  assert.strictEqual(verdict.kind, "music");
+  assert.strictEqual(verdict.user, "up");
+  assert.strictEqual(await ask("m"), null); // the saved mark counts now
+  ({ verdict } = await adjust({ action: "reset" }));
+  assert.strictEqual(verdict.music, true);
+  assert.ok(!app.local["s6:m"] && !app.local["fb:m"]);
+  assert.strictEqual((await ask("m")).music, true);
+});
+
 test("the review model re-checks the best scores first once the fast one is idle", async () => {
   const local = {
     "s6:low": { score: 5, kind: "light", pv: 3, model: "gemma4:e2b-it-qat", t: 1 },
