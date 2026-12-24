@@ -1661,42 +1661,85 @@ html.byt-show-scores #byt-watch-badge > .byt-badge:is([data-user="up"], [data-us
   width: 18px;
   height: 18px;
 }
-/* Pointing at it: −, + and ⋯ take the place of the icon and the word, and the
-   score stays in view. The badge never changes its width: YouTube's row has
-   no room to spare, and its buttons would jump to a second line. They come
-   with a short delay, so a quick click on the badge changes nothing. */
+/* Pointing at it, the badge turns into a stepper: − (score) + on the left
+   and ⋯ at the far end (Tom, 2026-12-24: the first version squeezed −, +
+   and ⋯ into narrow capsules beside the score). Every button is round, as
+   tall as the badge less 4 px on each side, so its circle follows the
+   badge's round ends. The badge never changes its width: YouTube's row has
+   no room to spare, and its buttons would jump to a second line. So the
+   badge is always at least as wide as the stepper. The buttons come with
+   a short delay, so a quick click on the badge changes nothing. The score
+   in the stepper is the votes row's ::before (ui.js sets data-num). */
+#byt-watch-badge {
+  --byt-step: calc(var(--byt-like-h, 36px) - 8px);
+}
+html.byt-show-scores #byt-watch-badge > .byt-badge {
+  justify-content: center;
+  min-width: calc(3 * var(--byt-step) + 44px);
+  box-sizing: border-box;
+}
 #byt-watch-badge > .byt-badge .byt-badge-votes {
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: 0;
   display: flex;
+  align-items: center;
   height: auto;
-  padding: 0 0 0 5px;
-  gap: 1px;
+  padding: 0 4px;
+  gap: 4px;
   border: 0;
   visibility: hidden;
 }
+#byt-watch-badge > .byt-badge .byt-badge-votes::before {
+  content: attr(data-num);
+  order: 1;
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border-radius: 11px;
+  background: var(--byt-tone, var(--byt-neutral));
+  color: #fff;
+  font: 700 1.3rem/1 "Roboto", "Arial", sans-serif;
+}
 #byt-watch-badge > .byt-badge .byt-badge-votes button {
-  width: 21px;
-  height: 28px;
-  border-radius: 10px;
+  flex: none;
+  width: var(--byt-step);
+  height: var(--byt-step);
+  border-radius: 50%;
   color: inherit;
+  font: 500 1.8rem/1 "Roboto", "Arial", sans-serif;
+  opacity: 0.9;
+}
+#byt-watch-badge > .byt-badge .byt-badge-votes button[data-act="up"] {
+  order: 2;
+}
+#byt-watch-badge > .byt-badge .byt-badge-votes button[data-act="more"] {
+  order: 3;
+  margin-left: auto;
+}
+#byt-watch-badge > .byt-badge .byt-badge-votes button:is(:hover, :focus-visible) {
+  background: rgba(255, 255, 255, 0.16);
+  opacity: 1;
 }
 #byt-watch-badge:is(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge .byt-badge-votes {
   visibility: visible;
   transition: visibility 0s 0.12s;
 }
-#byt-watch-badge:is(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge :is(.byt-badge-icon, .byt-badge-score) {
+#byt-watch-badge:is(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge > :not(.byt-badge-votes),
+#byt-watch-badge:is(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge .byt-badge-num {
   visibility: hidden;
   transition: visibility 0s 0.12s;
 }
-#byt-watch-badge > .byt-badge .byt-badge-num {
-  visibility: visible;
+/* Little room (a narrow window): no word, and the stepper is only
+   − (score) +; a click on the score opens the ⋯ menu. */
+html[data-byt-tight] #byt-watch-badge {
+  --byt-step: min(calc(var(--byt-like-h, 36px) - 8px), 28px);
 }
-/* Little room (a narrow window): no word. Pointing at it, the score steps
-   aside for −, + and ⋯, so you still see the number you're changing. */
 html.byt-show-scores[data-byt-tight] #byt-watch-badge > .byt-badge {
-  min-width: 96px;
-  box-sizing: border-box;
+  min-width: calc(2 * var(--byt-step) + 38px);
 }
 html[data-byt-tight] #byt-watch-badge .byt-badge-score:has(.byt-badge-num) {
   font-size: 0;
@@ -1704,13 +1747,22 @@ html[data-byt-tight] #byt-watch-badge .byt-badge-score:has(.byt-badge-num) {
 html[data-byt-tight] #byt-watch-badge .byt-badge-num {
   margin-left: 0;
 }
-html[data-byt-tight] #byt-watch-badge:is(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge .byt-badge-num {
-  transform: translateX(33px);
-  transition: transform 0s 0.12s;
+html[data-byt-tight] #byt-watch-badge > .byt-badge .byt-badge-votes {
+  justify-content: center;
 }
-html[data-byt-tight] #byt-watch-badge:is(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge .byt-badge-mark {
-  visibility: hidden;
-  transition: visibility 0s 0.12s;
+html[data-byt-tight="1"] #byt-watch-badge > .byt-badge .byt-badge-votes button[data-act="more"] {
+  position: absolute;
+  left: 50%;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  transform: translateX(-50%);
+  background: transparent;
+  color: transparent;
+}
+html[data-byt-tight="1"] #byt-watch-badge > .byt-badge .byt-badge-votes button[data-act="more"]:is(:hover, :focus-visible) {
+  background: transparent;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55);
 }
 /* The narrowest windows: only the score, and a click on it opens the ⋯ menu.
    There is no room for − and +: opening to the left would cover Subscribe
@@ -1731,11 +1783,15 @@ html[data-byt-tight="2"] #byt-watch-badge > .byt-badge > :is(.byt-badge-score, .
 }
 html[data-byt-tight="2"] #byt-watch-badge > .byt-badge .byt-badge-num {
   transform: none !important;
+  visibility: visible !important;
 }
 html[data-byt-tight="2"] #byt-watch-badge > .byt-badge .byt-badge-votes {
   inset: 0;
   padding: 0;
   visibility: visible;
+}
+html[data-byt-tight="2"] #byt-watch-badge > .byt-badge .byt-badge-votes::before {
+  display: none;
 }
 html[data-byt-tight="2"] #byt-watch-badge .byt-badge-votes button:not([data-act="more"]) {
   display: none;

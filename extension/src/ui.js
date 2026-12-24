@@ -362,6 +362,10 @@
     mk.title = "";
     if (badge.dataset.loading === "1") growFromPending(badge, label(v));
     else setLabel(badge, label(v));
+    // The score on its own, for the video page's − (score) + stepper.
+    const num = textOf(badge).querySelector(".byt-badge-num");
+    const votes = badge.querySelector(":scope > .byt-badge-votes");
+    if (votes) votes.dataset.num = num ? num.textContent : "";
     badge.title = tooltip(v);
     badge.dataset.band = band(v);
     badge.dataset.quick = v.quick ? "1" : "";
