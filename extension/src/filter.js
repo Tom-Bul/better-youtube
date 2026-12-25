@@ -420,10 +420,20 @@ Then one more line: themes: topic, topic`;
   // mark keep the rule above.
   const ART_RULES = 1;
   const ABOUT_FICTION = /\b(science fiction|sci-?fi|fantasy|fiction|cosmic horror|horror|films?|movies?|cinema|tv( series| shows?)?|television|anime|manga|comics?|video ?games?|gaming|games?|lore|fandoms?|novels?|books?)\b/i;
-  const PLAIN_TALK = /\b(reviews?|recaps?|rankings?|ranked|lore|theories|easter eggs?|explained in detail|ending explained|breakdown|trailers?|spoilers?|fandoms?|marvel|warhammer|timeline|predictions?|(top|best|worst)( \d+)? (\w+ )?(games|films|movies|books|shows))\b/i;
+  const PLAIN_TALK = /\b(reviews?|recaps?|rankings?|ranked|lore|theories|easter eggs?|explained in detail|(ending|story|plot) explained|breakdown|trailers?|spoilers?|fandoms?|marvel|warhammer|timeline|predictions?|(top|best|worst)( \d+)? (\w+ )?(games|films|movies|books|shows))\b/i;
+  // Never an essay, whatever the AIs say: the fan theory shows, and lists,
+  // slideshows and quizzes of famous paintings. "Game Theory:" can also be
+  // the maths, so there the goal has to be games or entertainment, or none.
+  const ART_LIST = /^(?!.*\b(why|how|meaning|explained)\b).*(\b(top|best|greatest|iconic|famous|expensive)( [\w'’]+){0,3} (paintings|artworks|painters|masterpieces)\b|\bpaintings?\b.*\b(slideshow|wallpaper|screensaver|quiz)\b)/i;
+  function notEssay(title, goal) {
+    const t = title || "";
+    return /\bfilm theory:/i.test(t) || (/\bgame theory:/i.test(t) && (!goal || goal === "games" || goal === "entertainment")) || ART_LIST.test(t);
+  }
+  const SAYS_ESSAY = /\b(video|movie|film|visual|photo|game|anime)[- ]essays?\b/i;
   function plainTalk(v, title) {
     if (v.kind !== "learn" && v.kind !== "think") return false;
     const goal = Array.isArray(v.goals) ? v.goals[0] : null;
+    if (notEssay(title, goal)) return true;
     const words = `${(Array.isArray(v.themes) ? v.themes : []).join(", ")} | ${title || ""}`;
     return (goal === "games" || goal === "entertainment" || ABOUT_FICTION.test(words)) && PLAIN_TALK.test(words);
   }
@@ -444,13 +454,13 @@ Then one more line: themes: topic, topic`;
   // essays are asked about, 6 of 85 plain ones and 11 of 110 others.
   const ART_SAGE = 2;
   const A_WORK = /\b(fiction|horror|films?|movies?|cinema\w*|documentar\w*|animation|anime|manga|comics?|video ?games?|gaming|games?|novels?|books?|literature|paint\w*|art|artists?|storytelling|screenwriting)\b/i;
-  const ITS_CRAFT = /\b(why|how|what|art|paint\w*|literature|design|masterpiece|meaning|secrets?|craft|essay|analysis|analyzing|cinematic|cinematography|storytelling|directing|directors?|filmmak\w*|editing|philosophy|psychology|aesthetics?|beauty|soul|symbolism|narrative|visual)\b/i;
-  const FAN_THEORY = /\b(film|game) theory:/i;
+  const ITS_CRAFT = /\b(why|how|what|art|paint\w*|literature|design|masterpiece|meaning|secrets?|craft|essay|analysis|analyzing|cinematic|cinematography|storytelling|directing|directors?|filmmak\w*|editing|philosophy|psychology|aesthetics?|beauty|soul|symbolism|narrative|visual|perspective|style|themes?)\b/i;
   function maybeEssay(v, title, channel) {
-    if (v.fiction) return true;
+    if (notEssay(title, Array.isArray(v.goals) ? v.goals[0] : null)) return false;
+    if (v.fiction || SAYS_ESSAY.test(title || "")) return true;
     const words = `${title || ""} | ${(Array.isArray(v.themes) ? v.themes : []).join(", ")}`;
     const all = `${words} | ${channel || ""}`;
-    return A_WORK.test(all) && ITS_CRAFT.test(all) && !PLAIN_TALK.test(words) && !FAN_THEORY.test(words);
+    return A_WORK.test(all) && ITS_CRAFT.test(all) && !PLAIN_TALK.test(words);
   }
 
   // Learn, make and think: low 6, mid 7, high 8. 9 and 10 need both AIs
@@ -626,6 +636,7 @@ Then one more line: themes: topic, topic`;
     ART_RULES,
     ART_SAGE,
     maybeEssay,
+    SAYS_ESSAY,
     keepFirst,
     unjunk,
     modern,

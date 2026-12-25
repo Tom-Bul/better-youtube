@@ -299,6 +299,13 @@ test("a new verdict on films, games and books is fun only for plain talk", () =>
   assert.strictEqual(now("How one shot works", { themes: ["movie rankings"] }).kind, "light"); // the themes say it too
   assert.strictEqual(now("Top 10 games", { kind: "make", goals: ["games"] }).kind, "make"); // making a game is making
   assert.strictEqual(now("A review of string theory", { themes: ["physics"], goals: ["science"] }).kind, "learn"); // not fiction
+  // The theory shows and lists of paintings are fun, whatever their goal; "game
+  // theory" can also be the maths.
+  assert.strictEqual(now("Film Theory: how it ends", { themes: ["storytelling"], goals: ["history"] }).kind, "light");
+  assert.strictEqual(now("Game Theory: how it ends", { themes: ["x"], goals: ["games"] }).kind, "light");
+  assert.strictEqual(now("Game Theory: the basics", { themes: ["maths"], goals: ["science"] }).kind, "learn");
+  assert.strictEqual(now("The 12 most famous paintings", { themes: ["art history"], goals: ["art"] }).kind, "light");
+  assert.strictEqual(now("Why famous paintings last", { themes: ["art history"], goals: ["art"] }).kind, "learn");
   // Your marks and music are never judged.
   assert.deepStrictEqual(now("Some Film Review", { user: "up", score: 9 }).score, 9);
   assert.strictEqual(now("Some Film Review", { user: "up" }).art, undefined);
@@ -315,6 +322,12 @@ test("which fun Sage looks at once more: the work and its craft, no plain talk",
   assert.ok(!maybe("How it works", { themes: ["movie rankings", "film"] }));
   assert.ok(!maybe("Game Theory: how it works"));
   assert.ok(maybe("Some Film Review", { fiction: true })); // Scout said learn or think
+  // The title says it's an essay: that's enough, also with words for plain talk.
+  assert.ok(maybe("Some Name | Video Essay"));
+  assert.ok(maybe("A movie-essay: ranked"));
+  // Never one, also when Scout said learn or think.
+  for (const title of ["Film Theory: how it ends", "Game Theory: how it ends", "20 most famous paintings", "Paintings slideshow"]) assert.ok(!maybe(title, { fiction: true }), title);
+  assert.ok(maybe("Why these are the greatest paintings", { fiction: true }));
   // Sage's answer about just that counts without the words for plain talk.
   const learn = { kind: "learn", quality: "mid", score: 7, themes: ["film"], pv: F.PROMPT_VERSION };
   assert.deepStrictEqual([F.judged(learn, "Some Film Review").kind, F.judged(learn, "Some Film Review", true).kind], ["light", "learn"]);

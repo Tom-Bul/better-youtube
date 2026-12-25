@@ -1063,6 +1063,17 @@ test("Scout looks at its own fun, Sage at what Sage called fun, after all other 
   assert.strictEqual(local["s6:scouts"].wasFun.score, 4);
 });
 
+test("a rest from video pages ends, also when the clock was ahead as it began", async () => {
+  const day = new Date().toISOString().slice(0, 10);
+  const asked = async (ahead) => {
+    const app = start({ local: { pageFetches: { day, n: 1, restUntil: Date.now() + ahead } }, deepKind: "junk:low" });
+    await app.send("classify", video("a"));
+    await until(() => app.local["s6:a"] && app.local["s6:a"].deep);
+    return app.asked.length;
+  };
+  assert.deepStrictEqual([await asked(3600000), await asked(-1000), await asked(30 * 3600000)], [0, 1, 1]);
+});
+
 test("Sage looks once at what Scout calls fun, if it may be an essay", async () => {
   const lib = (id, title, more = {}) => ({ [`lib:${id}`]: { id, title, channel: "Some Channel", ...more } });
   const local = {

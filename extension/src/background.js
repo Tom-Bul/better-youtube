@@ -687,18 +687,20 @@ async function fetchWithTimeout(url, { signal, anyStatus = false, ...init } = {}
 // full checks the videos about to be hidden. Past the limit, checks still
 // run on the card and the thumbnail.
 const PAGE_FETCHES_PER_DAY = 150;
-let pageBudget = null; // { day, n }
+let pageBudget = null; // { day, n, empty, restUntil }
+// Never longer than a rest is: the clock was ahead when it began.
+const pagesRest = () => pageBudget.restUntil > Date.now() && pageBudget.restUntil <= Date.now() + PAGE_REST_MS;
 async function pagesLeft() {
   const day = new Date().toISOString().slice(0, 10);
   if (!pageBudget) pageBudget = (await store.get({ pageFetches: null })).pageFetches;
-  if (pageBudget && Date.now() < (pageBudget.restUntil || 0)) return 0;
+  if (pageBudget && pagesRest()) return 0;
   return !pageBudget || pageBudget.day !== day ? PAGE_FETCHES_PER_DAY : Math.max(0, PAGE_FETCHES_PER_DAY - pageBudget.n);
 }
 async function takePageFetch() {
   const day = new Date().toISOString().slice(0, 10);
   if (!pageBudget) pageBudget = (await store.get({ pageFetches: null })).pageFetches;
   if (!pageBudget || pageBudget.day !== day) pageBudget = { day, n: 0 };
-  if (pageBudget.n >= PAGE_FETCHES_PER_DAY || Date.now() < (pageBudget.restUntil || 0)) return false;
+  if (pageBudget.n >= PAGE_FETCHES_PER_DAY || pagesRest()) return false;
   pageBudget.n++;
   if (pageBudget.n === PAGE_FETCHES_PER_DAY) log({ type: "page-limit", limit: PAGE_FETCHES_PER_DAY });
   store.set({ pageFetches: pageBudget });
@@ -2005,11 +2007,11 @@ async function essayLook({ video, review }, signal) {
     fastQuality: cur.quality || null,
     fastModel: cur.model,
     fastPv: cur.pv || 1,
-  }, video.title, !!cur.fiction);
+  }, video.title, !!cur.fiction || F.SAYS_ESSAY.test(video.title));
   const moved = !result.music && F.GROWTH.includes(result.kind);
   await writeCache({ [video.id]: { ...(moved ? { ...result, wasFun: cur } : cur), art: F.ART_SAGE } });
   if (moved) notifyTab(null, { [video.id]: memory.get(video.id) });
-  log({ type: "essay-look", model: review.model, moved });
+  log({ type: "essay-look", id: video.id, model: review.model, moved });
 }
 
 // ---------- Kinds of music ----------
@@ -2699,6 +2701,12 @@ BYT_ACCOUNT.listen((msg, sender) => {
   if (msg && msg.type === "classify") return classify(msg.videos || [], tabId);
   if (msg && msg.type === "pageError") {
     log({ type: "bug", where: msg.where, kind: msg.kind, message: msg.message, stack: msg.stack });
+    return Promise.resolve({ ok: true });
+  }
+  if (msg && msg.type === "frozenPicture") {
+    // What the AI was doing is part of it: it takes graphics memory too.
+    const { away, sound, decoded, presented, helped } = msg;
+    log({ type: "frozen-picture", away, sound, decoded, presented, helped, ai: running ? activity.task || activity.state || "busy" : "idle", idleMs: lastFastWork ? Date.now() - lastFastWork : null });
     return Promise.resolve({ ok: true });
   }
   if (msg && msg.type === "aiUp") return aiUp().then((up) => ({ up }));

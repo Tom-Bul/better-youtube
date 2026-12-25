@@ -153,6 +153,7 @@ function details(e) {
   if (e.type === "feedback") return `you said ${e.vote} (AI gave ${e.aiScore}): ${e.title}`;
   if (e.type === "unreadable") return `answer: ${e.raw}`;
   if (e.type === "bug") return `Sprout error in ${e.where || "?"}${e.kind ? ` (${e.kind})` : ""}: ${e.message}${e.stack ? `\n${e.stack}` : ""}`;
+  if (e.type === "frozen-picture") return `sound but no picture, ${e.away} s after leaving the tab: ${e.helped === true ? "it moves again" : e.helped === false ? "setting it up anew didn't help" : "setting it up anew"} (in ${e.sound} s: ${e.decoded} pictures made, ${e.presented} handed over; AI: ${e.ai})`;
   if (e.type === "ai-off") return "Ollama stopped answering: quick rules only until it's back";
   if (e.type === "ai-back") return `Ollama is back after ${sec(e.offMs)}`;
   if (e.type === "caught-up") return `scored ${e.videos} missed while the AI was off${e.left ? `, ${e.left} to go` : ""}`;
