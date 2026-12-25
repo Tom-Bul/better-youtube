@@ -105,6 +105,6 @@ test("a goal counts its good videos: 6 and up or raised by you, never music, jun
 
 test("videos on suicide and the like are never offered by Sprout itself", () => {
   const it = (title, ...themes) => ({ title, verdict: { score: 9, kind: "think", themes } });
-  for (const v of [it("The Philosophy of Suicide"), it("A lecture on death", "suicide", "ethics"), it("Self-harm, explained"), it("Living with anorexia"), it("Samobójstwo w filozofii")]) assert.ok(L.tender(v), v.title);
-  for (const v of [it("The meaning of life"), it("How to change your life", "habits"), it("Why we die"), it("Taking notes for life"), { title: "No verdict yet" }, it("")]) assert.ok(!L.tender(v), v.title);
+  for (const v of [it("The Philosophy of Suicide"), it("A lecture on death", "suicide", "ethics"), it("Self-harm, explained"), it("Living with anorexia"), it("Samobójstwo w filozofii"), it("Why the poet took his own life"), it("She takes her own life in act three")]) assert.ok(L.tender(v), v.title);
+  for (const v of [it("The meaning of life"), it("How to change your life", "habits"), it("Why we die"), it("Taking notes for life"), it("The book that took years of his life"), { title: "No verdict yet" }, it("")]) assert.ok(!L.tender(v), v.title);
 });
