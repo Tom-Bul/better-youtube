@@ -479,7 +479,12 @@ Then one more line: themes: topic, topic`;
   // LESSON, not this. Of 136 lessons it knows 93, and none of the songs among
   // 538 videos, most of them picked for names like a lesson's (2026-12-25).
   const SURE_LESSON = /\b((easy|beginner|first|free) (piano|guitar|keyboard|bass|drum) (lessons?|tutorials?|course)|(piano|guitar|bass|drum|violin|cello|ukulele|keyboard|duduk|music|vocal|singing|theory|production)( \w+)? (lessons?|tutorials?|(crash )?course|master ?class|basics)\b(?!\s*(-|$))|(music|guitar|harmony|jazz) theory\b(?! song)|(chords?|piano|guitar|keyboard|theory|production|songs) for (absolute |complete |total )?beginners|chord progressions?|(guitar|piano|beginner) chords|(major|minor|pentatonic) scales?|scales (&|and) modes|circle of (5ths|fifths)|(was|were) explained to me|(theory|harmony|modes|scales|chords|intervals|rhythms?) explained|(song|music|harmonic|chord|songwriting) analysis|analy[sz]e (music|lyrics|songs?|a song)|what makes this song|why this song (\w+ )?works|song breakdown|how to (play|read|learn) .*\b(piano|guitar|keyboard|sheet)|how to (compose|write (better|great|a (great|good) melody))|(learn|learning) (music|piano|guitar|chords|any song)|songwriting (formula|tips|lessons?|for|analysis)|for songwriters|(history|evolution|origins?) of (jazz|blues|rock|hip.?hop|techno)|(music|jazz|historical) documentary|sound like (franz liszt|liszt|beethoven|bach|mozart|chopin|debussy|rachmaninoff))/i;
-  const surelyLesson = (title) => SURE_LESSON.test(title || "");
+  // Bare names ("Circle of Fifths", "Chord Progression"), albums, mixes and
+  // remixes can still be music.
+  const surelyLesson = (title) =>
+    SURE_LESSON.test(title || "") &&
+    (title.trim().split(/\s+/).length > 3 || /\b(lessons?|tutorials?|course|basics|explained)\b/i.test(title)) &&
+    !/\b(mix|remix|album|mixtape|soundtrack|original score|feat|ft)\b/i.test(title);
   // A saved lesson that the page's category turned into music, as it should
   // be now: what Scout itself had called it, or music to ask Scout about once
   // more (its rules count as old). null: nothing to change.

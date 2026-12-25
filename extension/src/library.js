@@ -200,7 +200,9 @@
   // search and on a goal you pick, but Sprout never offers them by itself: not
   // among the picks and shelves, not beside a video, not in a swap (found
   // beside philosophy videos, 2026-12-25).
-  const TENDER = /\b(suicid|self[- ]?(harm|injur)|kill(ing|ed|s)? (my|your|him|her|them)sel|(takes?|taking|took|taken|ends?|ending|ended) (my|your|his|her|their) (own )?li(fe|ves)|anorexi|bulimi|eating disorder|samob[oó]j|samookalecz)/i;
+  // "Take your life to the next level" is not one of them, "took his own life"
+  // is.
+  const TENDER = /\b(suicid(?!e squad)|self[- ]?(harm|injur)|kill(ing|ed|s)? (my|your|him|her|them)sel|(take|takes|taking|took|taken) (my|your|his|her|their) own li(fe|ves)|end(s|ed|ing)? (my|your|his|her|their) (own )?li(fe|ves)|anore(xi|ksj)|bulimi|(eating|binge.eating) disorder|zaburze(nia|ń) odżywiania|samob[oó]j|samookalecz|odebra\S* sobie życie)/i;
   const tender = (it) => TENDER.test([it && it.title, ...((it && it.verdict && it.verdict.themes) || [])].join(" | "));
 
   // The videos goals are made of: score 6+, or raised by you. Never music.
