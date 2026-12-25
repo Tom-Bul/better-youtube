@@ -99,9 +99,16 @@ let memory = new Map();
 // to Fly"). An official video, a lyric video or an artist's own music channel
 // is a song whatever the title says.
 const lessonTitle = (v) => F.lesson(v.title) && !(Q.quickVerdict(null, v) || {}).music;
-const memoryLoaded = store.get(null).then((all) => {
+// Everything saved, read once at the start for all that needs it then. With
+// 30,000 videos one read takes seconds, and it used to be five in a row.
+let firstRead = store.get(null);
+let oldScores = false; // some are from an older version of the scoring
+const memoryLoaded = firstRead.then((all) => {
   const prefix = `s${SCORE_VERSION}:`;
-  for (const [k, v] of Object.entries(all)) if (k.startsWith(prefix)) memory.set(k.slice(prefix.length), v);
+  for (const [k, v] of Object.entries(all)) {
+    if (k.startsWith(prefix)) memory.set(k.slice(prefix.length), v);
+    else if (isScoreKey(k) && !isCurrentKey(k)) oldScores = true;
+  }
   // Lessons that were saved as music, because YouTube files them there.
   const back = {};
   for (const [k, rec] of Object.entries(all)) {
@@ -245,47 +252,59 @@ function rememberPage(id, page) {
 // it (+2) or liked it (+2), so what you actually choose outweighs what
 // YouTube happens to show. Every theme is kept and returned.
 async function themes() {
-  if (libCache.themes && !libCache.dirty) return { themes: libCache.themes };
   const items = await libraryItems();
-  const ranked = L.rankThemes(items);
-  if (libCache.live) libCache.themes = ranked;
-  return { themes: ranked };
+  if (!libCache.themes || !libCache.live) libCache.themes = L.rankThemes(items);
+  return { themes: libCache.themes };
 }
 
 // The home page's data: remembered videos joined with their score and
-// watch record. opts: see BYT_LIBRARY.query.
-// With tens of thousands of videos, reading all of storage for every
-// request took seconds, so the joined list is kept in memory and only
-// rebuilt after something in it changed (storage.onChanged tells us).
+// watch record. opts: see BYT_LIBRARY.query. The videos stay in memory, and
+// storage.onChanged says what's new in them. Reading them all again after
+// every new score took most of the time with thousands of videos.
 const MUSIC_KIND = "mk:"; // mk:<id>: the kind of music Scout named (see nameMusic)
-const libCache = { items: null, themes: null, dirty: true, live: false };
-{
-  const scorePrefix = `s${SCORE_VERSION}:`;
-  libCache.live = BYT_ACCOUNT.onChanged((changes) => {
-    for (const k of Object.keys(changes)) {
-      if (k.startsWith(L.LIB) || k.startsWith(L.WATCH) || k.startsWith(MUSIC_KIND) || k.startsWith(scorePrefix)) {
-        libCache.dirty = true;
-        libCache.themes = null;
-        return;
-      }
-    }
-  });
+const LIBRARY_PARTS = { rec: L.LIB, watch: L.WATCH, named: MUSIC_KIND, verdict: `s${SCORE_VERSION}:` };
+const libCache = { parts: null, made: new Map(), items: null, themes: null, live: false };
+function libraryChanged(key, value) {
+  for (const [part, prefix] of Object.entries(LIBRARY_PARTS)) {
+    if (!key.startsWith(prefix)) continue;
+    const id = key.slice(prefix.length);
+    if (value === undefined) libCache.parts[part].delete(id);
+    else libCache.parts[part].set(id, value);
+    libCache.made.delete(id);
+    libCache.items = libCache.themes = null;
+    return;
+  }
 }
+const libraryRead = (all) => {
+  libCache.parts = { rec: new Map(), watch: new Map(), named: new Map(), verdict: new Map() };
+  libCache.made.clear();
+  for (const [k, v] of Object.entries(all)) libraryChanged(k, v);
+};
+// What changes while the first read is under way comes after it.
+const libraryReady = firstRead.then(libraryRead);
+libCache.live = BYT_ACCOUNT.onChanged((changes) => {
+  const apply = () => Object.entries(changes).forEach(([k, c]) => libraryChanged(k, c.newValue));
+  if (libCache.parts) apply();
+  else libraryReady.then(apply, () => {});
+});
 async function libraryItems() {
   await libraryWrites;
-  if (libCache.live && libCache.items && !libCache.dirty) return libCache.items;
-  libCache.dirty = false; // changes from here on mark it again
-  const all = await store.get(null);
-  const items = [];
-  for (const [k, rec] of Object.entries(all)) {
-    if (!k.startsWith(L.LIB)) continue;
-    const verdict = F.capScore(all[cacheKey(rec.id)] || null);
-    const watch = all[L.watchKey(rec.id)] || null;
-    const named = all[MUSIC_KIND + rec.id];
-    items.push({ ...rec, verdict, watch, watchedFraction: L.watchedFraction(watch), ...(named && named.kind ? { musicKind: named.kind } : {}) });
+  await libraryReady.catch(() => {});
+  if (!libCache.live || !libCache.parts) libraryRead(await store.get(null));
+  const { rec, watch, named, verdict } = libCache.parts;
+  if (!libCache.items) {
+    libCache.items = [...rec].map(([id, r]) => {
+      let it = libCache.made.get(id);
+      if (!it) {
+        const w = watch.get(id) || null;
+        const music = named.get(id);
+        it = { ...r, verdict: F.capScore(verdict.get(id) || null), watch: w, watchedFraction: L.watchedFraction(w), ...(music && music.kind ? { musicKind: music.kind } : {}) };
+        libCache.made.set(id, it);
+      }
+      return it;
+    });
   }
-  if (libCache.live) libCache.items = items;
-  return items;
+  return libCache.items;
 }
 async function library(opts = {}) {
   return L.query([...(await libraryItems())], opts);
@@ -379,6 +398,11 @@ async function trimCache() {
   // most every 10 minutes, not on every request.
   if (Date.now() - lastTrim < 10 * 60 * 1000) return;
   lastTrim = Date.now();
+  // And only when there's something to forget.
+  await memoryLoaded;
+  await libraryReady;
+  if (!oldScores && memory.size <= CACHE_LIMIT && libCache.parts.rec.size <= CACHE_LIMIT) return;
+  oldScores = false;
   const all = await store.get(null);
   // Drop scores from older prompt versions, then the oldest beyond the limit.
   const stale = Object.keys(all).filter((k) => isScoreKey(k) && !isCurrentKey(k));
@@ -410,13 +434,12 @@ async function trimCache() {
 // Up to 10 of the viewer's latest corrections, balanced between keep and
 // junk, go into the prompt as examples.
 const MAX_EXAMPLES = 10;
-let correctionsMemo = null;
+let correctionsMemo = firstRead.then(correctionsIn).catch(() => (correctionsMemo = null) || []);
 async function recentCorrections() {
-  if (!correctionsMemo) correctionsMemo = loadCorrections();
+  if (!correctionsMemo) correctionsMemo = store.get(null).then(correctionsIn);
   return correctionsMemo;
 }
-async function loadCorrections() {
-  const all = await store.get(null);
+function correctionsIn(all) {
   const items = Object.keys(all)
     .filter((k) => k.startsWith("fb:"))
     .map((k) => all[k])
@@ -2444,9 +2467,9 @@ const keeps = (v) => !!v && (!!v.user || !!v.refined);
 
 // Your marks are also kept in "fb:" records. If a saved score lost one
 // (an older "Re-score" wiped them), it's put back from there.
-async function restoreMarks() {
+async function restoreMarks(read = store.get(null)) {
   await memoryLoaded;
-  const all = await store.get(null);
+  const all = await read;
   const back = {};
   for (const [k, fb] of Object.entries(all)) {
     if (!k.startsWith("fb:") || !fb || !fb.id) continue;
@@ -2476,7 +2499,7 @@ async function restoreMarks() {
   }
   return back;
 }
-const marksRestored = restoreMarks().catch((e) => console.warn("restore marks", e));
+const marksRestored = restoreMarks(firstRead).catch((e) => console.warn("restore marks", e));
 
 // ---------- Backup ----------
 // A copy of everything worth keeping (scores, your marks, the library,
@@ -2614,7 +2637,7 @@ async function makeBackup(reason) {
 // Decided once per storage: the background restarts many times a day, and
 // by the second start a wiped library already has a few new videos in it
 // (found by the 0.28.0 check: that overwrote a good backup.json).
-store.get(null).then((all) => {
+firstRead.then((all) => {
   if ("backupMainOk" in all) return;
   store.set({ backupMainOk: Object.keys(all).some((k) => k.startsWith(L.LIB)) });
 });
@@ -2867,3 +2890,7 @@ BYT_ACCOUNT.listen((msg, sender) => {
   }
   return undefined;
 });
+
+// Everyone who needed the first read has asked for it by now. It isn't kept:
+// that would be the whole library in memory a second time.
+firstRead = null;
