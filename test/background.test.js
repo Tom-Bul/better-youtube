@@ -1269,12 +1269,15 @@ test("saved lessons come back from music; songs and your own marks stay", async 
   const saved = song({ category: "Music", deep: true, refined: SAGE_MODEL, model: SAGE_MODEL, fast: "learn", fastScore: 7, fastQuality: "mid", fastModel: SCOUT, fastPv: 3 });
   const lib = (id, title) => ({ [`lib:${id}`]: { id, title, channel: "Teacher" } });
   const app = start({ local: {
+    "s6:d": { ...saved }, ...lib("d", "Band - What Makes You Beautiful (Official Video)"),
+    "s6:e": { ...saved }, "lib:e": { id: "e", title: "Learning to Fly", channel: "Band - Topic" },
     "s6:a": { ...saved }, ...lib("a", THEORY),
     "s6:b": { ...saved }, ...lib("b", "Flute for a quiet night"),
     "s6:c": { ...saved, user: "kind" }, ...lib("c", "My guitar lesson"),
   } });
   await until(() => app.local["s6:a"].kind === "learn");
   assert.deepStrictEqual([app.local["s6:a"].score, app.local["s6:b"].kind, app.local["s6:c"].kind], [7, "music", "music"]);
+  assert.deepStrictEqual([app.local["s6:d"].kind, app.local["s6:e"].kind], ["music", "music"]); // named like a lesson, but a song by its title or channel
 });
 
 test("a saved lesson the AIs then call music again stays music, also after a restart", async () => {
