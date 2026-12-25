@@ -398,6 +398,7 @@ test("a making-of that Scout calls fun counts as make", () => {
     "The Stunt Team Break Down the Bridge Sequence",
     "A Cinematographer on Lighting a Forest at Night",
     "How Some Game Was Made",
+    "How Some Film Was Shot on a Phone",
     "How a Small Crew Built a Harbour for Some Film",
   ]) assert.deepStrictEqual([now(title).kind, now(title).score], ["make", 7], title);
   for (const title of [
@@ -410,6 +411,7 @@ test("a making-of that Scout calls fun counts as make", () => {
     "The Making of Some Film | Official Featurette",
     "The Making of a Serial Killer",
     "How Some Rapper Was Shot in Some City",
+    "How a Cop Was Shot on Duty",
     "Lawyer Breaks Down a Scene From Some Film",
     "How Some Star Created the Biggest Scam of the Year",
     "How Some Singer Was Made Famous",
