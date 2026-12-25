@@ -197,6 +197,13 @@ test("the AI makes way while the Sprout switch glides, and carries on after it",
   const took = await asked;
   assert.ok(took >= 1400 && took < 2500, `${took} ms`);
   await until(() => app.calls.filter((c) => c === "model").length >= 2); // it starts over
+
+  // Reaching for the switch does the same, before the press.
+  const calls = app.calls.length;
+  await app.listener({ type: "makeWay" }, {});
+  await sleep(1000);
+  assert.strictEqual(app.calls.length, calls);
+  await until(() => app.calls.length > calls);
 });
 
 test("scores from another model show at once but are scored again", async () => {

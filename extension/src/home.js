@@ -1771,6 +1771,10 @@
             e.preventDefault();
             pressSwitch(e);
           },
+          // Ollama needs a moment to let go of the graphics chip, so the AI
+          // makes way when you reach for the switch, not only at the press
+          // (on Tom's Mac the glide stuttered with Scout or Sage at work).
+          onpointerenter: () => BYT_ACCOUNT.send({ type: "makeWay" }).catch(() => {}),
         },
         // A switch whose knob is the Sprout mark (Tom, 2026-12-24): off,
         // the knob sits left on a grey track; on, right on a green one. In

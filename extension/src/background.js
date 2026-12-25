@@ -646,12 +646,12 @@ function enqueue(task) {
 const SWITCH_REST_MS = 1500;
 let switchRest = 0; // until when
 let switchTimer = null;
+function makeWay() {
+  switchRest = Date.now() + SWITCH_REST_MS;
+  if (runningDeep) runningDeep.abort.abort(); // starts over afterwards
+}
 if (browser.storage.onChanged) {
-  browser.storage.onChanged.addListener((changes, area) => {
-    if (area !== "sync" || !changes.myHome) return;
-    switchRest = Date.now() + SWITCH_REST_MS;
-    if (runningDeep) runningDeep.abort.abort(); // starts over afterwards
-  });
+  browser.storage.onChanged.addListener((changes, area) => area === "sync" && changes.myHome && makeWay());
 }
 async function pump() {
   if (running) return;
@@ -2720,6 +2720,10 @@ BYT_ACCOUNT.listen((msg, sender) => {
   if (msg && msg.type === "classify") return classify(msg.videos || [], tabId);
   if (msg && msg.type === "pageError") {
     log({ type: "bug", where: msg.where, kind: msg.kind, message: msg.message, stack: msg.stack });
+    return Promise.resolve({ ok: true });
+  }
+  if (msg && msg.type === "makeWay") {
+    makeWay();
     return Promise.resolve({ ok: true });
   }
   if (msg && msg.type === "aiUp") return aiUp().then((up) => ({ up }));
