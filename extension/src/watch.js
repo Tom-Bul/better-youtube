@@ -91,75 +91,8 @@
     first = setTimeout(() => flush(false), FIRST_MS);
   }
 
-  // ---------- A picture that stays frozen ----------
-  // Tom, 2026-12-25: paused, another tab, back, play: the sound went on, the
-  // picture didn't, and skipping ahead didn't help, only a refresh. Zen and
-  // Firefox have reports of the same without Sprout. Once you're back from
-  // another tab, the first new picture ends the watch. When the sound runs on
-  // for a few seconds without one, the picture is taken off the page for a
-  // moment, which makes the browser set it up anew, and the numbers go to the
-  // log: they tell if pictures stopped being made or only being shown.
-  const FROZEN_S = 4;
-  const MOVING = 3; // new pictures; the last one can be drawn again by itself
-  const REDRAW_MS = 120;
-  let still = null; // { v, t, painted, decoded, presented, away, tries }
-  let hiddenAt = 0;
-  let awayMs = 0; // of the last time away, until a picture has moved since
-  const counts = (v) => ({ t: v.currentTime, painted: v.mozPaintedFrames, decoded: v.mozDecodedFrames, presented: v.mozPresentedFrames });
-  const onScreen = (v) => {
-    const r = v.getBoundingClientRect();
-    return r.width > 0 && r.bottom > 0 && r.top < window.innerHeight;
-  };
-  function watchPicture(e) {
-    const v = media();
-    if (awayMs && v && (!e || e.target === v) && v.mozPaintedFrames !== undefined) still = { v, tries: 0, ...counts(v) };
-  }
-  function checkPicture() {
-    const v = still && media();
-    if (!v) return;
-    const now = counts(v);
-    const said = { away: Math.round(awayMs / 1000), sound: +(now.t - still.t).toFixed(1), decoded: now.decoded - still.decoded, presented: now.presented - still.presented };
-    if (v === still.v && now.painted - still.painted >= MOVING) {
-      if (still.tries) BYT_ACCOUNT.send({ type: "frozenPicture", ...said, helped: true }).catch(() => {});
-      still = null;
-      awayMs = 0;
-      return;
-    }
-    // Only a picture that should be moving counts. Fewer pictures than before
-    // is another video in the same player; none at all is a browser set to
-    // keep that number to itself.
-    const ran = now.t - still.t;
-    if (v !== still.v || !now.painted || now.painted < still.painted || document.hidden || v.paused || v.seeking || inAd() || !onScreen(v) || ran < 0 || ran > 2 * FROZEN_S * v.playbackRate) {
-      still = { v, tries: v === still.v ? still.tries : 0, ...now };
-      return;
-    }
-    if (ran < FROZEN_S * v.playbackRate) return;
-    BYT_ACCOUNT.send({ type: "frozenPicture", ...said, helped: still.tries ? false : null }).catch(() => {});
-    if (still.tries) {
-      still = null; // it didn't help: leave the player alone
-      awayMs = 0;
-      return;
-    }
-    still = { v, tries: 1, ...now };
-    const display = v.style.getPropertyValue("display");
-    const priority = v.style.getPropertyPriority("display");
-    v.style.setProperty("display", "none");
-    // Unless YouTube has set one of its own meanwhile.
-    setTimeout(() => v.style.display === "none" && v.style.setProperty("display", display, priority), REDRAW_MS);
-  }
-
   document.addEventListener("timeupdate", onTime, true);
-  document.addEventListener("timeupdate", checkPicture, true);
-  document.addEventListener("play", watchPicture, true);
-  document.addEventListener(
-    "seeking",
-    (e) => {
-      if (current) current.lastTime = null;
-      // Seconds skipped are not seconds the sound ran on.
-      if (still && e.target === still.v) still = { ...still, ...counts(still.v) };
-    },
-    true
-  );
+  document.addEventListener("seeking", () => current && (current.lastTime = null), true);
   // Not on the first load: there the title is already this video's own.
   let arrived = false;
   document.addEventListener("yt-navigate-start", () => arrived && (before = shownTitle()));
@@ -167,14 +100,7 @@
     arrived = true;
     start();
   });
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      hiddenAt = Date.now();
-      return flush(false);
-    }
-    if (hiddenAt) awayMs = Date.now() - hiddenAt;
-    watchPicture();
-  });
+  document.addEventListener("visibilitychange", () => document.hidden && flush(false));
   window.addEventListener("pagehide", () => flush(true));
   start();
 })();

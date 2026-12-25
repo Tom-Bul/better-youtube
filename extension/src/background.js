@@ -2722,12 +2722,6 @@ BYT_ACCOUNT.listen((msg, sender) => {
     log({ type: "bug", where: msg.where, kind: msg.kind, message: msg.message, stack: msg.stack });
     return Promise.resolve({ ok: true });
   }
-  if (msg && msg.type === "frozenPicture") {
-    // What the AI was doing is part of it: it takes graphics memory too.
-    const { away, sound, decoded, presented, helped } = msg;
-    log({ type: "frozen-picture", away, sound, decoded, presented, helped, ai: running ? activity.task || activity.state || "busy" : "idle", idleMs: lastFastWork ? Date.now() - lastFastWork : null });
-    return Promise.resolve({ ok: true });
-  }
   if (msg && msg.type === "aiUp") return aiUp().then((up) => ({ up }));
   if (msg && msg.type === "status") return status();
   if (msg && msg.type === "clearCache") return rescoreAll();

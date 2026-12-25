@@ -1043,8 +1043,7 @@ html:is(.byt-myhome, .byt-watch) ytd-masthead #container {
 }
 /* On a video page the island is glass without the blur: as you scroll,
    the video plays on under it, and blurring a playing video on every frame
-   is heavy. (It may have to do with Tom's frozen picture, 2026-12-25; that
-   isn't proven.) A little more colour makes up for it. */
+   is heavy (2026-12-25). A little more colour makes up for it. */
 html.byt-watch ytd-masthead #container {
   background: rgba(14, 34, 24, 0.9);
   backdrop-filter: none;
