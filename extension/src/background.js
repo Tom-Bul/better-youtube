@@ -825,8 +825,12 @@ async function runNextDeep() {
   try {
     await deepCheck(item, abort.signal);
   } catch (e) {
-    if (abort.signal.aborted) deepQueue.set(item.video.id, item); // try again later
-    else log({ type: "error", kind: "full check", title: item.video.title, error: String(e.message || e) });
+    if (abort.signal.aborted) {
+      deepQueue.set(item.video.id, item); // try again later
+      // Stop the "checking" pulse: a full queue may forget this one, and then
+      // nothing else would.
+      notifyTab(item.tabId, { [item.video.id]: memory.get(item.video.id) || item.verdict });
+    } else log({ type: "error", kind: "full check", title: item.video.title, error: String(e.message || e) });
   } finally {
     runningDeep = null;
     running = false;
