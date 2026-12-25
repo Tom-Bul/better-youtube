@@ -33,7 +33,7 @@ function area(store) {
 }
 
 // slow: which step of the full check takes long ("page", "transcript", "model").
-function start({ changed = null, page = PAGE, local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, refuse = null, cardKind = {}, says = null, marked = null, plainFails = false, plainWaits = null, plainMisses = 0 } = {}) {
+function start({ changed = null, page = PAGE, local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, refuse = null, cardKind = {}, says = null, marked = null, plainFails = false, plainWaits = null, plainMisses = 0, words = "One\nTwo\nThree" } = {}) {
   const calls = [];
   const formats = [];
   const reviewOrder = [];
@@ -62,6 +62,10 @@ function start({ changed = null, page = PAGE, local = {}, sync = {}, slow, kind 
         const titles = body.messages[1].content.split("\n");
         const content = titles.map((l, i) => `v${i} ${(says && says[l.match(/"([^"]*)"/)[1]]) || "other"}`).join("\n");
         return { ok: true, json: async () => ({ message: { content } }) };
+      }
+      if (/Write three YouTube searches/.test(body.messages[0].content)) {
+        calls.push(`search-words:${body.model}`);
+        return { ok: true, json: async () => ({ message: { content: words } }) };
       }
       const deep = /full check of one video/.test(body.messages[0].content);
       if (body.model === "gemma4:e4b-it-qat") reviewOrder.push(body.messages[1].content.match(/v0: "([^"]*)"/)[1].toLowerCase());
@@ -115,7 +119,7 @@ function start({ changed = null, page = PAGE, local = {}, sync = {}, slow, kind 
       tabs: { sendMessage: async () => {} },
     },
   });
-  for (const f of ["account.js", "filter.js", "library.js", "quick.js", "musickind.js", "background.js"]) {
+  for (const f of ["account.js", "filter.js", "library.js", "quick.js", "musickind.js", "deeper.js", "background.js"]) {
     vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
   }
   const send = (type, ...videos) => listener({ type, videos }, { tab: { id: 1 } });
@@ -1000,7 +1004,7 @@ test("Sage's junk checks come before Scout's idle jobs, all in a row", async () 
   await until(() => app.local["s6:old"].pv === 3);
   const cards = app.calls.filter((c) => /^card:/.test(c)).slice(0, 3);
   assert.deepStrictEqual(cards, [`card:${SAGE}`, `card:${SAGE}`, `card:${SCOUT}`]);
-  assert.strictEqual(app.local["s6:j1"].kind, "think");
+  assert.notStrictEqual(app.local["s6:j1"].kind, "junk"); // think, or learn once Sage's full look is done too
 });
 
 // What the AI called fun before the rules for essays about films, games and
@@ -1331,6 +1335,7 @@ test("a sure lesson that Sage takes for music keeps Scout's call, never a 9; a s
 test("a full library forgets the videos seen longest ago, never ones you opened or marked", async () => {
   const local = {};
   for (let i = 0; i < 30010; i++) local[`lib:v${i}`] = { id: `v${i}`, title: `T ${i}`, lastSeen: i + 1 };
+  for (const id of ["v9", "v10"]) local[`go:${id}`] = { words: ["a"], light: false };
   local["watch:v0"] = { id: "v0", seconds: 60 };
   local["fb:v1"] = { id: "v1", vote: "up" };
   local["s6:v2"] = { score: 8, kind: "learn", quality: "high", pv: 3, user: "up", t: 1 };
@@ -1338,4 +1343,69 @@ test("a full library forgets the videos seen longest ago, never ones you opened 
   await app.send("classify", video("new"));
   await until(() => !local["lib:v9"]);
   assert.deepStrictEqual(["v0", "v1", "v2", "v3", "v9", "v10", "v30009"].map((id) => !!local[`lib:${id}`]), [true, true, true, false, false, true, true]);
+  assert.ok(!local["go:v9"] && local["go:v10"]);
+});
+
+const watching = (verdict = {}, title = "Thing r") => {
+  const local = toReview();
+  Object.assign(local["s6:r"], { refined: SAGE_MODEL, model: SAGE_MODEL, fastPv: 3, ...verdict });
+  local["lib:r"].title = title;
+  return local;
+};
+const withSage = { sync: { reviewOn: true }, tags: [{ name: SAGE_MODEL, size: 6.1 * GB }] };
+test("Sage writes search words once for the video you have open, and nobody asks YouTube", async () => {
+  const local = watching();
+  const app = start({ local, ...withSage });
+  await sleep(40);
+  assert.ok(!app.calls.some((c) => c.startsWith("search-words"))); // not by itself
+  assert.strictEqual((await app.listener({ type: "deeperWords", id: "r" }, { tab: { id: 1 } })).coming, true);
+  await until(() => local["go:r"]);
+  assert.deepStrictEqual([...local["go:r"].words], ["One", "Two", "Three"]);
+  const again = await app.listener({ type: "deeperWords", id: "r" }, { tab: { id: 1 } });
+  assert.deepStrictEqual([...again.words], ["One", "Two", "Three"]);
+  assert.deepStrictEqual(app.calls.filter((c) => c.startsWith("search-words")), [`search-words:${SAGE_MODEL}`]);
+  assert.deepStrictEqual(app.toYouTube, []);
+});
+test("a video that turned out fun gets new search words, two of them", async () => {
+  const local = watching({ kind: "light", score: 4 });
+  local["go:r"] = { words: ["Old"], light: false };
+  const app = start({ local, ...withSage });
+  assert.strictEqual((await app.listener({ type: "deeperWords", id: "r" }, { tab: { id: 1 } })).coming, true);
+  await until(() => local["go:r"].light);
+  assert.deepStrictEqual([...local["go:r"].words], ["One", "Two"]);
+});
+test("no search words for music, heavy subjects or without Sage", async () => {
+  const ask = async (local, more = withSage) => {
+    const app = start({ local, ...more });
+    const answer = await app.listener({ type: "deeperWords", id: "r" }, { tab: { id: 1 } });
+    await sleep(40);
+    assert.ok(!app.calls.some((c) => c.startsWith("search-words")));
+    return JSON.stringify(answer);
+  };
+  assert.strictEqual(await ask(watching({ music: true, kind: "music" })), '{"words":null}');
+  assert.strictEqual(await ask(watching({}, "Why Suicide Isn't the Answer")), '{"words":null}');
+  assert.strictEqual(await ask(watching(), { sync: { reviewOn: false } }), '{"words":null}');
+  assert.strictEqual(await ask(watching(), { sync: { reviewOn: true }, tags: [] }), '{"words":null}');
+});
+test("an answer without search words isn't asked for again", async () => {
+  const local = watching();
+  const app = start({ local, ...withSage, words: "" });
+  await app.listener({ type: "deeperWords", id: "r" }, { tab: { id: 1 } });
+  await until(() => app.calls.some((c) => c.startsWith("search-words")));
+  await sleep(40);
+  assert.strictEqual(JSON.stringify(await app.listener({ type: "deeperWords", id: "r" }, { tab: { id: 1 } })), '{"words":null}');
+});
+test("while you look at Go deeper its search words go before Sage's junk checks", async () => {
+  const junk = { score: 0, kind: "junk", quality: "low", pv: 3, model: SCOUT, goals: ["history"], deep: true, t: 1 };
+  const ids = ["j1", "j2", "j3", "j4", "j5"];
+  const order = async (now) => {
+    const local = { ...watching(), ...Object.fromEntries(ids.map((id) => [`s6:${id}`, { ...junk }])) };
+    const app = start({ local, ...withSage, kind: "learn:mid", cardKind: { [SAGE_MODEL]: "think:mid" } });
+    await Promise.all([app.send("lookup", ...ids.map((id) => video(id))), app.listener({ type: "deeperWords", id: "r", now }, { tab: { id: 1 } })]);
+    await until(() => local["go:r"] && ids.every((id) => local[`s6:${id}`].kind !== "junk")); // think, or learn once Sage's full look is done too
+    return app.calls.filter((c) => c.endsWith(`:${SAGE_MODEL}`)).slice(0, 6).indexOf(`search-words:${SAGE_MODEL}`);
+  };
+  const [pressed, not] = [await order(true), await order(false)];
+  assert.ok(pressed <= 1, `asked for at once, came ${pressed}`); // one check may have started already
+  assert.strictEqual(not, 5);
 });

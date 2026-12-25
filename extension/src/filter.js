@@ -440,12 +440,23 @@ Then one more line: themes: topic, topic`;
     const words = `${(Array.isArray(v.themes) ? v.themes : []).join(", ")} | ${title || ""}`;
     return (goal === "games" || goal === "entertainment" || ABOUT_FICTION.test(words)) && (PLAIN_TALK.test(words) || PATCH_TALK.test(words));
   }
+  // Scout calls most making-of videos fun, because the title names a film or a
+  // game, while the prompt says that's make. So a title that clearly says it
+  // shows how the thing was made counts as make. Never the ones about
+  // reactions, reviews, moments, gossip or a story's own world ("How a Dragon
+  // Is Created"). "Behind the scenes" alone isn't enough: that moved 55 promos,
+  // music videos, weddings and vlogs of 84 fun videos, so it needs a word for
+  // the craft next to it.
+  const MAKING_OF = /\b(making[- ]of\b(?! (my|our|his|her) )|behind[- ]the[- ]scenes\b.*\b(practical|visual|special|effects|vfx|stunts?|sets|designing|documentary|filming (on|the|a))|(practical|visual|special|effects|vfx|stunts?|sets|designing|documentary|filming (on|the|a))\b.*\bbehind[- ]the[- ]scenes|look(s|ed)? like behind[- ]the[- ]scenes|directing\b.*\bbehind[- ]the[- ]scenes|breaks? down ([\w'’]+ ){1,6}(scene|shot|sequence)|(?<!your )cinematographer|how .{2,60}\b(was|were) (made(?! (to|fun|up|into|king|queen|famous|rich)\b)|filmed|animated|designed|developed|shot (on|with|using|entirely|for real|in (one|a single|imax|space|secret)))\b|how .{2,60}\b(filmed|shot|animated)\b.{0,60}\b(scenes?|sequence|using|with|look like|in (one|a single|imax))\b|how .{2,60}\b(built|rebuilt|designed|created|composed)\b.{0,60}\b(for|sets?|scenes?|scores?|soundtracks?|costumes?|worlds?|effects|vfx|sounds? of)\b)/i;
+  const NOT_MAKING = /\b(scams?|chaos|exposed|crying|kardashians?|dance practice|vlogs?|weddings?|photo ?shoots?|mv|music video|concert|album|commercial|advert|ad|drama|secrets|facts|can't|can’t|cannot|featurettes?|sneak peek|official .*clip|day in (my|the) life|week in my life|react(s|ions?|ing)?|reviews?|ranked|ranking|trailer|teaser|bloopers?|funny|moments|deleted|gossip|easter eggs?|ending|spoilers?|theory|theories|recap|parody|tier list|prank|challenge|lore|would(n't|'ve)?|race|races|murderer|sh[*i]t ?show|(lawyer|doctor|surgeon|seal|expert|therapist|psychologist|cop|detective|agent|veteran|soldier|historian|scientist|pilot|coach)s? breaks? down|making of (an? )?(serial |mass )?(killer|murderer|monster|champion|legend|dictator|terrorist|billionaire|superstar|star|icon|king|nation)|shot (dead|himself|herself|down))\b/i;
+  const makingOf = (title) => MAKING_OF.test(title || "") && !NOT_MAKING.test(title || "");
   const artSettled = (v) => (v.art || 0) >= ART_RULES;
   // Every new verdict goes through here once, with the video's title. sure:
   // Sage was asked about just this, so the words for plain talk don't count.
   function judged(v, title, sure = false) {
     if (!v || v.user || v.music) return capScore(v);
     v = { ...modern(v), art: ART_RULES };
+    if (v.kind === "light" && makingOf(title)) v = { ...v, kind: "make", score: KINDS.make.scores[Math.max(0, QUALITIES.indexOf(v.quality || "mid"))] };
     return capScore(!sure && plainTalk(v, title) ? asFun(v) : v);
   }
 
@@ -669,6 +680,7 @@ Then one more line: themes: topic, topic`;
     capScore,
     judged,
     artSettled,
+    makingOf,
     ART_RULES,
     ART_SAGE,
     maybeEssay,

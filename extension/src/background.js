@@ -1,4 +1,4 @@
-/* global BYT_ACCOUNT, BYT_FILTER, BYT_QUICK, BYT_LIBRARY, BYT_MUSICKIND, browser */
+/* global BYT_ACCOUNT, BYT_FILTER, BYT_QUICK, BYT_LIBRARY, BYT_MUSICKIND, BYT_DEEPER, browser */
 // Talks to Ollama on this computer. Content scripts send batches of videos,
 // we answer with a score for each, and remember scores so a video is only
 // ever rated once.
@@ -9,6 +9,7 @@ const F = BYT_FILTER;
 const store = BYT_ACCOUNT.store;
 const L = BYT_LIBRARY;
 const MK = BYT_MUSICKIND;
+const D = BYT_DEEPER;
 const BATCH = 12;
 const TIMEOUT_MS = 90000;
 // Room for the home page's library: about 30,000 videos, a few MB.
@@ -396,7 +397,7 @@ async function trimCache() {
     seen.sort((a, b) => (all[a].lastSeen || 0) - (all[b].lastSeen || 0));
     const yours = (id) => all[L.watchKey(id)] || all[`fb:${id}`] || (all[cacheKey(id)] || {}).user;
     const old = seen.slice(0, seen.length - CACHE_LIMIT).filter((k) => !yours(k.slice(L.LIB.length)));
-    await store.remove(old);
+    await store.remove([...old, ...old.map((k) => WORDS + k.slice(L.LIB.length))]);
   }
   const keys = Object.keys(all).filter((k) => k.startsWith(`s${SCORE_VERSION}:`) && !(all[k] && (all[k].user || all[k].refined)));
   if (keys.length <= CACHE_LIMIT) return;
@@ -462,7 +463,7 @@ let activity = { state: "idle", since: Date.now() };
 function setActivity(next) {
   activity = { ...next, since: Date.now() };
 }
-const TASK_NAMES = { "scout-vote": "second vote", "art-look": "fun once more", "essay-look": "maybe an essay", "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", "junk-check": "junk check", goals: "goals", "music-kinds": "kinds of music", "second-opinion": "score", neutral: "shared score", "junk-twice": "score" };
+const TASK_NAMES = { "scout-vote": "second vote", "art-look": "fun once more", "essay-look": "maybe an essay", "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", "junk-check": "junk check", goals: "goals", "music-kinds": "kinds of music", "search-words": "search words", "second-opinion": "score", neutral: "shared score", "junk-twice": "score" };
 
 async function askOllama(videos, model, opts = {}) {
   try {
@@ -529,6 +530,7 @@ async function scoreNew(batch, model, opts, tabId) {
 async function askOllamaOnce(videos, model, opts = {}) {
   // Kinds of music: a missed line isn't worth a second request, and says
   // nothing about how the model answers the scoring prompt.
+  if (opts.words) return askOllamaRaw(videos, model, { ...opts, partialOk: true });
   if (opts.music) return askOllamaRaw(videos, model, { ...opts, json: (lineMisses.get(model) || 0) >= LINE_MISSES_ALLOWED, partialOk: true });
   const json = !!opts.json || (lineMisses.get(model) || 0) >= LINE_MISSES_ALLOWED;
   const verdicts = await askOllamaRaw(videos, model, { ...opts, json, partialOk: !json });
@@ -565,7 +567,9 @@ async function askOllamaRaw(videos, model, opts = {}) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
-        opts.music
+        opts.words
+          ? D.buildRequest(videos[0], model, opts.light)
+          : opts.music
           ? MK.buildRequest(videos, model, { json: opts.json })
           : F.buildRequest(videos, model, opts.neutral ? [] : await recentCorrections(), { deep: opts.deep, images: opts.images, keepAlive: opts.keepAlive, json: opts.json })
       ),
@@ -576,7 +580,7 @@ async function askOllamaRaw(videos, model, opts = {}) {
       throw new Error(`Ollama answered ${res.status} ${detail}`);
     }
     const body = await res.json();
-    const verdicts = (opts.music ? MK : F).parseResponse(videos, body);
+    const verdicts = opts.words ? D.parseResponse(videos, body, opts.light) : (opts.music ? MK : F).parseResponse(videos, body);
     const raw = String((body.message && body.message.content) || "");
     log({
       type: Object.keys(verdicts).length ? kind : "unreadable",
@@ -1627,7 +1631,11 @@ async function runNextReview() {
       reviewStarting = false;
     }
   };
-  await sage(nextJunkCheck);
+  // Except while you look at "Go deeper": one short answer you wait for.
+  if (wordsNow) await sage(nextWords);
+  if (!item) await sage(nextJunkCheck);
+  // Search words for the video you have open: later they'd be too late.
+  if (!item && wordsWanted.size) await sage(nextWords);
   if (!item && (await scoutsIdleJobs())) return; // ran one; pump comes back here
   // Sage no longer needs a video page for each look (see deepCheck), so it
   // keeps working after the day's pages are used up.
@@ -1651,7 +1659,7 @@ async function runNextReview() {
   runningDeep = { abort, item };
   let rest = REVIEW_REST_MS;
   try {
-    await (item.card ? junkCheck : item.art ? sagesArtLook : item.essay ? essayLook : deepCheck)({ ...item, review }, abort.signal);
+    await (item.words ? writeWords : item.card ? junkCheck : item.art ? sagesArtLook : item.essay ? essayLook : deepCheck)({ ...item, review }, abort.signal);
     reviewsDone++;
   } catch (e) {
     if (abort.signal.aborted) {
@@ -1660,7 +1668,7 @@ async function runNextReview() {
       if (NO_ROOM.test(String(e.message || e))) {
         sageRestsUntil = Date.now() + SAGE_REST_MS;
         notifyTab(null, { [item.video.id]: item.verdict });
-      } else (item.art ? artSkip : item.essay ? essaySkip : reviewSkip).add(item.video.id);
+      } else (item.words ? wordsSkip : item.art ? artSkip : item.essay ? essaySkip : reviewSkip).add(item.video.id);
       log({ type: "error", kind: "review", title: item.video.title, error: String(e.message || e) });
       rest = 60000; // e.g. Ollama gone or out of memory: try again in a minute
     }
@@ -2069,6 +2077,60 @@ async function essayLook({ video, review }, signal) {
   log({ type: "essay-look", id: video.id, model: review.model, moved });
 }
 
+// ---------- Go deeper: search words ----------
+// The searches beside a video (deeper.js). Sage writes them once per video,
+// after you've had it open for a while (home.js asks), and they're kept in a
+// record of their own (go:<id>). Nothing is searched by itself: the page
+// shows them as buttons that open a normal search. Scout doesn't write them:
+// it often missed the subject (2026-12-25). Without Sage the page joins two
+// of the video's themes instead.
+const WORDS = "go:";
+const wordsWanted = new Set(); // videos you have open, latest last
+let wordsNow = false; // you pressed "Go deeper" and see the panel
+const wordsSkip = new Set(); // no answer: not again until the browser restarts
+const deeperOk = (rec, v) => !!rec && !!rec.title && !!v && !v.music && v.kind !== "music" && !L.tender({ ...rec, verdict: v });
+// { words } when there are any, else whether Sage is going to write some.
+async function deeperWords(id, now) {
+  if (!id) return { words: null };
+  await memoryLoaded;
+  const saved = await store.get([L.libKey(id), WORDS + id]);
+  const verdict = memory.get(id);
+  const known = saved[WORDS + id];
+  if (!deeperOk(saved[L.libKey(id)], verdict)) return { words: null };
+  if (known && known.light === D.isLight(verdict)) return { words: known.words };
+  const review = await getReview();
+  if (wordsSkip.has(id) || !review.on || Date.now() < sageRestsUntil || review.model === (await getModel()) || !(await reviewModelInstalled(review.model))) return { words: null };
+  wordsWanted.delete(id);
+  wordsWanted.add(id);
+  while (wordsWanted.size > 3) wordsWanted.delete(wordsWanted.values().next().value);
+  if (now) wordsNow = true;
+  pump();
+  return { words: null, coming: true };
+}
+async function nextWords() {
+  wordsNow = false; // the page asks again every few seconds while it waits
+  for (const id of [...wordsWanted].reverse()) {
+    const verdict = memory.get(id);
+    const saved = await store.get([L.libKey(id), WORDS + id]);
+    const rec = saved[L.libKey(id)];
+    const known = saved[WORDS + id];
+    if (deeperOk(rec, verdict) && !wordsSkip.has(id) && !(known && known.light === D.isLight(verdict))) {
+      return { video: { id, title: rec.title, channel: rec.channel, themes: verdict.themes || [] }, verdict, tabId: null, words: true };
+    }
+    wordsWanted.delete(id);
+  }
+  return null;
+}
+async function writeWords({ video, verdict, review }, signal) {
+  const light = D.isLight(verdict);
+  const a = (await askOllama([video], review.model, { kind: "search-words", words: true, light, keepAlive: "10m", signal }))[video.id];
+  if (signal.aborted) throw new Error("cancelled");
+  const words = ((a && a.searches) || []).filter((w) => !L.tender({ title: w }));
+  if (!words.length) throw new Error("no search words in the answer");
+  await store.set({ [WORDS + video.id]: { words, light, model: review.model, t: Date.now() } });
+  wordsWanted.delete(video.id);
+}
+
 // ---------- Kinds of music ----------
 // The music page sorts songs into kinds (Tom, 2026-12-23) by quick rules
 // on the title and channel (musickind.js). Scout names what the rules
@@ -2437,7 +2499,7 @@ const backupFiles = (label, day) => {
   };
 };
 const BACKUP_EVERY_MS = 12 * 3600 * 1000;
-const keepInBackup = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k === "share" || k === "shareSent" || /^(lib|watch|fb|block|mk|ch\d+):/.test(k);
+const keepInBackup = (k) => k.startsWith(`s${SCORE_VERSION}:`) || k === "share" || k === "shareSent" || /^(lib|watch|fb|block|mk|go|ch\d+):/.test(k);
 let installInfo = { temporary: false, reason: null };
 if (browser.runtime.onInstalled) {
   browser.runtime.onInstalled.addListener((d) => {
@@ -2752,6 +2814,7 @@ BYT_ACCOUNT.listen((msg, sender) => {
   if (msg && msg.type === "watch") return rememberWatch(msg.report);
   if (msg && msg.type === "watchVerdict") return watchVerdict(msg.id, msg.score);
   if (msg && msg.type === "library") return library(msg);
+  if (msg && msg.type === "deeperWords") return deeperWords(msg.id, msg.now);
   if (msg && msg.type === "themes") return themes();
   if (msg && msg.type === "classify") return classify(msg.videos || [], tabId);
   if (msg && msg.type === "pageError") {

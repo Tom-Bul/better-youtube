@@ -387,3 +387,41 @@ test("surely a lesson: not a song that's only named like one", () => {
   for (const t of ["As Much MUSIC THEORY As I Can Teach In 1 hour", 'What Makes This Song Great? "More Than a Feeling" BOSTON', "Amazing Grace Easy Piano Tutorial", "Duduk Lesson 1- How to Prepare the Duduk to Play", "How I wish HARMONY was explained to me as a student"]) assert.ok(F.lesson(t) && F.surelyLesson(t), t);
   for (const t of ["What Makes You Beautiful", "Learning to Fly", "How to Save a Life", "Story of My Life", "Breakdown", "Crash Course in Brain Surgery", "Lesson Learned", "Piano Lesson - Michael Nyman", "Swimming Lessons", "This Song Is About You", "The Music Theory Song", "Tutorial", "4 Chords", "How to Write a Love Song", "Circle of Fifths", "Chord Progression", "Graham Nash - Songs For Beginners (Full Album)"]) assert.ok(!F.surelyLesson(t), t);
 });
+
+test("a making-of that Scout calls fun counts as make", () => {
+  const now = (title, more = {}) => F.judged({ kind: "light", quality: "mid", score: 4, goals: ["filmmaking"], pv: 3, ...more }, title);
+  for (const title of [
+    "The Making of Some Game",
+    "Some Film: Part Two | Stunts and Practical Effects | Behind the Scenes",
+    "What Some Films Look Like Behind the Scenes",
+    "Some Actor Breaks Down Some Film's Opening Scene",
+    "The Stunt Team Break Down the Bridge Sequence",
+    "A Cinematographer on Lighting a Forest at Night",
+    "How Some Game Was Made",
+    "How a Small Crew Built a Harbour for Some Film",
+  ]) assert.deepStrictEqual([now(title).kind, now(title).score], ["make", 7], title);
+  for (const title of [
+    "We React to the Making of Some Game",
+    "Behind the Scenes: Funny Moments",
+    // Alone it's mostly promo, music videos and vlogs.
+    "Some Film: Part Two | Behind the Scenes",
+    "Some Singer - Some Song (Behind The Scenes)",
+    "Our Wedding Day Vlog | Behind the Scenes",
+    "The Making of Some Film | Official Featurette",
+    "The Making of a Serial Killer",
+    "How Some Rapper Was Shot in Some City",
+    "Lawyer Breaks Down a Scene From Some Film",
+    "How Some Star Created the Biggest Scam of the Year",
+    "How Some Singer Was Made Famous",
+    "The Making of Our Garden Shed",
+    "How a Dragon Is Created",
+    "How the Old Kingdom Was Built | Lore",
+    "How the Sequel Would've Been Made in My World",
+    "How the Player Was Shot Down",
+    "Some Film Review",
+    "Building the Biggest Tower in Some Game",
+  ]) assert.strictEqual(now(title).kind, "light", title);
+  // Only fun: junk stays junk, and your own marks stay yours.
+  assert.strictEqual(now("The Making of Some Game", { kind: "junk", score: 1 }).kind, "junk");
+  assert.strictEqual(now("The Making of Some Game", { user: "kind" }).kind, "light");
+});
