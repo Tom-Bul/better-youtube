@@ -102,3 +102,9 @@ test("a goal counts its good videos: 6 and up or raised by you, never music, jun
   const [history] = L.rankThemes([item("a"), item("b", { score: 8, user: "down" }), item("c", { score: 4 }), item("d", { user: "hide" })]);
   assert.strictEqual(history.videos, 2);
 });
+
+test("videos on suicide and the like are never offered by Sprout itself", () => {
+  const it = (title, ...themes) => ({ title, verdict: { score: 9, kind: "think", themes } });
+  for (const v of [it("The Philosophy of Suicide"), it("A lecture on death", "suicide", "ethics"), it("Self-harm, explained"), it("Living with anorexia"), it("Samobójstwo w filozofii")]) assert.ok(L.tender(v), v.title);
+  for (const v of [it("The meaning of life"), it("How to change your life", "habits"), it("Why we die"), it("Taking notes for life"), { title: "No verdict yet" }, it("")]) assert.ok(!L.tender(v), v.title);
+});

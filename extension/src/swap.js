@@ -13,7 +13,7 @@
 // yet, so it fills up from everyone's list, as saved on this computer
 // ({type:"sharedVideos"}, only once you've joined), and then from your
 // own 6s. Nothing about the page is sent anywhere.
-/* global BYT_ACCOUNT, browser, BYT, BYT_UI */
+/* global BYT_ACCOUNT, BYT_LIBRARY, browser, BYT, BYT_UI */
 (function () {
   if (globalThis.BYT_SWAP) return;
   const POOL_EVERY_MS = 5 * 60 * 1000;
@@ -38,7 +38,7 @@
   const gaps = () => [...document.querySelectorAll(FILTERED)].filter((c) => !c.dataset.bytSwapped && !c.closest("ytd-search"));
 
   const fine = (it) =>
-    it && it.id && it.title && it.verdict && !it.verdict.music && it.verdict.kind !== "music" && it.verdict.kind !== "junk" && !(it.verdict.user === "hide" || it.verdict.user === "junk");
+    it && it.id && it.title && it.verdict && !BYT_LIBRARY.tender(it) && !it.verdict.music && it.verdict.kind !== "music" && it.verdict.kind !== "junk" && !(it.verdict.user === "hide" || it.verdict.user === "junk");
   const scoreOf = (it) => (it.verdict && it.verdict.score) || 0;
   const ask = (msg) =>
     BYT_ACCOUNT.send(msg)

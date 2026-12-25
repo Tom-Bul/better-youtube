@@ -594,10 +594,12 @@
     // The same for what you picked: each of its videos is there, once.
     const whole = !!(musicOnly() ? state.mkind || state.artist : state.goal);
     const open = whole || everyoneOn();
-    const fresh = list.filter((it) => !used.has(it.id));
+    // A row of examples leaves out what Sprout shouldn't bring up by itself.
+    const offer = open ? list : list.filter((it) => !BYT_LIBRARY.tender(it));
+    const fresh = offer.filter((it) => !used.has(it.id));
     let row = open ? fresh.slice(0, PAGE) : spread(fresh, 8);
-    if (open && !row.length) return null;
-    if (!open && row.length < Math.min(4, list.length)) row = spread(list, 8);
+    if (!open && row.length < Math.min(4, offer.length)) row = spread(offer, 8);
+    if (!row.length) return null;
     for (const it of row) used.add(it.id);
     return h(
       "section",
@@ -998,7 +1000,7 @@
     return !v.quick && !v.rule && score(it) >= 8;
   };
   function drawPicks() {
-    const ok = (it) => onHomeView(it) && onPick(it);
+    const ok = (it) => onHomeView(it) && onPick(it) && !BYT_LIBRARY.tender(it);
     const key = `${state.source}|${state.goal}|${state.sub}|${state.artist}|${state.mkind}|${state.since}|${byShown()}|${settings.musicMode}`;
     if (drawn && drawn.key === key) {
       const kept = drawn.ids.map((id) => items.find((it) => it.id === id)).filter((it) => it && ok(it));
@@ -2267,7 +2269,7 @@
     const goal = here ? goalsOf(here)[0] || themesOf(here)[0] : "";
     const near = (it) => (goal && (goalsOf(it).includes(goal) || themesOf(it).includes(goal)) ? 1 : 0);
     const list = mine.items
-      .filter((it) => it.id !== watchId() && !hiddenByYou(it) && musicOk(it) && kind(it) !== "junk" && !isMusic(it) && score(it) >= 7 && !isWatched(it))
+      .filter((it) => it.id !== watchId() && !BYT_LIBRARY.tender(it) && !hiddenByYou(it) && musicOk(it) && kind(it) !== "junk" && !isMusic(it) && score(it) >= 7 && !isWatched(it))
       .sort((a, b) => near(b) - near(a) || score(b) - score(a) || (b.lastSeen || 0) - (a.lastSeen || 0))
       .slice(0, 20);
     box = h(

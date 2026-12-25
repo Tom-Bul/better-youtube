@@ -195,6 +195,14 @@
     return { items: out, total };
   }
 
+  // Subjects that can hurt when they turn up unasked: suicide, self-harm,
+  // eating disorders. Such videos keep their score and stay in the library, in
+  // search and on a goal you pick, but Sprout never offers them by itself: not
+  // among the picks and shelves, not beside a video, not in a swap (found
+  // beside philosophy videos, 2026-12-25).
+  const TENDER = /\b(suicid|self[- ]?(harm|injur)|kill(ing|ed|s)? (my|your|him|her|them)sel|(tak|end)(e|ing) (my|your|his|her|their) (own )?life|anorexi|bulimi|eating disorder|samob[oó]j|samookalecz)/i;
+  const tender = (it) => TENDER.test([it && it.title, ...((it && it.verdict && it.verdict.themes) || [])].join(" | "));
+
   // The videos goals are made of: score 6+, or raised by you. Never music.
   function isGood(v) {
     if (!v || v.music || v.kind === "music" || v.kind === "junk" || v.user === "junk" || v.user === "hide") return false;
@@ -241,7 +249,7 @@
   }
 
   const api = {
-    rankThemes, isGood,
+    rankThemes, isGood, tender,
     LIB, WATCH, libKey, watchKey, whereFromPath, publicPlace, seconds, parseViews, parseAge,
     mergeSeen, lastShown, mergeWatch, isWatched, isAbandoned, watchedFraction, query, day,
   };
