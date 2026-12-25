@@ -271,7 +271,7 @@
       const e = add(top, goal, w, i.id);
       for (const t of themes) if (t !== goal) add(e.subMap, t, w, i.id);
     }
-    const sort = (list) => list.sort((a, b) => b.weight - a.weight || b.videos - a.videos);
+    const sort = (list) => list.sort((a, b) => b.weight - a.weight || b.videos - a.videos || a.theme.localeCompare(b.theme));
     return sort(
       [...top.values()].map(({ subMap, ...e }) => ({
         ...e,
