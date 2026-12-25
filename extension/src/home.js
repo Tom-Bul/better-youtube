@@ -1539,17 +1539,18 @@
   function islandNav() {
     const start = document.querySelector("ytd-masthead #start");
     let nav = document.getElementById(ISLAND_ID);
-    if (!start || !(document.getElementById(ROOT_ID) || onWatch())) {
+    const away = onWatch() || onResults();
+    if (!start || !(document.getElementById(ROOT_ID) || away)) {
       if (nav) nav.remove();
       return;
     }
-    // On a video page none of them is where you are.
-    const where = onWatch() ? "" : state.view === "library" ? "library" : state.source === "everyone" && shareOk ? "everyone" : "mine";
+    // On a video or in search none of them is where you are.
+    const where = away ? "" : state.view === "library" ? "library" : state.source === "everyone" && shareOk ? "everyone" : "mine";
     const btn = (key, label, paths, onclick) => {
       const b = h("button", { type: "button", className: `byt-home-tab${where === key ? " on" : ""}`, "aria-pressed": String(where === key), title: label, onclick }, icon(paths), h("span", null, label));
       return b;
     };
-    // On a video the first tab is the way home: back to your Sprout page
+    // On a video (and in search) the first tab is the way home: back to your Sprout page
     // as you left it, with its word at every width (Tom, 2026-12-24: the
     // Sprout button is now only the switch between the two looks).
     const home = () => go(state.source === "everyone" && shareOk ? "everyone" : "mine", "home");
@@ -1559,7 +1560,7 @@
       b.title = "Back to your Sprout page";
       return b;
     };
-    const items = onWatch()
+    const items = away
       ? [
           homeTab(),
           ...(shareOk ? [btn("everyone", "Everyone", PEOPLE, () => go("everyone", "home"))] : []),
@@ -1637,7 +1638,7 @@
   let madeDark = false; // Sprout switched the dark theme on in this page
   function darkText() {
     const root = document.documentElement;
-    const ours = root.classList.contains("byt-myhome") || root.classList.contains("byt-watch");
+    const ours = root.matches(".byt-myhome, .byt-watch, .byt-results");
     if (ours && !root.hasAttribute("dark")) {
       root.setAttribute("dark", "");
       root.setAttribute("data-byt-dark", "");
@@ -1703,6 +1704,7 @@
   }
 
   function render() {
+    resultsPage();
     watchPage();
     const browse = document.querySelector('ytd-browse[page-subtype="home"]');
     let root = document.getElementById(ROOT_ID);
@@ -1777,9 +1779,9 @@
     if (onHome()) await show(true, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : TRAVEL_MS);
     else render();
     toTop();
-    // Search, channels and the rest look the same either way.
-    if (location.pathname !== "/" && location.pathname !== "/watch") {
-      BYT_UI.toast(on ? "Sprout is on. You'll see it on the home page and on videos." : "YouTube's own look is on, on the home page and on videos too.");
+    // Channels and the rest look the same either way.
+    if (!["/", "/watch", "/results"].includes(location.pathname)) {
+      BYT_UI.toast(on ? "Sprout is on. You'll see it on the home page, on videos and in search." : "YouTube's own look is on, on the home page, on videos and in search too.");
     }
   }
   // The Better YouTube mark: a stem with two leaves.
@@ -1815,7 +1817,7 @@
     const logo = document.querySelector("ytd-masthead #start ytd-topbar-logo-renderer");
     if (!logo) return;
     clearTimeout(logoTimer);
-    if (html.matches(".byt-sprout-on, .byt-myhome, .byt-watch")) {
+    if (html.matches(".byt-sprout-on, .byt-myhome, .byt-watch, .byt-results")) {
       logoTimer = setTimeout(() => {
         if (!html.matches(".byt-sprout-on")) logo.style.removeProperty("--byt-logo-w");
       }, 1500);
@@ -1905,13 +1907,13 @@
     islandNav();
   }
   // YouTube's logo was the way home. Where Sprout's name stands in for it
-  // and there's no island (search, channels and the rest), a Home button
-  // sits beside the switch. The Sprout page and videos have the island's.
+  // and there's no island (channels and the rest), a Home button sits
+  // beside the switch. The Sprout page, videos and search have the island's.
   const HOME_LINK = "byt-home-link";
   function homeLink(on) {
     const b = document.getElementById(BUTTON_ID);
     let link = document.getElementById(HOME_LINK);
-    const want = on && b && location.pathname !== "/" && !onWatch();
+    const want = on && b && location.pathname !== "/" && !onWatch() && !onResults();
     if (!want) {
       if (link) link.remove();
       return;
@@ -1925,6 +1927,22 @@
       );
     }
     if (link.previousElementSibling !== b) b.after(link);
+  }
+
+  // ---------- Search results (2026-12-25) ----------
+  // YouTube's results, ads and filters, in Sprout's look: the island, the
+  // glow, the green (home.css, html.byt-results). Searching felt like
+  // leaving Sprout (the look over the whole site, 2026-12-25); the
+  // coordinator picked this look over YouTube's own.
+  const onResults = () => location.pathname === "/results" && settings.myHome;
+  function resultsPage() {
+    const on = onResults();
+    if (on === document.documentElement.classList.contains("byt-results")) return;
+    document.documentElement.classList.toggle("byt-results", on);
+    darkText();
+    // YouTube lays out its results for the side strip it thinks is there.
+    rowChanged();
+    if (on) askShare();
   }
 
   // ---------- Video page (Tom, 2026-12-23) ----------

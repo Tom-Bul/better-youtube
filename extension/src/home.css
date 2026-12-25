@@ -345,7 +345,7 @@ html[dark] #byt-mypage {
 /* The feed's chips and the calm-home box make no sense under our page. */
 /* YouTube keeps a tall frosted strip under the top bar for its chips row,
    which is hidden on your page: shrink it to the top bar alone. */
-html:is(.byt-myhome, .byt-watch) #frosted-glass {
+html:is(.byt-myhome, .byt-watch, .byt-results) #frosted-glass {
   height: 56px !important;
 }
 html.byt-myhome ytd-browse[page-subtype="home"] ytd-feed-filter-chip-bar-renderer,
@@ -815,10 +815,10 @@ ytd-masthead #start ytd-topbar-logo-renderer {
   max-width: var(--byt-logo-w, 220px);
   transition: max-width var(--byt-travel) var(--byt-heavy), opacity 0.35s ease, transform var(--byt-travel) var(--byt-heavy), margin var(--byt-travel) var(--byt-heavy);
 }
-html:is(.byt-myhome, .byt-watch) ytd-masthead #start #guide-button,
-html:is(.byt-myhome, .byt-watch, .byt-sprout-on) ytd-masthead #start ytd-topbar-logo-renderer,
-html:is(.byt-myhome, .byt-watch) ytd-masthead #voice-search-button,
-html:is(.byt-myhome, .byt-watch) ytd-masthead #end :is(ytd-button-renderer, ytd-topbar-menu-button-renderer):has(button[aria-label="Create"], a[aria-label="Create"]) {
+html:is(.byt-myhome, .byt-watch, .byt-results) ytd-masthead #start #guide-button,
+html:is(.byt-myhome, .byt-watch, .byt-results, .byt-sprout-on) ytd-masthead #start ytd-topbar-logo-renderer,
+html:is(.byt-myhome, .byt-watch, .byt-results) ytd-masthead #voice-search-button,
+html:is(.byt-myhome, .byt-watch, .byt-results) ytd-masthead #end :is(ytd-button-renderer, ytd-topbar-menu-button-renderer):has(button[aria-label="Create"], a[aria-label="Create"]) {
   max-width: 0 !important;
   margin: 0 !important;
   padding: 0 !important;
@@ -827,7 +827,7 @@ html:is(.byt-myhome, .byt-watch) ytd-masthead #end :is(ytd-button-renderer, ytd-
   transform: scale(0.6);
   pointer-events: none;
 }
-html:is(.byt-myhome, .byt-watch, .byt-sprout-on) ytd-masthead #start ytd-topbar-logo-renderer {
+html:is(.byt-myhome, .byt-watch, .byt-results, .byt-sprout-on) ytd-masthead #start ytd-topbar-logo-renderer {
   transform: translateX(-24px) scale(0.8);
 }
 /* The side strip slides away and the page takes its room. The page takes
@@ -837,15 +837,15 @@ html:is(.byt-myhome, .byt-watch, .byt-sprout-on) ytd-masthead #start ytd-topbar-
 ytd-mini-guide-renderer {
   transition: transform 0.5s var(--byt-spring), opacity 0.25s ease;
 }
-html:is(.byt-myhome, .byt-watch) ytd-mini-guide-renderer {
+html:is(.byt-myhome, .byt-watch, .byt-results) ytd-mini-guide-renderer {
   transform: translateX(-100%);
   opacity: 0;
   pointer-events: none;
 }
-html:is(.byt-myhome, .byt-watch) tp-yt-app-drawer#guide {
+html:is(.byt-myhome, .byt-watch, .byt-results) tp-yt-app-drawer#guide {
   display: none !important;
 }
-html:is(.byt-myhome, .byt-watch) ytd-app ytd-page-manager {
+html:is(.byt-myhome, .byt-watch, .byt-results) ytd-app ytd-page-manager {
   margin-left: 0 !important;
 }
 /* The switch's travel: the word in front of the knob. Off it takes no
@@ -969,12 +969,12 @@ html[dark] #byt-home-link:hover {
     display: none;
   }
 }
-html:is(.byt-myhome, .byt-watch) #byt-mypage {
+html:is(.byt-myhome, .byt-watch, .byt-results) #byt-mypage {
   --byt-knob: 36px;
   margin-left: 2px;
   padding: 0 4px 0 16px;
 }
-html:is(.byt-myhome, .byt-watch) #byt-mypage .byt-mypage-word {
+html:is(.byt-myhome, .byt-watch, .byt-results) #byt-mypage .byt-mypage-word {
   max-width: 90px;
   margin-right: 10px;
   opacity: 1;
@@ -1004,25 +1004,25 @@ html:is(.byt-myhome, .byt-watch) #byt-mypage .byt-mypage-word {
    cards, and the best videos in a grid where the top pick is biggest.
    The look before this is kept on the branch claude/before-aurora.
    ===================================================================== */
-html:is(.byt-myhome, .byt-watch) {
+html:is(.byt-myhome, .byt-watch, .byt-results) {
   --byt-aurora-bg: #08140f;
   --yt-spec-base-background: var(--byt-aurora-bg);
   --yt-spec-general-background-a: var(--byt-aurora-bg);
 }
-html:is(.byt-myhome, .byt-watch) body {
+html:is(.byt-myhome, .byt-watch, .byt-results) body {
   background: var(--byt-aurora-bg) !important;
 }
-html:is(.byt-myhome, .byt-watch) ytd-page-manager,
+html:is(.byt-myhome, .byt-watch, .byt-results) ytd-page-manager,
 html.byt-myhome ytd-browse[page-subtype="home"] {
   background: transparent !important;
 }
 /* The floating island (Tom picked it, 2026-12-23): YouTube's top bar
    lifts off the page into one glass capsule, the glow runs to the top
    behind it, and the page scrolls under it. */
-html:is(.byt-myhome, .byt-watch) ytd-masthead,
-html:is(.byt-myhome, .byt-watch) ytd-masthead #background,
-html:is(.byt-myhome, .byt-watch) #masthead-container,
-html:is(.byt-myhome, .byt-watch) #frosted-glass {
+html:is(.byt-myhome, .byt-watch, .byt-results) ytd-masthead,
+html:is(.byt-myhome, .byt-watch, .byt-results) ytd-masthead #background,
+html:is(.byt-myhome, .byt-watch, .byt-results) #masthead-container,
+html:is(.byt-myhome, .byt-watch, .byt-results) #frosted-glass {
   background: transparent !important;
   backdrop-filter: none !important;
   box-shadow: none !important;
@@ -1031,7 +1031,7 @@ html:is(.byt-myhome, .byt-watch) #frosted-glass {
 html ytd-masthead #container {
   transition: margin 0.45s var(--byt-spring), padding 0.45s var(--byt-spring), width 0.45s var(--byt-spring), height 0.45s var(--byt-spring), border-radius 0.45s var(--byt-spring), background-color 0.3s ease, box-shadow 0.3s ease;
 }
-html:is(.byt-myhome, .byt-watch) ytd-masthead #container {
+html:is(.byt-myhome, .byt-watch, .byt-results) ytd-masthead #container {
   box-sizing: border-box;
   width: calc(100% - 40px) !important;
   height: 60px !important;
@@ -1053,7 +1053,7 @@ html.byt-watch ytd-masthead #container {
 /* Once you scroll down it tucks in a little, and only grows back at the
    top of the page (Tom, 2026-12-23). It's fixed, so nothing on the page
    moves. */
-html:is(.byt-myhome, .byt-watch).byt-island-small ytd-masthead #container {
+html:is(.byt-myhome, .byt-watch, .byt-results).byt-island-small ytd-masthead #container {
   width: calc(100% - 160px) !important;
   height: 50px !important;
   margin: 6px 80px 0 !important;
@@ -1071,26 +1071,26 @@ html.byt-watch.byt-island-small ytd-masthead #container {
    50 px tall, 38 px button, 6 px all round; at the other end the 5 px
    padding gives YouTube's sign-in button 6 px and your picture 9 px, the
    same as above and below them. */
-html:is(.byt-myhome, .byt-watch).byt-island-small #byt-mypage {
+html:is(.byt-myhome, .byt-watch, .byt-results).byt-island-small #byt-mypage {
   --byt-knob: 30px;
   height: 38px;
   margin-left: 0;
 }
 /* Inside it everything is the same glass family. */
-html:is(.byt-myhome, .byt-watch) ytd-masthead :is(.ytSearchboxComponentInputBox, ytd-searchbox #container) {
+html:is(.byt-myhome, .byt-watch, .byt-results) ytd-masthead :is(.ytSearchboxComponentInputBox, ytd-searchbox #container) {
   background: rgba(0, 0, 0, 0.25) !important;
   border-color: rgba(140, 240, 190, 0.14) !important;
 }
-html:is(.byt-myhome, .byt-watch) ytd-masthead :is(.ytSearchboxComponentSearchButton, #search-icon-legacy) {
+html:is(.byt-myhome, .byt-watch, .byt-results) ytd-masthead :is(.ytSearchboxComponentSearchButton, #search-icon-legacy) {
   background: rgba(255, 255, 255, 0.06) !important;
   border-color: rgba(140, 240, 190, 0.14) !important;
 }
-html:is(.byt-myhome, .byt-watch) #byt-music {
+html:is(.byt-myhome, .byt-watch, .byt-results) #byt-music {
   --byt-track: rgba(255, 255, 255, 0.06);
   --byt-seg-open: #173226;
   --byt-bar: #0f2219;
 }
-html:is(.byt-myhome, .byt-watch) #byt-mypage {
+html:is(.byt-myhome, .byt-watch, .byt-results) #byt-mypage {
   height: 44px;
 }
 /* Where you are on your page: Mine, Everyone, Library. */
@@ -1147,8 +1147,8 @@ html:is(.byt-myhome, .byt-watch) #byt-mypage {
   }
 }
 @media (max-width: 700px) {
-  html:is(.byt-myhome, .byt-watch).byt-island-small ytd-masthead #container,
-  html:is(.byt-myhome, .byt-watch) ytd-masthead #container {
+  html:is(.byt-myhome, .byt-watch, .byt-results).byt-island-small ytd-masthead #container,
+  html:is(.byt-myhome, .byt-watch, .byt-results) ytd-masthead #container {
     width: calc(100% - 16px) !important;
     margin: 8px 8px 0 !important;
   }
@@ -1190,7 +1190,7 @@ html.byt-myhome #byt-home {
 /* The glow: two soft lights at the top of the page. They sit on
    YouTube's app frame, not on our page, so they reach up behind the
    floating top bar (YouTube's page box cuts off anything above it). */
-html:is(.byt-myhome, .byt-watch) ytd-app {
+html:is(.byt-myhome, .byt-watch, .byt-results) ytd-app {
   background:
     radial-gradient(60% 640px at 12% 80px, rgba(110, 231, 160, 0.22), transparent 70%),
     radial-gradient(50% 560px at 88% 0, rgba(56, 189, 190, 0.18), transparent 70%),
@@ -1655,7 +1655,7 @@ html.byt-myhome.byt-music-only #byt-home .byt-home-goal:not(.small) .byt-home-go
 }
 /* (The island's own transition, above, already includes its colour.) */
 html.byt-myhome #byt-home,
-html:is(.byt-myhome, .byt-watch) ytd-app {
+html:is(.byt-myhome, .byt-watch, .byt-results) ytd-app {
   transition: background-color 0.4s ease;
 }
 /* Music mode: kinds of music as the cards, what's left over last and
@@ -1935,7 +1935,7 @@ html.byt-music-only #byt-home .byt-home-timeby-menu button.on {
    come from the rules above (html.byt-watch). YouTube's player, its ads
    and controls are left alone.
    ===================================================================== */
-html.byt-watch {
+html:is(.byt-watch, .byt-results) {
   --byt-glass: rgba(255, 255, 255, 0.045);
   --byt-glass-line: rgba(255, 255, 255, 0.09);
   /* YouTube's own colours, so its buttons, chips and menus join in. */
@@ -2495,6 +2495,24 @@ html.byt-show-scores .byt-next-thumb > .byt-badge {
 #byt-next-chips.alone {
   display: flex;
   margin: 0 0 12px;
+}
+
+/* =====================================================================
+   Search results in Sprout's look (2026-12-25): searching felt like
+   leaving Sprout (the look over the whole site). YouTube's results, ads,
+   chips and filters stay as they are, on the Aurora glow under the island.
+   The island, the glow and the colours come from the rules above
+   (html.byt-results, home.js resultsPage).
+   ===================================================================== */
+/* Room under the floating island, as on a video. */
+html.byt-results ytd-search {
+  padding-top: 22px;
+}
+/* A video's chapters in glass, not in the colour YouTube takes from its
+   picture, which made dark red and teal boxes on the green. */
+html.byt-results ytd-search ytd-expandable-metadata-renderer {
+  background: var(--byt-glass) !important;
+  box-shadow: inset 0 0 0 1px var(--byt-glass-line);
 }
 
 /* ---------- YouTube in its light theme ----------

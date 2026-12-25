@@ -728,15 +728,15 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-
    buttons; pointing at it opens it again. It sits in the very corner, in
    the page's margin, so it doesn't cover the length of a video under it
    either (the look over the whole site, 2026-12-25). */
-html:is(.byt-myhome, .byt-watch) #byt-status {
+html:is(.byt-myhome, .byt-watch, .byt-results) #byt-status {
   right: 6px;
   bottom: 6px;
 }
-html:is(.byt-myhome, .byt-watch) #byt-status:not(:hover):not(:focus-visible):not([data-state="error"]):not([data-peek="1"]) {
+html:is(.byt-myhome, .byt-watch, .byt-results) #byt-status:not(:hover):not(:focus-visible):not([data-state="error"]):not([data-peek="1"]) {
   gap: 0;
   padding: 5px;
 }
-html:is(.byt-myhome, .byt-watch) #byt-status:not(:hover):not(:focus-visible):not([data-state="error"]):not([data-peek="1"]) .byt-status-text {
+html:is(.byt-myhome, .byt-watch, .byt-results) #byt-status:not(:hover):not(:focus-visible):not([data-state="error"]):not([data-peek="1"]) .byt-status-text {
   display: none;
 }
 #byt-status:hover .byt-status-more,
