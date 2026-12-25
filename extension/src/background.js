@@ -640,8 +640,27 @@ function enqueue(task) {
     pump();
   });
 }
+// The AI works on the same graphics chip as the page's animations, so it
+// makes way while the Sprout switch glides and the new page is drawn (Tom,
+// 2026-12-25: the switch often stutters).
+const SWITCH_REST_MS = 1500;
+let switchRest = 0; // until when
+let switchTimer = null;
+if (browser.storage.onChanged) {
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== "sync" || !changes.myHome) return;
+    switchRest = Date.now() + SWITCH_REST_MS;
+    if (runningDeep) runningDeep.abort.abort(); // starts over afterwards
+  });
+}
 async function pump() {
   if (running) return;
+  const rest = switchRest - Date.now();
+  if (rest > 0 && rest <= SWITCH_REST_MS) {
+    clearTimeout(switchTimer);
+    switchTimer = setTimeout(pump, rest);
+    return;
+  }
   const next = waiting.pop();
   if (!next) {
     runNextDeep();

@@ -534,6 +534,13 @@
     const next = { ...settings };
     for (const [key, change] of Object.entries(changes)) next[key] = change.newValue;
     settings = BYT.withDefaults(next);
+    // Sprout's look on or off changes no score, so nothing is worked out
+    // again while the switch glides; only what's on screen now is looked at,
+    // once it's at rest.
+    if (Object.keys(changes).join() === "myHome") {
+      setTimeout(scan, 1500);
+      return;
+    }
     // Another model: what's on the page becomes provisional and is scored again.
     if (changes.model) {
       for (const [id, v] of verdicts) verdicts.set(id, BYT_FILTER.forModel(v, settings.model));

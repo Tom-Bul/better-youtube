@@ -33,7 +33,7 @@ function area(store) {
 }
 
 // slow: which step of the full check takes long ("page", "transcript", "model").
-function start({ page = PAGE, local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, refuse = null, cardKind = {}, says = null, marked = null, plainFails = false, plainWaits = null, plainMisses = 0 } = {}) {
+function start({ changed = null, page = PAGE, local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, refuse = null, cardKind = {}, says = null, marked = null, plainFails = false, plainWaits = null, plainMisses = 0 } = {}) {
   const calls = [];
   const formats = [];
   const reviewOrder = [];
@@ -106,7 +106,7 @@ function start({ page = PAGE, local = {}, sync = {}, slow, kind = "light", deepK
     setTimeout: (f, ms) => (ms > 5000 ? setTimeout(f, ms).unref() : setTimeout(f, ms)),
     browser: {
       ...(saved ? { downloads: Array.isArray(saved) ? downloadsOf(saved) : saved } : {}),
-      storage: { local: area(local), sync: area(sync) },
+      storage: { local: area(local), sync: area(sync), ...(changed ? { onChanged: { addListener: (f) => changed.push(f) } } : {}) },
       runtime: {
         getURL: (p) => p,
         getManifest: () => ({ version: "test" }),
@@ -180,6 +180,24 @@ for (const slow of ["page", "model"]) {
     await until(() => app.calls.filter((c) => c === slow).length >= 2);
   });
 }
+
+test("the AI makes way while the Sprout switch glides, and carries on after it", async () => {
+  const changed = [];
+  const app = start({ changed, slow: "model", deepKind: "junk:low" });
+  const press = () => changed.forEach((f) => f({ myHome: { newValue: true } }, "sync"));
+  await app.send("classify", video("a"));
+  await until(() => app.calls.includes("model")); // a full check is under way
+  const before = app.calls.length;
+  press();
+  const at = Date.now();
+  await sleep(50);
+  const asked = app.send("classify", video("b")).then(() => Date.now() - at);
+  await sleep(1000);
+  assert.strictEqual(app.calls.length, before); // stopped, and nothing new
+  const took = await asked;
+  assert.ok(took >= 1400 && took < 2500, `${took} ms`);
+  await until(() => app.calls.filter((c) => c === "model").length >= 2); // it starts over
+});
 
 test("scores from another model show at once but are scored again", async () => {
   const local = {
