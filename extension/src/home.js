@@ -2305,6 +2305,10 @@
     if ((deeper.words || !deeper.coming) && document.getElementById(NEXT_LIB)) nextDeeper();
     if (deeper.coming) deeperSoon(4000);
   }
+  // Back from another tab with the panel open: ask now, not after the wait.
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && next.mode === "deeper" && deeper.coming) deeperSoon(0);
+  });
   function searchesFor(it) {
     const all = deeper.id === it.id && deeper.words ? deeper.words : [];
     if (!deeper.plain && all.length) return all;
