@@ -353,3 +353,32 @@ test("saved junk from a closer look that never read the page goes back to the fi
   }
   assert.strictEqual(saved.kind, "junk"); // what's saved isn't rewritten
 });
+
+test("a title that says lesson, and never a song's", () => {
+  for (const t of ["Music Theory Masterclass 1: Drilling the Basics", "How I wish Scales & Modes were explained to me as a student", "What Makes This Song Great?", "History of Jazz", "First 7 Chords To Learn on Guitar"]) assert.ok(F.lesson(t), t);
+  for (const t of ["Future - Konnichiwa (Official Music Video)", "Late night jazz playlist", "Chopin - Nocturne op.9 No.2", "music that makes 4 hours feel like 40 minutes", ""]) assert.ok(!F.lesson(t), t);
+});
+
+test("a saved lesson that YouTube's category made music gets Scout's call back", () => {
+  const saved = { ...F.MUSIC, category: "Music", deep: true, refined: "sage", model: "sage", pv: 3, fast: "learn", fastScore: 7, fastQuality: "mid", fastModel: "scout", fastPv: 3, goals: ["music making"], t: 5 };
+  const back = F.lessonBack(saved, "One Hour of Music Theory Basics!");
+  assert.deepStrictEqual([back.kind, back.score, back.music, back.refined, back.model, back.goals[0], back.t], ["learn", 7, undefined, undefined, "scout", "music making", 5]);
+  // A song Scout took for a lesson, your own mark, and music by the AI's own word stay.
+  assert.strictEqual(F.lessonBack(saved, "Native American Flute for Meditation"), null);
+  assert.strictEqual(F.lessonBack({ ...saved, user: "kind" }, "One Hour of Music Theory Basics!"), null);
+  assert.strictEqual(F.lessonBack({ ...F.MUSIC, pv: 3 }, "One Hour of Music Theory Basics!"), null);
+  assert.strictEqual(F.lessonBack(back, "One Hour of Music Theory Basics!"), null);
+  // Scout's word wasn't kept: it's asked once more, as for old music.
+  const { fast, ...plain } = saved;
+  const again = F.lessonBack(plain, "Duduk Lesson 1");
+  assert.deepStrictEqual([again.music, again.pv, again.refined, again.category], [true, 2, undefined, undefined]);
+});
+
+test("talk about a game's latest changes is fun, how balance works is not", () => {
+  const talk = (title, more = {}) => F.judged({ kind: "learn", quality: "mid", score: 7, themes: ["game mechanics", "game analysis"], goals: ["games"], pv: 3, ...more }, title);
+  const buffs = talk("Hero Buffs Are Very Disappointing | Analysis");
+  assert.deepStrictEqual([buffs.kind, F.maybeEssay(buffs, "Hero Buffs Are Very Disappointing | Analysis", "x")], ["light", false]);
+  assert.strictEqual(talk("New hero tier list, latest patch").kind, "light");
+  assert.strictEqual(talk("Why Are Games So Hard To Balance?").kind, "learn");
+  assert.strictEqual(talk("Rome, for history buffs", { goals: ["history"], themes: ["roman empire"] }).kind, "learn");
+});

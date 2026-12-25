@@ -1251,3 +1251,57 @@ test("video pages are read signed out, and left alone after five that say nothin
     assert.strictEqual(none.local["s6:g"].kind, "light", page);
   }
 });
+
+const MUSIC_PAGE = PAGE.replace("Education", "Music");
+const THEORY = "Music theory basics";
+
+test("YouTube's Music category makes a song music, but not a lesson the AI calls learn", async () => {
+  for (const [title, kind] of [[THEORY, "learn"], ["Thing r", "music"]]) {
+    const local = toReview();
+    local["lib:r"].title = title;
+    start({ local, sync: { reviewOn: true }, tags: [{ name: SAGE_MODEL, size: 6.1 * GB }], page: MUSIC_PAGE, kind: "learn:high" });
+    await until(() => local["s6:r"].refined);
+    assert.strictEqual(local["s6:r"].kind, kind, title);
+  }
+});
+
+test("saved lessons come back from music; songs and your own marks stay", async () => {
+  const saved = song({ category: "Music", deep: true, refined: SAGE_MODEL, model: SAGE_MODEL, fast: "learn", fastScore: 7, fastQuality: "mid", fastModel: SCOUT, fastPv: 3 });
+  const lib = (id, title) => ({ [`lib:${id}`]: { id, title, channel: "Teacher" } });
+  const app = start({ local: {
+    "s6:a": { ...saved }, ...lib("a", THEORY),
+    "s6:b": { ...saved }, ...lib("b", "Flute for a quiet night"),
+    "s6:c": { ...saved, user: "kind" }, ...lib("c", "My guitar lesson"),
+  } });
+  await until(() => app.local["s6:a"].kind === "learn");
+  assert.deepStrictEqual([app.local["s6:a"].score, app.local["s6:b"].kind, app.local["s6:c"].kind], [7, "music", "music"]);
+});
+
+test("a saved lesson the AIs then call music again stays music, also after a restart", async () => {
+  const local = { "s6:a": song({ category: "Music", deep: true, refined: SAGE_MODEL, model: SAGE_MODEL, fast: "learn", fastScore: 7, fastQuality: "mid", fastModel: SCOUT, fastPv: 3 }), "lib:a": { id: "a", title: THEORY, channel: "Teacher" } };
+  const options = { local, sync: { reviewOn: true }, tags: [{ name: SAGE_MODEL, size: 6.1 * GB }], page: MUSIC_PAGE, kind: "light:mid" };
+  start(options);
+  await until(() => local["s6:a"].kind === "music" && local["s6:a"].t > 1 && local["s6:a"].refined);
+  const settled = JSON.stringify(local["s6:a"]);
+  const again = start(options);
+  await sleep(120);
+  assert.strictEqual(JSON.stringify(local["s6:a"]), settled);
+  assert.deepStrictEqual(again.reviewOrder, []);
+});
+
+test("on a channel full of music, a lesson is still asked about", async () => {
+  const local = { "s6:a": song(), "lib:a": { id: "a", title: "One", channel: "Teacher" }, "s6:b": song(), "lib:b": { id: "b", title: "Two", channel: "Teacher" } };
+  const app = start({ local, kind: "learn:mid" });
+  const { verdicts } = await app.send("lookup", { id: "s", title: "Three", channel: "Teacher" }, { id: "l", title: THEORY, channel: "Teacher" });
+  assert.strictEqual(verdicts.s.rule, "music channel");
+  assert.ok(!verdicts.l);
+});
+
+test("a lesson Scout calls music at first sight gets a closer look, a song doesn't", async () => {
+  const app = start({ kind: "music", deepKind: "learn:mid", page: MUSIC_PAGE });
+  await app.send("classify", { id: "l", title: THEORY, channel: "Teacher" }, { id: "s", title: "A song", channel: "Band" });
+  await until(() => app.local["s6:l"].kind === "learn");
+  await sleep(50);
+  assert.strictEqual(app.local["s6:s"].kind, "music");
+  assert.ok(!app.local["s6:s"].deep);
+});

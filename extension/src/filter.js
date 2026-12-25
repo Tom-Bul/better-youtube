@@ -421,6 +421,9 @@ Then one more line: themes: topic, topic`;
   const ART_RULES = 1;
   const ABOUT_FICTION = /\b(science fiction|sci-?fi|fantasy|fiction|cosmic horror|horror|films?|movies?|cinema|tv( series| shows?)?|television|anime|manga|comics?|video ?games?|gaming|games?|lore|fandoms?|novels?|books?)\b/i;
   const PLAIN_TALK = /\b(reviews?|recaps?|rankings?|ranked|lore|theories|easter eggs?|explained in detail|(ending|story|plot) explained|breakdown|trailers?|spoilers?|fandoms?|marvel|warhammer|timeline|predictions?|(top|best|worst)( \d+)? (\w+ )?(games|films|movies|books|shows))\b/i;
+  // Talk about a game's latest changes is plain talk too, and Sage isn't
+  // asked about it. How balance works in general doesn't use these words.
+  const PATCH_TALK = /\b(buffs?|buffed|nerfs?|nerfed|tier lists?|patch notes|balance patch|theorycraft\w*)\b/i;
   // Never an essay, whatever the AIs say: the fan theory shows, and lists,
   // slideshows and quizzes of famous paintings. "Game Theory:" can also be
   // the maths, so there the goal has to be games or entertainment, or none.
@@ -435,7 +438,7 @@ Then one more line: themes: topic, topic`;
     const goal = Array.isArray(v.goals) ? v.goals[0] : null;
     if (notEssay(title, goal)) return true;
     const words = `${(Array.isArray(v.themes) ? v.themes : []).join(", ")} | ${title || ""}`;
-    return (goal === "games" || goal === "entertainment" || ABOUT_FICTION.test(words)) && PLAIN_TALK.test(words);
+    return (goal === "games" || goal === "entertainment" || ABOUT_FICTION.test(words)) && (PLAIN_TALK.test(words) || PATCH_TALK.test(words));
   }
   const artSettled = (v) => (v.art || 0) >= ART_RULES;
   // Every new verdict goes through here once, with the video's title. sure:
@@ -457,10 +460,32 @@ Then one more line: themes: topic, topic`;
   const ITS_CRAFT = /\b(why|how|what|art|paint\w*|literature|design|masterpiece|meaning|secrets?|craft|essay|analysis|analyzing|cinematic|cinematography|storytelling|directing|directors?|filmmak\w*|editing|philosophy|psychology|aesthetics?|beauty|soul|symbolism|narrative|visual|perspective|style|themes?)\b/i;
   function maybeEssay(v, title, channel) {
     if (notEssay(title, Array.isArray(v.goals) ? v.goals[0] : null)) return false;
-    if (v.fiction || SAYS_ESSAY.test(title || "")) return true;
+    if (SAYS_ESSAY.test(title || "")) return true;
+    if (PATCH_TALK.test(title || "")) return false;
+    if (v.fiction) return true;
     const words = `${title || ""} | ${(Array.isArray(v.themes) ? v.themes : []).join(", ")}`;
     const all = `${words} | ${channel || ""}`;
     return A_WORK.test(all) && ITS_CRAFT.test(all) && !PLAIN_TALK.test(words);
+  }
+
+  // Lessons and talk about music. YouTube files them under Music too, so its
+  // category can't tell them from songs; the title nearly always can. Of 136
+  // lessons it knows 118, and none of 152 songs (2026-12-25). It never makes
+  // anything a lesson by itself: an AI has to have said learn, make or think.
+  const LESSON = /\b(lessons?|tutorials?|masterclass|courses?|(music|guitar|chord|jazz|harmony) theory|basics|beginners?|explain(s|ed)?|analy[sz](e|es|ing|is)|breakdown|how (to|i|do|does|did|it|they|we|you|\w+ (works?|became|changed|made))|why (this|is|are|do|does|did|you|we|it|\w+ (is|are|sounds?|works?))|what makes|(history|story|science|anatomy|genesis|birth) of|documentary|learn(ing)?|tips|chords|scales|circle of (5ths|fifths)|understanding|songwriting|composition|devlog|reacts?|reaction|interview)\b/i;
+  const lesson = (title) => LESSON.test(title || "");
+  // A saved lesson that the page's category turned into music, as it should
+  // be now: what Scout itself had called it, or music to ask Scout about once
+  // more (its rules count as old). null: nothing to change.
+  function lessonBack(v, title) {
+    if (!v || !v.music || v.user || v.category !== "Music" || !lesson(title)) return null;
+    const { category, ...rest } = v;
+    if (GROWTH.includes(modernKind(v.fast, v.goals))) {
+      const { goals, themes, t } = v;
+      return judged({ kind: v.fast, score: v.fastScore, quality: v.fastQuality || "mid", model: v.fastModel, pv: v.fastPv || 1, deep: true, ...(goals ? { goals } : {}), ...(themes ? { themes } : {}), t }, title);
+    }
+    delete rest.refined;
+    return { ...rest, pv: Math.min(v.pv || 1, PROMPT_VERSION - 1) };
   }
 
   // Learn, make and think: low 6, mid 7, high 8. 9 and 10 need both AIs
@@ -636,6 +661,8 @@ Then one more line: themes: topic, topic`;
     ART_RULES,
     ART_SAGE,
     maybeEssay,
+    lesson,
+    lessonBack,
     SAYS_ESSAY,
     keepFirst,
     unjunk,

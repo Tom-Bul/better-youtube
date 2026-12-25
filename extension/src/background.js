@@ -97,9 +97,17 @@ let memory = new Map();
 const memoryLoaded = store.get(null).then((all) => {
   const prefix = `s${SCORE_VERSION}:`;
   for (const [k, v] of Object.entries(all)) if (k.startsWith(prefix)) memory.set(k.slice(prefix.length), v);
+  // Lessons that were saved as music, because YouTube files them there.
+  const back = {};
   for (const [k, rec] of Object.entries(all)) {
-    if (k.startsWith(L.LIB) && rec && rec.channel) countChannelMusic(rec.channel, memory.get(k.slice(L.LIB.length)));
+    if (!k.startsWith(L.LIB) || !rec) continue;
+    const id = k.slice(L.LIB.length);
+    const lesson = F.lessonBack(memory.get(id), rec.title);
+    if (lesson) memory.set(id, (back[prefix + id] = lesson));
+    if (rec.channel) countChannelMusic(rec.channel, memory.get(id));
   }
+  // Not waited for: scores in memory are right, also when the disk is full.
+  if (Object.keys(back).length) store.set(back).catch((e) => console.warn("lessons", e));
 });
 
 // Channels that post almost only music (from the videos scored so far):
@@ -121,7 +129,8 @@ function musicChannel(channel) {
   return !!c && c.n >= MUSIC_CHANNEL_MIN && c.music / c.n >= MUSIC_CHANNEL_SHARE;
 }
 
-const channelRule = (v) => (musicChannel(v.channel) ? { score: 5, music: true, kind: "music", rule: "music channel" } : null);
+// A lesson is worth asking about, also on such a channel.
+const channelRule = (v) => (musicChannel(v.channel) && !F.lesson(v.title) ? { score: 5, music: true, kind: "music", rule: "music channel" } : null);
 
 // Music by its title or channel alone. This answer is never saved, so
 // whatever needs a video's verdict outside a list has to ask for it here.
@@ -780,6 +789,9 @@ function wantsDeep(v) {
   return !!v && !v.deep && !v.refined && !v.music && !v.user && !v.rule && !v.quick && v.score >= 1;
 }
 const uncertain = (v) => !v.user && v.score <= 7;
+// Music gets no closer look, except a title that says it's a lesson: between
+// songs in a batch, Scout calls some of those music.
+const maybeLesson = (v, title) => !!v && !!v.music && !v.deep && !v.refined && !v.user && !v.rule && !v.quick && F.lesson(title);
 
 const DEEP_LIMIT = 80;
 const deepQueue = new Map(); // id -> { video, tabId, verdict, at }
@@ -788,7 +800,7 @@ function queueDeep(videos, verdicts, tabId) {
   // Earlier in the list = higher on the page = sooner.
   const now = Date.now();
   videos.forEach((v, i) => {
-    if (!wantsDeep(verdicts[v.id]) || deepQueue.has(v.id)) return;
+    if (!(wantsDeep(verdicts[v.id]) || maybeLesson(verdicts[v.id], v.title)) || deepQueue.has(v.id)) return;
     deepQueue.set(v.id, { video: v, tabId, verdict: verdicts[v.id], at: now - i });
   });
   // Keep the newest; forget what was scrolled past long ago.
@@ -890,16 +902,21 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   if (!video.linkOnly && (await pageCouldChange(a, verdict, review, video.title))) {
     page = await fetchVideoPage(video.id, signal);
     if (signal.aborted) throw new Error("cancelled");
-    if (page && page.category === "Music") a = { ...F.MUSIC };
+    // YouTube files music lessons under Music too: there the AI's word counts.
+    const lesson = F.GROWTH.includes(a.kind) && F.lesson(video.title);
+    if (page && page.category === "Music" && !lesson) a = { ...F.MUSIC };
     else if (page) {
       const full = { ...video, description: page.description || video.description, category: page.category, tags: page.tags, transcriptStatus: "not fetched" };
-      a = (await look(full, image)) || a;
+      const read = await look(full, image);
+      if (read && !(lesson && read.music)) a = read;
     }
   }
   // The full check knows more than the card, so its kind replaces the one
   // from the quick look at the card.
+  // The page's category is noted only where it had the last word. A title that
+  // says lesson was judged by the AI, so it doesn't come back (lessonBack).
   let result = a.music
-    ? { ...F.MUSIC, deep: true, ...(page && page.category === "Music" ? { category: "Music" } : {}) }
+    ? { ...F.MUSIC, deep: true, ...(page && page.category === "Music" && !F.lesson(video.title) ? { category: "Music" } : {}) }
     : { ...a, deep: true, fast: verdict.kind || verdict.score, full: a.kind || a.score, page: !!page, thumbnail: !!image };
   // Junk only counts once the video's page was read: otherwise the verdict
   // it had stays, with what this look learned (themes, goals).
@@ -1697,7 +1714,7 @@ async function recheckOld() {
       batch = [];
       for (const id of ids) {
         const rec = libs[L.libKey(id)];
-        const surelyMusic = rec && oldMusic(memory.get(id)) && (musicChannel(rec.channel) || MK.musicKind(rec.title, rec.channel) !== "other");
+        const surelyMusic = rec && oldMusic(memory.get(id)) && !F.lesson(rec.title) && (musicChannel(rec.channel) || MK.musicKind(rec.title, rec.channel) !== "other");
         if (rec && rec.title && !surelyMusic) batch.push({ id, title: rec.title, channel: rec.channel, duration: rec.durationText, meta: [rec.viewsText, rec.ageText].filter(Boolean).join(", ") });
         else recheckSkip.add(id);
         if (batch.length === BATCH) break;
