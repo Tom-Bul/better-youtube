@@ -1636,12 +1636,14 @@
     ensureButton();
   }
 
-  async function show(force) {
+  async function show(force, wait = 0) {
     if (!onHome()) {
       topSoon = false;
       return render();
     }
-    await load(force);
+    await Promise.all([load(force), wait && new Promise((r) => setTimeout(r, wait))]);
+    // Switched off again while it waited: YouTube's page stays.
+    if (!onHome()) return render();
     render();
     if (topSoon) toTop();
     topSoon = false;
@@ -1653,13 +1655,20 @@
   // the myHome setting, so it stays as you left it: on the next page, after
   // a reload and in your other tabs.
   const BUTTON_ID = "byt-mypage";
+  // How long the knob travels: --byt-travel in home.css.
+  const TRAVEL_MS = 700;
   async function toggleSprout() {
     if (!settingsReady) return;
     const on = !settings.myHome;
     settings = { ...settings, myHome: on };
     rememberHome(on);
     browser.storage.sync.set({ myHome: on }).catch(() => {});
-    if (onHome()) await show(true);
+    // The knob answers the click at once (Tom: the switch felt jumpy; on
+    // the home page it waited 0.15-0.4 s for the library and the page).
+    ensureButton();
+    // The Sprout page comes in as the knob lands, not under it: building
+    // it mid-travel stopped the knob. Its library is read meanwhile.
+    if (onHome()) await show(true, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : TRAVEL_MS);
     else render();
     toTop();
     // Search, channels and the rest look the same either way.

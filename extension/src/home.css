@@ -393,6 +393,7 @@ html.byt-myhome #byt-calm-home {
    and YouTube's logo move at the same pace. A second press on the way
    turns it back from where it is. */
 html {
+  /* home.js TRAVEL_MS waits this long before the Sprout page comes in. */
   --byt-travel: 0.7s;
   --byt-heavy: cubic-bezier(0.5, 0, 0.65, 0.9);
 }
@@ -1945,9 +1946,12 @@ html.byt-watch ytd-watch-flexy[default-layout] #columns {
 }
 /* YouTube's ambient light around the player is cut off in a straight
    line, which shows as hard edges on the green (Tom, 2026-12-23): the
-   Aurora glow takes its place. */
+   Aurora glow takes its place. Only made invisible, not taken out: taken
+   out, YouTube let its light go and it stayed missing in theatre mode
+   after Sprout was switched off (seen on Tom's Mac, 2026-12-25). */
 html.byt-watch :is(#cinematics, #cinematics-container, #cinematics-full-bleed-container, [id*="cinematic"], [class*="cinematic"], [class*="Cinematic"]):not(:has(video)) {
-  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
 }
 /* The same light, dark, left behind in YouTube's light theme after Sprout is
    switched off (home.js, lightAgain). */
