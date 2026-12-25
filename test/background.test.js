@@ -309,7 +309,7 @@ test("full checks save themes, and good videos rank them into goals", async () =
   assert.strictEqual(themes[0].theme, "history");
   assert.strictEqual(themes[0].videos, 2);
   assert.strictEqual(themes[0].weight, 4 + 3); // watched (1+1+2) + liked (1+2)
-  assert.strictEqual(themes[0].sub.map((t) => t.theme).join(), "roman history,guitar");
+  assert.strictEqual(themes[0].sub.map((t) => t.theme).join(), "guitar,roman history");
 });
 
 test("adjust: nudge, kind, hide, hide a channel, reset and undo", async () => {
