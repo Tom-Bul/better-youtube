@@ -191,8 +191,38 @@
     };
     out = [...out].sort(sorters[opts.sort] || sorters.score);
     const total = out.length;
-    if (opts.limit) out = out.slice(0, opts.limit);
+    if (opts.limit && total > opts.limit) out = opts.fair ? fairShare(out, opts.limit) : out.slice(0, opts.limit);
     return { items: out, total };
+  }
+
+  // More videos than the Sprout page can hold: the best-scored alone would
+  // push out all music and everything you opened with a lower score. So good
+  // videos get three parts in five, music one, and the rest one, latest first.
+  // What a part doesn't need goes to the others. Order as it was given.
+  const PARTS = { good: 3, music: 1, rest: 1 };
+  function fairShare(items, limit) {
+    const groups = { good: [], music: [], rest: [] };
+    const music = (v) => !!v && (v.music || v.kind === "music");
+    for (const i of items) groups[music(i.verdict) ? "music" : isGood(i.verdict) ? "good" : "rest"].push(i);
+    const yours = (i) => (i.watch || (i.verdict && i.verdict.user) ? 1 : 0);
+    const latest = (a, b) => yours(b) - yours(a) || (b.lastSeen || 0) - (a.lastSeen || 0);
+    groups.good.sort((a, b) => yours(b) - yours(a) || b.verdict.score - a.verdict.score || (b.lastSeen || 0) - (a.lastSeen || 0));
+    groups.music.sort(latest);
+    groups.rest.sort(latest);
+    const keep = new Set();
+    let left = limit;
+    let open = Object.keys(PARTS);
+    while (left > 0 && open.length) {
+      const parts = open.reduce((n, g) => n + PARTS[g], 0);
+      const room = left;
+      for (const g of open) {
+        const taken = groups[g].splice(0, Math.min(left, Math.ceil((room * PARTS[g]) / parts)));
+        for (const i of taken) keep.add(i);
+        left -= taken.length;
+      }
+      open = open.filter((g) => groups[g].length);
+    }
+    return items.filter((i) => keep.has(i));
   }
 
   // Subjects that can hurt when they turn up unasked: suicide, self-harm,

@@ -309,7 +309,7 @@
     if (loading) return loading;
     if (!force && Date.now() - loadedAt < 30000) return;
     loading = Promise.all([
-      BYT_ACCOUNT.send({ type: "library", limit: 5000 }),
+      BYT_ACCOUNT.send({ type: "library", limit: 5000, fair: true }),
       BYT_ACCOUNT.send({ type: "themes" }).catch(() => null),
     ])
       .then(async ([answer, themes]) => {

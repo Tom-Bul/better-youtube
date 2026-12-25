@@ -108,3 +108,24 @@ test("videos on suicide and the like are never offered by Sprout itself", () => 
   for (const v of [it("The Philosophy of Suicide"), it("A lecture on death", "suicide", "ethics"), it("Self-harm, explained"), it("Living with anorexia"), it("Samobójstwo w filozofii"), it("Why she took her own life"), it("She takes her own life in act three"), it("Anoreksja: moja historia")]) assert.ok(L.tender(v), v.title);
   for (const v of [it("The meaning of life"), it("How to change your life", "habits"), it("Why we die"), it("Taking notes for life"), it("The book that took years of his life"), it("Take your life to the next level"), it("Taking control of your life"), { title: "No verdict yet" }, it("")]) assert.ok(!L.tender(v), v.title);
 });
+
+test("a library too big for the page keeps music, what's yours and the latest, not only the best-scored", () => {
+  const items = [];
+  const add = (n, name, more) => {
+    for (let i = 0; i < n; i++) items.push({ id: `${name}${i}`, lastSeen: 1000 - i, ...more(i) });
+  };
+  add(600, "good", (i) => ({ verdict: { kind: "learn", score: 6 + (i % 3) } }));
+  add(300, "music", () => ({ verdict: { kind: "music", music: true, score: 5 } }));
+  add(400, "fun", (i) => ({ verdict: { kind: "light", score: 4 }, ...(i === 399 ? { watch: { opens: 1 } } : {}) }));
+  const count = (list) => ["good", "music", "fun"].map((name) => list.filter((i) => i.id.startsWith(name)).length);
+  const some = L.query(items, { limit: 500, fair: true });
+  assert.strictEqual(some.total, 1300);
+  assert.deepStrictEqual(count(some.items), [300, 100, 100]);
+  const has = (id) => some.items.some((i) => i.id === id);
+  assert.deepStrictEqual(["good2", "good0", "music0", "music299", "fun0", "fun399", "fun398"].map(has), [true, false, true, false, true, true, false]);
+  assert.deepStrictEqual(some.items.map((i) => i.verdict.music ? -1 : i.verdict.score), [...some.items].map((i) => i.verdict.music ? -1 : i.verdict.score).sort((a, b) => b - a));
+  // What one part doesn't need goes to the others.
+  assert.deepStrictEqual(count(L.query(items, { limit: 1200, fair: true }).items), [600, 300, 300]);
+  assert.deepStrictEqual(count(L.query(items.slice(0, 700), { limit: 650, fair: true }).items), [550, 100, 0]);
+  assert.strictEqual(L.query(items, { limit: 2000, fair: true }).items.length, 1300);
+});
