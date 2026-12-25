@@ -1327,3 +1327,15 @@ test("a sure lesson that Sage takes for music keeps Scout's call, never a 9; a s
     assert.strictEqual(next.reviewOrder.length, 0);
   }
 });
+
+test("a full library forgets the videos seen longest ago, never ones you opened or marked", async () => {
+  const local = {};
+  for (let i = 0; i < 30010; i++) local[`lib:v${i}`] = { id: `v${i}`, title: `T ${i}`, lastSeen: i + 1 };
+  local["watch:v0"] = { id: "v0", seconds: 60 };
+  local["fb:v1"] = { id: "v1", vote: "up" };
+  local["s6:v2"] = { score: 8, kind: "learn", quality: "high", pv: 3, user: "up", t: 1 };
+  const app = start({ local });
+  await app.send("classify", video("new"));
+  await until(() => !local["lib:v9"]);
+  assert.deepStrictEqual(["v0", "v1", "v2", "v3", "v9", "v10", "v30009"].map((id) => !!local[`lib:${id}`]), [true, true, true, false, false, true, true]);
+});

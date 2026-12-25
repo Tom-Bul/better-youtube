@@ -392,9 +392,10 @@ async function trimCache() {
   if (stale.length) await store.remove(stale);
   const seen = Object.keys(all).filter((k) => k.startsWith(L.LIB));
   if (seen.length > CACHE_LIMIT) {
-    // Forget the videos seen longest ago, never ones you opened.
+    // Forget the videos seen longest ago, never ones you opened or marked.
     seen.sort((a, b) => (all[a].lastSeen || 0) - (all[b].lastSeen || 0));
-    const old = seen.slice(0, seen.length - CACHE_LIMIT).filter((k) => !all[L.watchKey(all[k].id)]);
+    const yours = (id) => all[L.watchKey(id)] || all[`fb:${id}`] || (all[cacheKey(id)] || {}).user;
+    const old = seen.slice(0, seen.length - CACHE_LIMIT).filter((k) => !yours(k.slice(L.LIB.length)));
     await store.remove(old);
   }
   const keys = Object.keys(all).filter((k) => k.startsWith(`s${SCORE_VERSION}:`) && !(all[k] && (all[k].user || all[k].refined)));
