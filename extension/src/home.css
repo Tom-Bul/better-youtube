@@ -1042,11 +1042,12 @@ html:is(.byt-myhome, .byt-watch) ytd-masthead #container {
   box-shadow: 0 0 0 1px rgba(140, 240, 190, 0.16), 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   backdrop-filter: blur(16px) saturate(140%);
 }
-/* On a video page the island is glass without the blur: as you scroll,
+/* On a video page the island is solid, without the blur: as you scroll,
    the video plays on under it, and blurring a playing video on every frame
-   is heavy (2026-12-25). A little more colour makes up for it. */
+   is heavy (2026-12-25). See-through without the blur, the words under it
+   showed through (the look over the whole site, 2026-12-25). */
 html.byt-watch ytd-masthead #container {
-  background: rgba(14, 34, 24, 0.9);
+  background: rgb(14, 34, 24);
   backdrop-filter: none;
 }
 /* Once you scroll down it tucks in a little, and only grows back at the
@@ -1061,7 +1062,7 @@ html:is(.byt-myhome, .byt-watch).byt-island-small ytd-masthead #container {
   background: rgba(10, 28, 20, 0.78);
 }
 html.byt-watch.byt-island-small ytd-masthead #container {
-  background: rgba(10, 28, 20, 0.94);
+  background: rgb(10, 28, 20);
 }
 /* Both ends sit the same distance from the island's edge on every side,
    so their rounded ends follow the island's (Tom, 2026-12-24: in the small
@@ -1155,6 +1156,17 @@ html:is(.byt-myhome, .byt-watch) #byt-mypage {
     margin-left: 4px;
   }
 }
+/* At 500 px the tabs ran 5 px into YouTube's search button on a video page
+   (the look over the whole site, 2026-12-25). Home keeps its word. */
+@media (max-width: 600px) {
+  #byt-island-nav {
+    gap: 0;
+    margin-left: 2px;
+  }
+  #byt-island-nav .byt-home-tab {
+    padding: 0 8px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   html ytd-masthead #container {
     transition: none;
@@ -1225,6 +1237,9 @@ html.byt-myhome #byt-home .byt-home-goal:not(.small) {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
+  /* As wide as its name, at least 166 px. Only as many as fit in one row
+     show (home.js goalsFit), so none wraps onto a row of its own. */
+  flex: none;
   min-width: 166px;
   max-width: 220px;
   height: 78px;
@@ -1531,10 +1546,6 @@ html.byt-myhome #byt-home .byt-home-picks-side .byt-home-title {
   height: 22px;
 }
 
-/* Keep "Show all" clear of the corner pill's dot. */
-html.byt-myhome #byt-home .byt-home-shelf > header {
-  padding-right: 40px;
-}
 
 /* One column (small windows): the big pick shouldn't fill the screen. */
 @media (max-width: 1000px) {

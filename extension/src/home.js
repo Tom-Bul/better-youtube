@@ -515,6 +515,72 @@
     return score(b) - score(a) || (b.lastSeen || 0) - (a.lastSeen || 0);
   }
 
+  // As many goal tiles as fit in one row, up to six (home.css: as wide as
+  // the name, at least 166 px, 10 px apart, "N more" after them), so the
+  // last one never wraps onto a row of its own (the look over the whole
+  // site, 2026-12-25: the sixth did at 1000 px). The name's width is
+  // reckoned from its length. Counted again when the window changes size.
+  let fitGoals = [];
+  function goalsFit(list = fitGoals) {
+    const root = document.getElementById(ROOT_ID);
+    const room = (root ? root.clientWidth : Math.min(window.innerWidth, 2200)) - 48 - 90;
+    let used = 0;
+    let n = 0;
+    for (const g of list.slice(0, 6)) {
+      used += Math.max(166, 44 + 8.6 * cap(g.theme).length) + 10;
+      if (used > room) break;
+      n++;
+    }
+    return Math.max(2, n);
+  }
+  let fitN = 0;
+  let fitTimer = 0;
+  window.addEventListener(
+    "resize",
+    () => {
+      clearTimeout(fitTimer);
+      fitTimer = setTimeout(() => {
+        if (fitN && goalsFit() !== fitN && document.getElementById(ROOT_ID) && !document.querySelector(`#${ROOT_ID} .byt-menu`)) render();
+      }, 300);
+    },
+    { passive: true }
+  );
+
+  // One channel doesn't fill a row (the look over the whole site,
+  // 2026-12-25: five Fun cards in a row from one channel's family, one
+  // channel on four of five "For your goals"). Among the first five, one
+  // video per channel; in the rest of the row, two. A channel's other
+  // names count as the same ("X", "X 2", "X Gaming", "X Clips"). When too
+  // few channels are left, the rest follow in order.
+  const CHAN_TAIL = /(gaming|games|reacts?|clips|shorts|extra|plus|live|tv|podcast|official|channel|highlights|[0-9]+)$/;
+  function chanKey(it) {
+    let k = (it.channel || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+    for (let i = 0; i < 2; i++) k = k.replace(CHAN_TAIL, "") || k;
+    return k || `#${it.id}`;
+  }
+  const sameChan = (a, b) => a === b || (Math.min(a.length, b.length) >= 5 && (a.includes(b) || b.includes(a)));
+  function spread(list, n) {
+    const out = [];
+    const later = [];
+    const keys = [];
+    for (const it of list) {
+      if (out.length >= n) break;
+      const k = chanKey(it);
+      const seen = keys.filter((x) => sameChan(x, k)).length;
+      if (seen >= (out.length < 5 ? 1 : 2)) {
+        later.push(it);
+        continue;
+      }
+      keys.push(k);
+      out.push(it);
+    }
+    for (const it of later) {
+      if (out.length >= n) break;
+      out.push(it);
+    }
+    return out;
+  }
+
   // used: ids already shown higher up, so a video usually sits in one shelf.
   function shelf(def, used = new Set()) {
     const list = items
@@ -528,9 +594,10 @@
     // The same for what you picked: each of its videos is there, once.
     const whole = !!(musicOnly() ? state.mkind || state.artist : state.goal);
     const open = whole || everyoneOn();
-    let row = list.filter((it) => !used.has(it.id)).slice(0, open ? PAGE : 8);
+    const fresh = list.filter((it) => !used.has(it.id));
+    let row = open ? fresh.slice(0, PAGE) : spread(fresh, 8);
     if (open && !row.length) return null;
-    if (!open && row.length < Math.min(4, list.length)) row = list.slice(0, 8);
+    if (!open && row.length < Math.min(4, list.length)) row = spread(list, 8);
     for (const it of row) used.add(it.id);
     return h(
       "section",
@@ -862,9 +929,10 @@
               : null
           )
         : null;
-    const SHOW = 6;
     // A goal with nothing left to see (all watched) waits until there is.
     const sorted = byCount(goals.map((g) => ({ ...g, videos: n(usual.goals, g.theme) }))).filter((g) => g.videos || n(here.goals, g.theme) || g.theme === state.goal);
+    fitGoals = sorted;
+    const SHOW = (fitN = goalsFit());
     // The goal you picked is always there, even when it isn't in the first six.
     const first = sorted.filter((g, i) => i < SHOW || g.theme === state.goal);
     const shown = allGoals ? sorted : first;
@@ -962,10 +1030,12 @@
     const goalOf = (it) => goalsOf(it)[0] || themesOf(it)[0] || "";
     const chosen = [];
     const goalCount = new Map();
+    // And mostly not two from one channel (see spread).
+    const sameChanCount = (it) => chosen.filter((c) => sameChan(chanKey(c), chanKey(it))).length;
     while (chosen.length < 5 && pool.length) {
       const weights = pool.map((it) => {
         const base = Math.pow(Math.max(1, score(it) - 6), 2) * (it.verdict && it.verdict.refined ? 1.3 : 1);
-        return base * Math.pow(0.35, goalCount.get(goalOf(it)) || 0);
+        return base * Math.pow(0.35, goalCount.get(goalOf(it)) || 0) * Math.pow(0.1, sameChanCount(it));
       });
       let r = Math.random() * weights.reduce((x, y) => x + y, 0);
       let i = 0;
@@ -985,15 +1055,46 @@
     return chosen;
   }
 
+  // Sharper pictures for the picks. The big one is shown about 850 px wide,
+  // twice that on a sharp screen, so the 480 px picture looked blurry (the
+  // look over the whole site, 2026-12-25): it gets YouTube's largest one
+  // there is, swapped in once loaded. Not every video has the large sizes;
+  // where one is missing YouTube sends a 120 px stand-in, which is skipped.
+  // The page is built anew on every change, so the picture that worked is
+  // remembered per video and used straight away the next time ("" = none).
+  const BIG_PICS = ["maxresdefault", "hq720", "sddefault"];
+  const bigPic = new Map();
+  function sharpen(el, id, big) {
+    const img = el.querySelector(".byt-home-thumb img");
+    if (!img) return;
+    img.src = img.src.replace("/mqdefault.jpg", "/hqdefault.jpg");
+    if (!big) return;
+    if (bigPic.has(id)) {
+      if (bigPic.get(id)) img.src = bigPic.get(id);
+      return;
+    }
+    const tryPic = (i) => {
+      if (i >= BIG_PICS.length) return bigPic.set(id, "");
+      const pic = new Image();
+      pic.onload = () => {
+        if (pic.naturalWidth < 640) return tryPic(i + 1);
+        bigPic.set(id, pic.src);
+        if (img.isConnected) img.src = pic.src;
+        else document.querySelector(`#${ROOT_ID} .byt-home-card.big[data-byt-home-id="${CSS.escape(id)}"] .byt-home-thumb img`)?.setAttribute("src", pic.src);
+      };
+      pic.onerror = () => tryPic(i + 1);
+      pic.src = `https://i.ytimg.com/vi/${encodeURIComponent(id)}/${BIG_PICS[i]}.jpg`;
+    };
+    tryPic(0);
+  }
+
   function picks(used) {
     const list = drawPicks();
     if (list.length < 3) return null;
     for (const it of list) used.add(it.id);
     const big = card(list[0]);
     big.classList.add("big");
-    // A sharper picture for the big card.
-    const img = big.querySelector(".byt-home-thumb img");
-    if (img) img.src = img.src.replace("/mqdefault.jpg", "/hqdefault.jpg");
+    sharpen(big, list[0].id, true);
     // Three: the two beside the big one show their whole picture with the
     // words below (Tom picked "B", 2026-12-24); four and five stay rows.
     return h(
@@ -1009,6 +1110,7 @@
           list.slice(1).map((it) => {
             // Title and meta side by side with the thumbnail.
             const el = card(it);
+            sharpen(el, it.id, false);
             const text = h("div", { className: "byt-home-text" });
             for (const x of [...el.querySelectorAll(":scope > .byt-home-title, :scope > .byt-home-meta")]) text.append(x);
             el.querySelector(":scope > .byt-home-thumb").after(text);
@@ -1076,14 +1178,7 @@
         h("p", null, state.artist || state.mkind ? "Pick something else, or clear it." : "Music YouTube shows you lands here. Play something, or search for an artist.")
       );
     }
-    if (everyoneOn() && bare && !state.goal) {
-      return h(
-        "div",
-        { className: "byt-home-empty" },
-        h("h2", null, notJoined() ? "Join to see everyone's videos" : everyone.error ? "Everyone's videos didn't load" : sharing() ? "Videos are on their way" : "Nothing shared yet"),
-        h("p", null, everyone.error ? sayError(everyone.error) : sharing() ? sayComing(everyone.status) : "Videos appear here once Sprouts start sharing. You can share yours in Sprout's panel.")
-      );
-    }
+    if (everyoneOn() && bare && !state.goal) return everyoneEmpty();
     if (bare && state.goal) {
       return h("div", { className: "byt-home-empty" }, h("p", null, "Nothing left to watch on this goal yet. Pick another, or browse YouTube's feed below."));
     }
@@ -1130,6 +1225,15 @@
         : null;
     const few = state.since !== "any" && sinceOk() && state.since !== SINCE[0].key ? sinceCount() : 99;
     return h("div", null, early, few < 8 ? sinceNote(few) : null, top, shelves);
+  }
+  // Everyone's side with nothing on it: why, and what to do.
+  function everyoneEmpty() {
+    return h(
+      "div",
+      { className: "byt-home-empty" },
+      h("h2", null, notJoined() ? "Join to see everyone's videos" : everyone.error ? "Everyone's videos didn't load" : sharing() ? "Videos are on their way" : "Nothing shared yet"),
+      h("p", null, everyone.error ? sayError(everyone.error) : sharing() ? sayComing(everyone.status) : "Videos appear here once Sprouts start sharing. You can share yours in Sprout's panel.")
+    );
   }
   const notJoined = () => everyone.error === "not joined";
   const onlyYou = () => everyone.people <= 1 && everyone.items.every((it) => it.sentByYou);
@@ -1208,7 +1312,7 @@
     const search = h("input", {
       type: "search",
       className: "byt-home-search",
-      placeholder: "Search your library",
+      placeholder: everyoneOn() ? "Search everyone's videos" : "Search your library",
       value: state.search,
       oninput: (e) => {
         state.search = e.target.value;
@@ -1265,9 +1369,11 @@
           : `${list.length} of ${total} ${everyoneOn() ? "shared" : "saved"} videos${state.goal ? ` on ${state.sub || state.goal}` : ""}${timeWords()}`),
       list.length
         ? h("div", { className: "byt-home-grid" }, list.slice(0, state.shown).map(card))
-        : state.since !== "any" && sinceOk()
-          ? sinceNote(0)
-          : h("div", { className: "byt-home-empty" }, h("p", null, "Nothing matches. Try another kind or length.")),
+        : everyoneOn() && !total
+          ? everyoneEmpty()
+          : state.since !== "any" && sinceOk()
+            ? sinceNote(0)
+            : h("div", { className: "byt-home-empty" }, h("p", null, "Nothing matches. Try another kind or length.")),
       list.length > state.shown
         ? h(
             "button",
@@ -1893,6 +1999,7 @@
     }
     darkText();
     if (!on) {
+      document.documentElement.classList.remove("byt-watch-grow");
       for (const id of [WATCH_BADGE, NEXT_CHIPS, NEXT_LIB]) document.getElementById(id)?.remove();
       likesSize.disconnect();
       rowFill.disconnect();
@@ -1916,6 +2023,10 @@
       watchBusy = false;
     }
     if (!onWatch()) return;
+    // Beside a learn, make or think video, the column quiets videos that
+    // score 5 or less (hide.css), so a fun 4 doesn't stand out among learn
+    // 9s (the look over the whole site, 2026-12-25). Nothing moves.
+    document.documentElement.classList.toggle("byt-watch-grow", ["learn", "make", "think"].includes(watchKind()));
     watchBadge();
     nextChips();
   }

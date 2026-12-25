@@ -323,6 +323,7 @@
   // A video that's on the page but not scored yet: a small pill with a
   // spinner, which grows into the real badge when the score arrives.
   function renderPending(card) {
+    delete card.dataset.bytLow;
     const badge = ensureBadge(card);
     if (badge.dataset.loading === "1") return;
     badge.dataset.loading = "1";
@@ -357,6 +358,11 @@
   function renderBadge(card, v) {
     const badge = ensureBadge(card);
     badge.bytVerdict = v;
+    // Scored 5 or less, not music, and not raised or marked good by you:
+    // quieter beside a learning video (hide.css, byt-watch-grow).
+    const low = typeof v.score === "number" && v.score <= 5 && kindOf(v) !== "music" && !v.music && v.user !== "up" && v.user !== "good";
+    if (low) card.dataset.bytLow = "1";
+    else delete card.dataset.bytLow;
     const icon = iconOf(v);
     setIcon(badge.firstChild, icon);
     badge.dataset.icon = icon;

@@ -725,10 +725,16 @@ html.byt-show-scores [data-byt-verdict] > .byt-badge:is([data-user="up"], [data-
 }
 /* On the Sprout page and the video page the pill shrinks to its dot, so it
    never covers a "Show all" link, a card, an Up next title or YouTube's
-   buttons; pointing at it opens it again. */
+   buttons; pointing at it opens it again. It sits in the very corner, in
+   the page's margin, so it doesn't cover the length of a video under it
+   either (the look over the whole site, 2026-12-25). */
+html:is(.byt-myhome, .byt-watch) #byt-status {
+  right: 6px;
+  bottom: 6px;
+}
 html:is(.byt-myhome, .byt-watch) #byt-status:not(:hover):not(:focus-visible):not([data-state="error"]):not([data-peek="1"]) {
   gap: 0;
-  padding: 9px;
+  padding: 5px;
 }
 html:is(.byt-myhome, .byt-watch) #byt-status:not(:hover):not(:focus-visible):not([data-state="error"]):not([data-peek="1"]) .byt-status-text {
   display: none;
@@ -766,6 +772,21 @@ html:is(.byt-myhome, .byt-watch) #byt-status:not(:hover):not(:focus-visible):not
 }
 @keyframes byt-pulse {
   50% { opacity: 0.3; }
+}
+/* Beside a learn, make or think video, videos that score 5 or less are
+   quieter in the column, so a fun 4 doesn't stand out among learn 9s (the
+   look over the whole site, 2026-12-25). They keep their place: nothing
+   moves under your pointer. home.js sets byt-watch-grow, ui.js marks the
+   cards (data-byt-low: not music, not one you raised or marked good).
+   Only YouTube's Up next (#related, which moves below the video in narrow
+   windows), not a playlist beside it, and never a swapped card, whose
+   good video lies over the hidden one's score. */
+html.byt-watch.byt-watch-grow ytd-watch-flexy #related [data-byt-low="1"][data-byt-verdict="keep"]:not([data-byt-swapped="1"]) {
+  opacity: 0.45;
+  transition: opacity 0.2s ease;
+}
+html.byt-watch.byt-watch-grow ytd-watch-flexy #related [data-byt-low="1"][data-byt-verdict="keep"]:not([data-byt-swapped="1"]):is(:hover, :focus-within) {
+  opacity: 1;
 }
 /* On a video the pill can sit over the picture as you scroll, so its dots
    hold still there: nothing that moves on its own over a playing video
