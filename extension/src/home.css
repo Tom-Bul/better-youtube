@@ -1971,17 +1971,18 @@ html[data-byt-light]:not([dark]) ytd-masthead #background[style*="opacity"] {
    affect, and restyles the whole page on every change: about 15 ms each
    time, so every frame of the Sprout switch's travel stuttered. Whole class
    names, tags and ids only, and the places it leaves alone are put back
-   white by the rule after it. */
+   white by the rule after it. The button names are every filled/overlay
+   one in YouTube's own style sheets (read off youtube.com, 2026-12-25). */
 html[data-byt-light]:not([dark]) :is(ytd-masthead:not([dark]), ytd-watch-flexy) svg :is([fill="rgb(255,255,255)"], [fill="rgb(255, 255, 255)"]) {
   fill: #000 !important;
 }
 html[data-byt-light]:not([dark]) :is(ytd-masthead:not([dark]), ytd-watch-flexy) svg :is([stroke="rgb(255,255,255)"], [stroke="rgb(255, 255, 255)"]) {
   stroke: #000 !important;
 }
-html[data-byt-light]:not([dark]) :is(mask, clipPath, defs, .html5-video-player, #movie_player, ytd-player, ytd-thumbnail, yt-thumbnail-view-model, .yt-spec-button-shape-next--filled, .yt-spec-button-shape-next--overlay, .ytSpecButtonShapeNextFilled, .ytSpecButtonShapeNextOverlay) :is([fill="rgb(255,255,255)"], [fill="rgb(255, 255, 255)"]) {
+html[data-byt-light]:not([dark]) :is(mask, clipPath, defs, .html5-video-player, #movie_player, ytd-player, ytd-thumbnail, yt-thumbnail-view-model, .yt-spec-button-shape-next--filled, .yt-spec-button-shape-next--overlay, .yt-spec-button-shape-next--overlay-dark, .ytSpecButtonShapeNextFilled, .ytSpecButtonShapeNextOverlay, .ytSpecButtonShapeNextOverlayDark) :is([fill="rgb(255,255,255)"], [fill="rgb(255, 255, 255)"]) {
   fill: #fff !important;
 }
-html[data-byt-light]:not([dark]) :is(mask, clipPath, defs, .html5-video-player, #movie_player, ytd-player, ytd-thumbnail, yt-thumbnail-view-model, .yt-spec-button-shape-next--filled, .yt-spec-button-shape-next--overlay, .ytSpecButtonShapeNextFilled, .ytSpecButtonShapeNextOverlay) :is([stroke="rgb(255,255,255)"], [stroke="rgb(255, 255, 255)"]) {
+html[data-byt-light]:not([dark]) :is(mask, clipPath, defs, .html5-video-player, #movie_player, ytd-player, ytd-thumbnail, yt-thumbnail-view-model, .yt-spec-button-shape-next--filled, .yt-spec-button-shape-next--overlay, .yt-spec-button-shape-next--overlay-dark, .ytSpecButtonShapeNextFilled, .ytSpecButtonShapeNextOverlay, .ytSpecButtonShapeNextOverlayDark) :is([stroke="rgb(255,255,255)"], [stroke="rgb(255, 255, 255)"]) {
   stroke: #fff !important;
 }
 /* The player: softer corners and a shadow, nothing inside it. */
