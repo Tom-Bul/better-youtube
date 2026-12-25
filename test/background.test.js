@@ -1417,7 +1417,7 @@ test("the library is read once, then kept up to date from what changes", async (
   const local = { "lib:a": rec("a"), "s6:a": learn(7), "lib:b": rec("b"), "s6:b": learn(6), "watch:b": { id: "b", opens: 1 } };
   const app = start({ changed, local });
   const now = (changes) => changed.forEach((f) => f(changes, "local"));
-  const list = async () => (await app.listener({ type: "library" }, {})).items.map((i) => [i.id, i.verdict && i.verdict.score, !!i.watch, i.musicKind || ""].join());
+  const list = async () => [...(await app.listener({ type: "library" }, {})).items].map((i) => [i.id, i.verdict && i.verdict.score, !!i.watch, i.musicKind || ""].join());
   now({ "lib:early": { newValue: rec("early") } }); // while the first read is under way
   assert.deepStrictEqual(await list(), ["a,7,false,", "b,6,true,", "early,,false,"]);
   assert.strictEqual((await app.listener({ type: "themes" }, {})).themes[0].videos, 2);
@@ -1427,5 +1427,5 @@ test("the library is read once, then kept up to date from what changes", async (
   assert.strictEqual((await app.listener({ type: "themes" }, {})).themes[0].videos, 3);
   now({ "lib:b": { oldValue: rec("b") }, "s6:b": { oldValue: learn(6) }, "lib:a": { newValue: rec("a", { title: "New" }) } });
   const { items } = await app.listener({ type: "library" }, {});
-  assert.deepStrictEqual(items.map((i) => i.title), ["T early", "New"]);
+  assert.deepStrictEqual([...items].map((i) => i.title), ["T early", "New"]);
 });
