@@ -1131,6 +1131,17 @@ test("Sage looks once at what Scout calls fun, if it may be an essay", async () 
   assert.strictEqual(app.reviewOrder.length, 2); // for good
 });
 
+test("Putting it all back also stops the looks still to come", async () => {
+  const lib = (id) => ({ [`lib:${id}`]: { id, title: `Why this film works ${id}` } });
+  const local = { ...lib("a"), "s6:a": fun({ kind: "think", score: 8, art: 2, wasFun: fun({ art: 1 }) }), ...lib("b"), "s6:b": fun({ art: 1 }), ...lib("c"), "s6:c": fun(), ...lib("d"), "s6:d": fun({ user: "kind" }) };
+  const app = start({ local, sync: { reviewOn: true }, tags: [{ name: SAGE_MODEL }], cardKind: { [SAGE_MODEL]: "think:high" } });
+  assert.deepStrictEqual({ ...(await app.listener({ type: "undoArtLook" }, {})) }, { ok: true, videos: 1 });
+  await sleep(120);
+  for (const id of ["a", "b", "c"]) assert.deepStrictEqual(timeless(local[`s6:${id}`]), { ...timeless(fun()), art: 2 }, id);
+  assert.ok(!local["s6:d"].art);
+  assert.deepStrictEqual(app.reviewOrder, []);
+});
+
 test("Sage's look at a maybe essay only ever moves it up, and is asked once", async () => {
   for (const said of ["junk:low", "fun:low", "news:high", "music:mid"]) {
     const local = { "lib:a": { id: "a", title: "Why this film works" }, "s6:a": fun({ art: 1 }) };

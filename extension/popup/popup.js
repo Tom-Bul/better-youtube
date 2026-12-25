@@ -235,6 +235,22 @@ browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
     await save("reviewOn", settings.reviewOn);
     showReview();
   });
+  // Open in a tab, the panel can be older than a switch flipped elsewhere: the
+  // Sprout logo, or "Skip Sage" on the setup page.
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== "sync") return;
+    for (const key of ["aiFilter", "myHome", "swapFiltered", "showScores", "reviewOn"]) {
+      if (!changes[key]) continue;
+      const on = BYT.withDefaults({ [key]: changes[key].newValue })[key] !== false;
+      if ($(key).checked === on) continue;
+      $(key).checked = on;
+      settings[key] = on;
+      if (key === "aiFilter") {
+        syncFilterSection();
+        showStatus(settings);
+      } else if (key === "reviewOn") showReview();
+    }
+  });
   $("reviewModel").value = settings.reviewModel || BYT.AI_DEFAULTS.reviewModel || "";
   let reviewTimer = null;
   const saveReviewModel = async () => {

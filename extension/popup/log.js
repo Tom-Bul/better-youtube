@@ -223,7 +223,11 @@ function render() {
 }
 
 async function load() {
-  current = await browser.runtime.sendMessage({ type: "getLog" });
+  try {
+    current = await browser.runtime.sendMessage({ type: "getLog" });
+  } catch (e) {
+    return; // Sprout is changing accounts: "Refresh" works again in a moment
+  }
   render();
 }
 

@@ -1967,13 +1967,17 @@ async function sagesArtLook({ video, review }, signal) {
   if (signal.aborted) throw new Error("cancelled");
   await settleArt([video], stamp(answer, review.model, [video]), review.model, true);
 }
-// Everything the second look moved goes back to what it was, for good. Your
-// own marks since then stay.
+// Everything the second look moved goes back to what it was, for good, and
+// what still waits for its look won't get one. Your own marks since then stay.
 async function undoArtLook() {
   await memoryLoaded;
   const back = {};
-  for (const [id, v] of memory) if (v && v.wasFun && !v.user) back[id] = { ...v.wasFun, art: F.ART_SAGE };
-  if (Object.keys(back).length) await writeCache(back);
+  const waits = {};
+  for (const [id, v] of memory) {
+    if (v && v.wasFun && !v.user) back[id] = { ...v.wasFun, art: F.ART_SAGE };
+    else if (calledFun(v) || scoutsFun(v)) waits[id] = { ...v, art: F.ART_SAGE };
+  }
+  await writeCache({ ...back, ...waits });
   notifyTab(null, back);
   log({ type: "art-look-undone", videos: Object.keys(back).length });
   return { ok: true, videos: Object.keys(back).length };
