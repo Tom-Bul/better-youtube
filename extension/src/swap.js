@@ -5,7 +5,10 @@
 // good videos instead of grey boxes. Point at it to see what it replaced;
 // the ⋯ link shows the original once.
 //
-// Works on YouTube's home grid and the list next to a video. Uses your
+// Works on YouTube's home grid and the list next to a video, not in search:
+// you chose those words, so another video there would look like YouTube's
+// answer to them (The Designer, 2026-12-25). There the placeholder stays, and
+// it says a video was filtered. Uses your
 // own library first ({type:"library"}). A new library has few good videos
 // yet, so it fills up from everyone's list, as saved on this computer
 // ({type:"sharedVideos"}, only once you've joined), and then from your
@@ -30,6 +33,9 @@
     'html.byt-ai-hide [data-byt-verdict="junk"][data-byt-soft="1"]',
     'html.byt-music-hide [data-byt-music="1"][data-byt-soft="1"]',
   ].join(", ");
+
+  // Those of them that still need a swap.
+  const gaps = () => [...document.querySelectorAll(FILTERED)].filter((c) => !c.dataset.bytSwapped && !c.closest("ytd-search"));
 
   const fine = (it) =>
     it && it.id && it.title && it.verdict && !it.verdict.music && it.verdict.kind !== "music" && it.verdict.kind !== "junk" && !(it.verdict.user === "hide" || it.verdict.user === "junk");
@@ -259,8 +265,7 @@
     if (!pool.length) return;
     // Music only: a swap would bring in a video that isn't music.
     if (settings.musicMode === "only") return;
-    for (const card of document.querySelectorAll(FILTERED)) {
-      if (card.dataset.bytSwapped) continue;
+    for (const card of gaps()) {
       const r = card.getBoundingClientRect();
       if (r.width < 120 || r.height < 60) continue; // too small to fit a card
       const it = pick();
@@ -308,8 +313,7 @@
   setInterval(() => {
     if (document.hidden || !settings.swapFiltered || settings.musicMode === "only") return;
     if (pool.length >= ENOUGH) return;
-    if (![...document.querySelectorAll(FILTERED)].some((c) => !c.dataset.bytSwapped)) return;
-    soon();
+    if (gaps().length) soon();
   }, SHORT_EVERY_MS);
   // A new page in YouTube's app: start over with fresh picks.
   document.addEventListener("yt-navigate-finish", () => {
