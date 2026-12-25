@@ -125,9 +125,11 @@
       awayMs = 0;
       return;
     }
-    // Only a picture that should be moving counts.
+    // Only a picture that should be moving counts. Fewer pictures than before
+    // is another video in the same player; none at all is a browser set to
+    // keep that number to itself.
     const ran = now.t - still.t;
-    if (v !== still.v || document.hidden || v.paused || v.seeking || inAd() || !onScreen(v) || ran < 0 || ran > 2 * FROZEN_S * v.playbackRate) {
+    if (v !== still.v || !now.painted || now.painted < still.painted || document.hidden || v.paused || v.seeking || inAd() || !onScreen(v) || ran < 0 || ran > 2 * FROZEN_S * v.playbackRate) {
       still = { v, tries: v === still.v ? still.tries : 0, ...now };
       return;
     }
@@ -139,15 +141,25 @@
       return;
     }
     still = { v, tries: 1, ...now };
-    const { display } = v.style;
-    v.style.display = "none";
-    setTimeout(() => (v.style.display = display), REDRAW_MS);
+    const display = v.style.getPropertyValue("display");
+    const priority = v.style.getPropertyPriority("display");
+    v.style.setProperty("display", "none");
+    // Unless YouTube has set one of its own meanwhile.
+    setTimeout(() => v.style.display === "none" && v.style.setProperty("display", display, priority), REDRAW_MS);
   }
 
   document.addEventListener("timeupdate", onTime, true);
   document.addEventListener("timeupdate", checkPicture, true);
   document.addEventListener("play", watchPicture, true);
-  document.addEventListener("seeking", () => current && (current.lastTime = null), true);
+  document.addEventListener(
+    "seeking",
+    (e) => {
+      if (current) current.lastTime = null;
+      // Seconds skipped are not seconds the sound ran on.
+      if (still && e.target === still.v) still = { ...still, ...counts(still.v) };
+    },
+    true
+  );
   // Not on the first load: there the title is already this video's own.
   let arrived = false;
   document.addEventListener("yt-navigate-start", () => arrived && (before = shownTitle()));
