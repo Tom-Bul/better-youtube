@@ -902,6 +902,12 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   };
   let a = await look({ ...video, transcriptStatus: "not fetched" }, image);
   if (!a) throw new Error("no score in the full check");
+  // Music, says this look, of what's surely a lesson and what the look before
+  // called learn, make or think: that call stays. (Sage does this to one
+  // lesson in eight.) The title has to be a clear one: a song that Scout took
+  // for a lesson has only this look to put it right.
+  const kept = !!a.music && lessonTitle(video) && F.surelyLesson(video.title) && F.GROWTH.includes(F.modernKind(verdict.kind, verdict.goals));
+  if (kept) a = Object.fromEntries(["kind", "quality", "score", "goals", "themes"].filter((k) => k in verdict).map((k) => [k, verdict[k]]));
   let page = null;
   if (!video.linkOnly && (await pageCouldChange(a, verdict, review, video.title))) {
     page = await fetchVideoPage(video.id, signal);
@@ -921,7 +927,7 @@ async function deepCheck({ video, tabId, verdict, review }, signal) {
   // says lesson was judged by the AI, so it doesn't come back (lessonBack).
   let result = a.music
     ? { ...F.MUSIC, deep: true, ...(page && page.category === "Music" && !lessonTitle(video) ? { category: "Music" } : {}) }
-    : { ...a, deep: true, fast: verdict.kind || verdict.score, full: a.kind || a.score, page: !!page, thumbnail: !!image };
+    : { ...a, deep: true, fast: verdict.kind || verdict.score, full: kept ? "music" : a.kind || a.score, page: !!page, thumbnail: !!image };
   // Junk only counts once the video's page was read: otherwise the verdict
   // it had stays, with what this look learned (themes, goals).
   if (result.kind === "junk" && !page && verdict.kind && verdict.kind !== "junk") {

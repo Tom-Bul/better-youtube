@@ -382,3 +382,8 @@ test("talk about a game's latest changes is fun, how balance works is not", () =
   assert.strictEqual(talk("Why Are Games So Hard To Balance?").kind, "learn");
   assert.strictEqual(talk("Rome, for history buffs", { goals: ["history"], themes: ["roman empire"] }).kind, "learn");
 });
+
+test("surely a lesson: not a song that's only named like one", () => {
+  for (const t of ["As Much MUSIC THEORY As I Can Teach In 1 hour", 'What Makes This Song Great? "More Than a Feeling" BOSTON', "Amazing Grace Easy Piano Tutorial", "Duduk Lesson 1- How to Prepare the Duduk to Play", "How I wish HARMONY was explained to me as a student"]) assert.ok(F.lesson(t) && F.surelyLesson(t), t);
+  for (const t of ["What Makes You Beautiful", "Learning to Fly", "How to Save a Life", "Story of My Life", "Breakdown", "Crash Course in Brain Surgery", "Lesson Learned", "Piano Lesson - Michael Nyman", "Swimming Lessons", "This Song Is About You", "The Music Theory Song", "Tutorial", "4 Chords", "How to Write a Love Song"]) assert.ok(!F.surelyLesson(t), t);
+});

@@ -1308,3 +1308,22 @@ test("a lesson Scout calls music at first sight gets a closer look, a song doesn
   assert.strictEqual(app.local["s6:s"].kind, "music");
   assert.ok(!app.local["s6:s"].deep);
 });
+
+test("a sure lesson that Sage takes for music keeps Scout's call, never a 9; a song named like a lesson is music", async () => {
+  for (const [title, kind] of [[THEORY, "learn"], ["Learning to Fly", "music"], ["Thing r", "music"]]) {
+    const local = toReview();
+    Object.assign(local["s6:r"], { score: 8, quality: "high" });
+    local["lib:r"].title = title;
+    const more = { sync: { reviewOn: true }, tags: [{ name: SAGE_MODEL, size: 6.1 * GB }], page: MUSIC_PAGE, kind: "music" };
+    start({ local, ...more });
+    await until(() => local["s6:r"].refined);
+    const saved = JSON.stringify(local["s6:r"]);
+    assert.strictEqual(local["s6:r"].kind, kind, title);
+    if (kind === "learn") assert.strictEqual(local["s6:r"].score, 8);
+    // Settled: the next start changes nothing and asks nobody.
+    const next = start({ local, ...more });
+    await sleep(60);
+    assert.strictEqual(JSON.stringify(local["s6:r"]), saved);
+    assert.strictEqual(next.reviewOrder.length, 0);
+  }
+});

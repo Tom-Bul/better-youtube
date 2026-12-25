@@ -474,6 +474,12 @@ Then one more line: themes: topic, topic`;
   // anything a lesson by itself: an AI has to have said learn, make or think.
   const LESSON = /\b(lessons?|tutorials?|masterclass|courses?|(music|guitar|chord|jazz|harmony) theory|basics|beginners?|explain(s|ed)?|analy[sz](e|es|ing|is)|breakdown|how (to|i|do|does|did|it|they|we|you|\w+ (works?|became|changed|made))|why (this|is|are|do|does|did|you|we|it|\w+ (is|are|sounds?|works?))|what makes|(history|story|science|anatomy|genesis|birth) of|documentary|learn(ing)?|tips|chords|scales|circle of (5ths|fifths)|understanding|songwriting|composition|devlog|reacts?|reaction|interview)\b/i;
   const lesson = (title) => LESSON.test(title || "");
+  // Titles that can hardly be a song's, for where nothing else would put a
+  // wrong call right: "What Makes You Beautiful" and "Learning to Fly" pass
+  // LESSON, not this. Of 136 lessons it knows 93, and none of the songs among
+  // 538 videos, most of them picked for names like a lesson's (2026-12-25).
+  const SURE_LESSON = /\b((easy|beginner|first|free) (piano|guitar|keyboard|bass|drum) (lessons?|tutorials?|course)|(piano|guitar|bass|drum|violin|cello|ukulele|keyboard|duduk|music|vocal|singing|theory|production)( \w+)? (lessons?|tutorials?|(crash )?course|master ?class|basics)\b(?!\s*(-|$))|(music|guitar|harmony|jazz) theory\b(?! song)|(chords?|piano|guitar|keyboard|theory|production|songs) for (absolute |complete |total )?beginners|chord progressions?|(guitar|piano|beginner) chords|(major|minor|pentatonic) scales?|scales (&|and) modes|circle of (5ths|fifths)|(was|were) explained to me|(theory|harmony|modes|scales|chords|intervals|rhythms?) explained|(song|music|harmonic|chord|songwriting) analysis|analy[sz]e (music|lyrics|songs?|a song)|what makes this song|why this song (\w+ )?works|song breakdown|how to (play|read|learn) .*\b(piano|guitar|keyboard|sheet)|how to (compose|write (better|great|a (great|good) melody))|(learn|learning) (music|piano|guitar|chords|any song)|songwriting (formula|tips|lessons?|for|analysis)|for songwriters|(history|evolution|origins?) of (jazz|blues|rock|hip.?hop|techno)|(music|jazz|historical) documentary|sound like (franz liszt|liszt|beethoven|bach|mozart|chopin|debussy|rachmaninoff))/i;
+  const surelyLesson = (title) => SURE_LESSON.test(title || "");
   // A saved lesson that the page's category turned into music, as it should
   // be now: what Scout itself had called it, or music to ask Scout about once
   // more (its rules count as old). null: nothing to change.
@@ -496,7 +502,7 @@ Then one more line: themes: topic, topic`;
     const q = QUALITIES.includes(v.quality) ? v.quality : "mid";
     const band = KINDS[v.kind].scores[QUALITIES.indexOf(q)];
     if (!v.refined || (v.pv || 1) < PROMPT_VERSION) return band; // Scout alone: 8 at most
-    if (v.full === "junk") return band; // Sage said junk and only wasn't believed (keepFirst): no agreement
+    if (v.full === "junk" || v.full === "music") return band; // Sage said junk or music and only wasn't believed: no agreement
     // Both must agree it's a growth video (learn, make or think), and rate it.
     if (!GROWTH.includes(modernKind(v.fast, v.goals))) return band;
     if ((v.fastPv || 1) < PROMPT_VERSION) return band; // Scout's vote from older rules: asked again (scoutVote)
@@ -662,6 +668,7 @@ Then one more line: themes: topic, topic`;
     ART_SAGE,
     maybeEssay,
     lesson,
+    surelyLesson,
     lessonBack,
     SAYS_ESSAY,
     keepFirst,
