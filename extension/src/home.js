@@ -1690,25 +1690,33 @@
   // its real width, not from a guess (home.css). Measured at the click, when
   // the logo has surely loaded, and let go again once it's back: kept, it
   // could cut the logo off after the window changed.
+  // Smoothness (2026-12-25): the width is kept on the logo itself, not on
+  // the page (a value on <html> made the browser restyle the whole page twice
+  // per click), and it's not measured while the logo is still moving, rather
+  // than stopping it to measure (two more full restyles).
   let logoTimer = null;
   function measureLogo() {
     const html = document.documentElement;
+    const logo = document.querySelector("ytd-masthead #start ytd-topbar-logo-renderer");
+    if (!logo) return;
     clearTimeout(logoTimer);
     if (html.matches(".byt-sprout-on, .byt-myhome, .byt-watch")) {
       logoTimer = setTimeout(() => {
-        if (!html.matches(".byt-sprout-on")) html.style.removeProperty("--byt-logo-w");
+        if (!html.matches(".byt-sprout-on")) logo.style.removeProperty("--byt-logo-w");
       }, 1500);
       return;
     }
     // Clicked again while the logo was still growing back: the width from
-    // before is right, and without one it's measured with nothing moving.
-    if (html.style.getPropertyValue("--byt-logo-w")) return;
-    const logo = document.querySelector("ytd-masthead #start ytd-topbar-logo-renderer");
-    if (!logo) return;
-    logo.style.transition = "none";
+    // before is right.
+    if (logo.style.getPropertyValue("--byt-logo-w")) return;
+    if (logo.getAnimations?.().length) return;
     const w = logo.getBoundingClientRect().width;
-    if (w && w <= 400) html.style.setProperty("--byt-logo-w", `${Math.ceil(w)}px`);
-    void logo.offsetWidth;
+    if (!w || w > 400) return;
+    // Taken in at once, without gliding there, so its narrowing starts from
+    // this width (only the logo's own style is worked out again: cheap).
+    logo.style.transition = "none";
+    logo.style.setProperty("--byt-logo-w", `${Math.ceil(w)}px`);
+    void getComputedStyle(logo).maxWidth;
     logo.style.transition = "";
   }
   // The switch has another place in each look, so after a press YouTube's logo

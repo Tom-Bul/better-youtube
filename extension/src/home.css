@@ -776,10 +776,15 @@ html[dark] #byt-music {
     clip-path: inset(0 calc((2 - var(--byt-i)) * 38px) 0 calc(var(--byt-i) * 38px) round 18px);
     transition: transform 0.3s cubic-bezier(0.25, 1, 0.5, 1), clip-path 0.3s cubic-bezier(0.25, 1, 0.5, 1), background-color 0.2s ease, box-shadow 0.2s ease;
   }
-  ytd-masthead #center:has(> #byt-music:is(:hover, :has(:focus-visible))) {
+  /* Speed (2026-12-25): no :hover inside :has() here. With it, every
+     change of what the pointer is over, anywhere on the page, made the
+     browser restyle the whole page (about 15-20 ms each), which made the
+     Sprout switch and scrolling stutter. */
+  ytd-masthead #center:is(:hover, :focus-within) {
     z-index: 3;
   }
-  #byt-music:is(:hover, :has(:focus-visible)) .byt-music-track {
+  #byt-music:hover .byt-music-track,
+  #byt-music:has(:focus-visible) .byt-music-track {
     transform: translateX(calc((2 - var(--byt-at, var(--byt-i))) * 38px));
     clip-path: inset(-16px round 34px);
     background: var(--byt-seg-open);
@@ -824,10 +829,12 @@ html:is(.byt-myhome, .byt-watch) ytd-masthead #end :is(ytd-button-renderer, ytd-
 html:is(.byt-myhome, .byt-watch, .byt-sprout-on) ytd-masthead #start ytd-topbar-logo-renderer {
   transform: translateX(-24px) scale(0.8);
 }
-/* The side strip slides away and the page takes its room. */
-ytd-mini-guide-renderer,
-ytd-page-manager {
-  transition: transform 0.5s var(--byt-spring), opacity 0.25s ease, margin-left 0.5s var(--byt-spring);
+/* The side strip slides away and the page takes its room. The page takes
+   it at once: gliding its edge made the browser lay out and paint the whole
+   page again on every frame of the switch, which made it stutter
+   (2026-12-25). The page changes under it anyway. */
+ytd-mini-guide-renderer {
+  transition: transform 0.5s var(--byt-spring), opacity 0.25s ease;
 }
 html:is(.byt-myhome, .byt-watch) ytd-mini-guide-renderer {
   transform: translateX(-100%);
@@ -1034,6 +1041,14 @@ html:is(.byt-myhome, .byt-watch) ytd-masthead #container {
   box-shadow: 0 0 0 1px rgba(140, 240, 190, 0.16), 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   backdrop-filter: blur(16px) saturate(140%);
 }
+/* On a video page the island is glass without the blur: as you scroll,
+   the video plays on under it, and blurring a playing video on every frame
+   is heavy and can leave the picture frozen (2026-12-25). A little more
+   colour makes up for it. */
+html.byt-watch ytd-masthead #container {
+  background: rgba(14, 34, 24, 0.9);
+  backdrop-filter: none;
+}
 /* Once you scroll down it tucks in a little, and only grows back at the
    top of the page (Tom, 2026-12-23). It's fixed, so nothing on the page
    moves. */
@@ -1044,6 +1059,9 @@ html:is(.byt-myhome, .byt-watch).byt-island-small ytd-masthead #container {
   padding: 0 5px 0 6px !important;
   border-radius: 25px;
   background: rgba(10, 28, 20, 0.78);
+}
+html.byt-watch.byt-island-small ytd-masthead #container {
+  background: rgba(10, 28, 20, 0.94);
 }
 /* Both ends sit the same distance from the island's edge on every side,
    so their rounded ends follow the island's (Tom, 2026-12-24: in the small
@@ -1946,12 +1964,25 @@ html[data-byt-light]:not([dark]) ytd-masthead #background[style*="opacity"] {
 /* YouTube's moving icons (the thumb on the like button) have the dark
    theme's white written into them when they're drawn. Not over pictures, in
    the player, in the bar while it's black (theatre mode), or on buttons that
-   are dark in the light theme too. */
-html[data-byt-light]:not([dark]) :is(ytd-masthead:not([dark]), ytd-watch-flexy) svg :is([fill="rgb(255,255,255)"], [fill="rgb(255, 255, 255)"]):not(:is(mask, clipPath, defs, .html5-video-player, #movie_player, ytd-player, ytd-thumbnail, yt-thumbnail-view-model, [class*="shape-next--filled"], [class*="shape-next--overlay"], [class*="ShapeNextFilled"], [class*="ShapeNextOverlay"]) *) {
+   are dark in the light theme too.
+   Speed (2026-12-25): no part of a class name to look for in front of a
+   space here or in any rule like it ([class*=...] followed by a descendant).
+   With one, the browser can't tell which elements a changed class could
+   affect, and restyles the whole page on every change: about 15 ms each
+   time, so every frame of the Sprout switch's travel stuttered. Whole class
+   names, tags and ids only, and the places it leaves alone are put back
+   white by the rule after it. */
+html[data-byt-light]:not([dark]) :is(ytd-masthead:not([dark]), ytd-watch-flexy) svg :is([fill="rgb(255,255,255)"], [fill="rgb(255, 255, 255)"]) {
   fill: #000 !important;
 }
-html[data-byt-light]:not([dark]) :is(ytd-masthead:not([dark]), ytd-watch-flexy) svg :is([stroke="rgb(255,255,255)"], [stroke="rgb(255, 255, 255)"]):not(:is(mask, clipPath, defs, .html5-video-player, #movie_player, ytd-player, ytd-thumbnail, yt-thumbnail-view-model, [class*="shape-next--filled"], [class*="shape-next--overlay"], [class*="ShapeNextFilled"], [class*="ShapeNextOverlay"]) *) {
+html[data-byt-light]:not([dark]) :is(ytd-masthead:not([dark]), ytd-watch-flexy) svg :is([stroke="rgb(255,255,255)"], [stroke="rgb(255, 255, 255)"]) {
   stroke: #000 !important;
+}
+html[data-byt-light]:not([dark]) :is(mask, clipPath, defs, .html5-video-player, #movie_player, ytd-player, ytd-thumbnail, yt-thumbnail-view-model, .yt-spec-button-shape-next--filled, .yt-spec-button-shape-next--overlay, .ytSpecButtonShapeNextFilled, .ytSpecButtonShapeNextOverlay) :is([fill="rgb(255,255,255)"], [fill="rgb(255, 255, 255)"]) {
+  fill: #fff !important;
+}
+html[data-byt-light]:not([dark]) :is(mask, clipPath, defs, .html5-video-player, #movie_player, ytd-player, ytd-thumbnail, yt-thumbnail-view-model, .yt-spec-button-shape-next--filled, .yt-spec-button-shape-next--overlay, .ytSpecButtonShapeNextFilled, .ytSpecButtonShapeNextOverlay) :is([stroke="rgb(255,255,255)"], [stroke="rgb(255, 255, 255)"]) {
+  stroke: #fff !important;
 }
 /* The player: softer corners and a shadow, nothing inside it. */
 html.byt-watch ytd-watch-flexy[default-layout] #ytd-player,
@@ -2169,7 +2200,10 @@ html.byt-show-scores #byt-watch-badge > .byt-badge {
   visibility: visible;
   transition: visibility 0s 0.12s;
 }
-#byt-watch-badge:is(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge > :not(.byt-badge-votes),
+/* The badge's parts by name, not ":not(.byt-badge-votes)": after a :has()
+   that made the whole page restyle whenever YouTube changed anything
+   (2026-12-25). */
+#byt-watch-badge:is(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge > :is(.byt-badge-icon, .byt-badge-score, .byt-badge-mark),
 #byt-watch-badge:is(:hover, :focus-within, :has(> .byt-menu)) > .byt-badge .byt-badge-num {
   visibility: hidden;
   transition: visibility 0s 0.12s;
@@ -2463,11 +2497,13 @@ html[data-byt-dark] :is(.ytChipShapeActive, yt-chip-cloud-chip-renderer[selected
 html[data-byt-dark] ytd-author-comment-badge-renderer {
   color: #0f0f0f !important;
 }
+/* Whole class names only in front of the space (see the speed note above,
+   "no part of a class name"). */
 html[data-byt-dark]
   :is(
     .yt-spec-button-shape-next--filled.yt-spec-button-shape-next--mono,
-    [class*="ytSpecButtonShapeNextFilled"][class*="ytSpecButtonShapeNextMono"]
-  ):not([disabled], [aria-disabled="true"], [class*="MonoInverse"], [class*="mono-inverse"])
+    .ytSpecButtonShapeNextFilled.ytSpecButtonShapeNextMono
+  ):not([disabled], [aria-disabled="true"], .ytSpecButtonShapeNextMonoInverse, .yt-spec-button-shape-next--mono-inverse)
   *,
 html[data-byt-dark] ytd-author-comment-badge-renderer * {
   color: inherit !important;

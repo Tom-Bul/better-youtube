@@ -100,6 +100,7 @@
   // whole again when you point away, and when the swap goes away under the
   // pointer, which sends no pointerleave.
   function uncut(card) {
+    delete card.dataset.bytPeel;
     for (const part of card.children) if (part.style.clipPath) part.style.removeProperty("clip-path");
   }
   function takeOff(a) {
@@ -212,6 +213,10 @@
     // How far the page peels: its whole height, so the right half of the
     // picture shows what's underneath. Measured here, as cards change size.
     corner.addEventListener("pointerenter", () => {
+      // Tells hide.css the card is peeled. A ":has(... :hover)" rule did
+      // this before, but made the browser restyle the whole page whenever
+      // YouTube changed anything (2026-12-25).
+      card.dataset.bytPeel = a.dataset.layout;
       fillPeek(peek, card, row);
       const b = box.getBoundingClientRect();
       const size = Math.round(b.height);
