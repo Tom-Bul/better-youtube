@@ -38,6 +38,9 @@
         "src/watch.js",
         "src/musickind.js",
         "src/deeper.js",
+        "src/home-base.js",
+        "src/home-shelves.js",
+        "src/home-video.js",
         "src/home.js"
       ],
       "css": [
