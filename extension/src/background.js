@@ -2188,7 +2188,7 @@ async function deeperWords(id, now) {
   const rec = saved[L.libKey(id)];
   const ready = known && known.light === D.isLight(verdict) ? { words: known.words } : null;
   // Asked again each time: the video's themes may have come in since.
-  if (ready && known.side && maySide(id, rec, verdict)) ready.side = known.side;
+  if (ready && O.whole(known.side) && maySide(id, rec, verdict)) ready.side = known.side;
   if (ready && !wantsSide(id, rec, verdict, known)) return ready;
   if ((!ready && wordsSkip.has(id)) || !(await sageCanWrite())) return ready || { words: null };
   wordsWanted.delete(id);
@@ -2253,7 +2253,7 @@ async function sidePicks({ id, q, results }) {
   const rec = saved[L.libKey(id)];
   const verdict = memory.get(id);
   const side = (saved[WORDS + id] || {}).side;
-  if (!side || !side.searches.includes(q) || !deeperOk(rec, verdict) || !maySide(id, rec, verdict)) return { picks: null };
+  if (!O.whole(side) || !side.searches.includes(q) || !deeperOk(rec, verdict) || !maySide(id, rec, verdict)) return { picks: null };
   const list = results
     .filter((r) => r && r.id && r.id !== id && r.title && !L.tender(r))
     .slice(0, O.READ)

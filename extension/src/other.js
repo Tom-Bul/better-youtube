@@ -77,7 +77,11 @@
       messages: [{ role: "user", content }],
       ...more,
     }),
-    read,
+    // Nothing at all isn't a no: that would be kept for good.
+    read: (body) => {
+      if (!said(body).trim() && !(body && Array.isArray(body.logprobs) && body.logprobs.length)) throw new Error("empty answer");
+      return read(body);
+    },
   });
   const said = (body) => String((body && body.message && body.message.content) || "");
   // How sure the yes is, 0 to 1. An Ollama that doesn't tell only says yes
@@ -198,7 +202,10 @@ Which of these videos argue FOR my view, seriously and calmly? Not ones that arg
     return picks;
   }
 
-  const api = { never, mayAsk, write, pick, sure, READ };
+  // A saved one that can be shown (a backup file may have been changed by hand).
+  const whole = (side) => !!side && [side.question, side.view].every((s) => s && typeof s === "string") && Array.isArray(side.searches) && !!side.searches.length && side.searches.every((s) => s && typeof s === "string");
+
+  const api = { never, mayAsk, whole, write, pick, sure, READ };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BYT_OTHER = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

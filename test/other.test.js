@@ -68,3 +68,9 @@ test("results: Sage points at up to three, each one checked again", async () => 
   assert.deepStrictEqual(await O.pick(side, results, sage("[0]")), []);
   assert.deepStrictEqual(await O.pick(side, [], sage()), []);
 });
+
+test("an empty answer isn't a no, and only a whole record is shown", async () => {
+  for (const answers of [[""], ["Yes", " "], ["Yes", OPPOSITE, "Yes", ""]]) await assert.rejects(O.write(VIDEO, sage(...answers)), /empty answer/);
+  assert.ok(O.whole({ question: "Is tea better?", view: "No.", searches: ["coffee"] }));
+  for (const side of [null, undefined, "text", { view: "No." }, { question: "Is tea better?", view: "No.", searches: [] }, { question: null, view: null, searches: ["a"] }]) assert.ok(!O.whole(side));
+});
