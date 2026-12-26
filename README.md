@@ -159,7 +159,17 @@ npm run lint    # Mozilla's extension linter
 npm run build   # zip in dist/
 ```
 
-Layout: `extension/src/settings.js` lists the settings, `content.js` applies
-the switches on youtube.com, `hide.css` does the hiding, `filter.js` holds the
-AI prompt and scoring rules, `background.js` talks to Ollama, `ai-content.js`
-finds video cards and filters them, `popup/` is the settings panel.
+Layout, in `extension/`:
+
+| File | What it does |
+| --- | --- |
+| `src/settings.js`, `src/account.js` | the settings, and one library per YouTube account |
+| `src/filter.js`, `src/quick.js`, `src/musickind.js`, `src/deeper.js` | rules, scoring and the AI's prompts (no browser needed) |
+| `src/library.js` | what the library remembers, and how it's sorted |
+| `src/background.js` | talks to Ollama, saves scores, answers the pages |
+| `src/backup.js` | the backup files, saving and restoring (part of the background) |
+| `src/share.js` | the shared list |
+| `src/content.js`, `src/ai-content.js`, `src/swap.js`, `src/watch.js`, `src/ui.js` | on youtube.com: finds the cards, filters, swaps, and draws the badges |
+| `src/home-base.js`, `src/home-shelves.js`, `src/home-video.js`, `src/home.js` | the Sprout page, its look on videos and in search, the bar and the switch; `home-base.js` explains how they fit together |
+| `src/hide.css`, `src/home.css` | the hiding, and Sprout's look |
+| `popup/` | the settings panel |
