@@ -42,6 +42,11 @@ Setup on a Mac:
 If the panel says Ollama is blocking the extension, run
 `launchctl setenv OLLAMA_ORIGINS "moz-extension://*"` and restart Ollama.
 
+On Windows (11, or 10 22H2) the steps are the same, in PowerShell opened after
+installing Ollama; the command for a blocked extension is
+`setx OLLAMA_ORIGINS "moz-extension://*"`. The setup page (`popup/welcome.html`)
+shows the steps for the computer it runs on: `.os-mac` or `.os-win`.
+
 Scoring runs in two phases:
 1. **Instant, for every card on the page:** saved scores, the channel's
    record, rules for obvious junk (clips under a minute, pranks, "gone
