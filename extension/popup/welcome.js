@@ -178,7 +178,7 @@ async function restore(file, sure) {
     restoreAnyway.hidden = false;
     return;
   }
-  const more = r && r.newStart ? " This file is from a library that began after a reinstall. If you had more before, restore that one too: the file without new-start in its name." : "";
+  const more = r && r.newStart ? " This file is from a library that began after a reinstall. If you had more before, restore that one too: the file without new-start in its name, or a new-start one with an earlier date." : "";
   restoreResult.textContent = r && r.ok ? restoredText(r) + more : `That didn't work: ${(r && r.error) || "unknown error"}.`;
   restoreResult.className = r && r.ok ? "note ok" : "note bad";
 }
