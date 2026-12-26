@@ -354,37 +354,43 @@
   // The searches for this video. Sage writes them once you've had it open for
   // a while; pressed before that, two of its themes do, and Sage's come below.
   const WORDS_AFTER = 20000;
-  const deeper = { id: "", words: null, coming: true, plain: null, found: null, timer: 0 };
+  const deeper = { id: "", words: null, coming: true, side: null, sideComing: false, plain: null, found: null, timer: 0 };
   const deeperSoon = (ms) => {
     clearTimeout(deeper.timer);
     deeper.timer = setTimeout(deeperWords, ms);
   };
   function deeperStart() {
     if (deeper.id === watchId()) return;
-    Object.assign(deeper, { id: watchId(), words: null, coming: true, plain: null, found: null });
+    Object.assign(deeper, { id: watchId(), words: null, coming: true, side: null, sideComing: false, plain: null, found: null });
     deeperSoon(WORDS_AFTER);
   }
   async function deeperWords() {
     const id = watchId();
-    if (!onWatch() || deeper.id !== id || deeper.words || !deeper.coming) return;
+    if (!onWatch() || deeper.id !== id || !(deeper.coming || deeper.sideComing)) return;
     const it = watchItem();
     if (!canDeepen() || document.hidden) {
       // Not scored yet, or another tab in front: a little later.
       if (document.hidden || !(it && it.verdict && !it.verdict.quick)) deeperSoon(10000);
       return;
     }
-    const answer = await BYT_ACCOUNT.send({ type: "deeperWords", id, now: next.mode === "deeper" }).catch(() => ({ coming: true }));
+    const answer = await BYT_ACCOUNT.send({ type: "deeperWords", id, now: next.mode === "deeper" }).catch(() => ({ failed: true }));
     if (deeper.id !== id) return;
-    deeper.words = answer && answer.words && answer.words.length ? answer.words : null;
-    deeper.coming = !!(answer && answer.coming);
+    const had = JSON.stringify([deeper.words, deeper.side, deeper.coming]);
+    // The background is restarting: what's there stays, asked again below.
+    if (answer && !answer.failed) {
+      deeper.words = answer.words && answer.words.length ? answer.words : null;
+      deeper.coming = !!answer.coming;
+      deeper.side = answer.side || null;
+      deeper.sideComing = !!answer.sideComing;
+    } else if (!answer) deeper.coming = deeper.sideComing = false;
     if (next.mode !== "deeper") return; // Sage has it on its list now: asked again when you press the chip
     // Only if it's open and there's something new to show.
-    if ((deeper.words || !deeper.coming) && document.getElementById(NEXT_LIB)) nextDeeper();
-    if (deeper.coming) deeperSoon(4000);
+    if (had !== JSON.stringify([deeper.words, deeper.side, deeper.coming]) && document.getElementById(NEXT_LIB)) nextDeeper();
+    if (deeper.coming || deeper.sideComing) deeperSoon(4000);
   }
   // Back from another tab with the panel open: ask now, not after the wait.
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && next.mode === "deeper" && deeper.coming) deeperSoon(0);
+    if (!document.hidden && next.mode === "deeper" && (deeper.coming || deeper.sideComing)) deeperSoon(0);
   });
   function searchesFor(it) {
     const all = deeper.id === it.id && deeper.words ? deeper.words : [];
@@ -428,12 +434,31 @@
             h("p", { className: "byt-deeper-note" }, "A normal YouTube search, with Sprout's scores on it."),
             ...searches.map((q) => searchLink(q, "byt-deeper-search", () => rememberTrail(here, searches))),
           ]
-        : h("p", { className: "byt-deeper-note" }, deeper.coming ? "Sage is writing searches for this one." : "No searches for this one yet.")
+        : h("p", { className: "byt-deeper-note" }, deeper.coming ? "Sage is writing searches for this one." : "No searches for this one yet."),
+      deeper.id === here.id && deeper.side ? sideParts(here, deeper.side, head) : null
     );
     if (old) old.replaceWith(box);
     else after.after(box);
   }
-  function nextItem(it, why) {
+  // The other side (other.js): last, and only beside a video that argues for
+  // something. What the button says is what it looks for.
+  const SWAP = ["M4 9h14", "M14 5l4 4", "M20 15H6", "M10 19l-4-4"];
+  function sideParts(here, side, head) {
+    const q = side.searches[0];
+    return [
+      h("hr", { className: "byt-deeper-line" }),
+      head("The other side"),
+      h("p", { className: "byt-deeper-note byt-side-question" }, side.question),
+      h(
+        "a",
+        { className: "byt-side-link", href: `/results?search_query=${encodeURIComponent(q)}`, title: `Searches YouTube for: ${q}`, onclick: () => rememberTrail(here, side.searches, side) },
+        icon(SWAP),
+        h("span", null, `“${side.view}”`)
+      ),
+      h("p", { className: "byt-deeper-note byt-side-note" }, "Opens a normal YouTube search for someone who argues this."),
+    ];
+  }
+  function nextThumb(it) {
     const href = `/watch?v=${encodeURIComponent(it.id)}`;
     const thumb = h(
       "a",
@@ -446,10 +471,14 @@
       it.durationText ? h("span", { className: "byt-next-time" }, it.durationText) : null
     );
     if (it.verdict) BYT_UI.renderBadge(thumb, it.verdict);
+    return thumb;
+  }
+  function nextItem(it, why) {
+    const href = `/watch?v=${encodeURIComponent(it.id)}`;
     return h(
       "div",
       { className: "byt-next-item" },
-      thumb,
+      nextThumb(it),
       h(
         "div",
         { className: "byt-next-text" },
@@ -466,11 +495,11 @@
   // left it, and the other searches. Kept for this tab only.
   const TRAIL = "byt-deeper-trail";
   const TRAIL_ID = "byt-deeper-bar";
-  function rememberTrail(it, searches) {
+  function rememberTrail(it, searches, side) {
     const v = document.querySelector("ytd-watch-flexy video");
     const at = v && Number.isFinite(v.currentTime) && !(v.duration - v.currentTime < 20) ? Math.floor(v.currentTime) : 0;
     try {
-      sessionStorage.setItem(TRAIL, JSON.stringify({ id: it.id, title: it.title || "the video", at, searches }));
+      sessionStorage.setItem(TRAIL, JSON.stringify({ id: it.id, title: it.title || "the video", at, searches, side: side ? { view: side.view } : null }));
     } catch (e) {
       // no room: the search opens without the bar
     }
@@ -510,9 +539,96 @@
           icon(["M15 5l-7 7 7 7"]),
           h("span", null, `Back to “${trail.title}”`)
         ),
-        others.length ? h("div", { className: "byt-deeper-or" }, h("span", null, "Or try"), others.map((w) => searchLink(w, "byt-next-chip"))) : null
+        others.length ? h("div", { className: "byt-deeper-or" }, h("span", null, "Or try"), others.map((w) => searchLink(w, "byt-next-chip"))) : null,
+        trail.side ? h("div", { className: "byt-side-claim" }, icon(SWAP), h("p", null, `“${trail.side.view}”`), h("span", { className: "byt-side-says", role: "status" })) : null
       )
     );
+    if (trail.side) sidePicks(trail, q, want);
+  }
+
+  // Under the bar: up to three of the results that argue the other side.
+  // Sage reads the titles on this page, nothing else is opened. Their place
+  // is kept from the start, so the results don't move when they come.
+  const PICKS = "byt-side-picks";
+  const PICKS_TICK = 700;
+  const picking = { want: "", timer: 0, before: "" };
+  function readResults(page, but) {
+    const out = [];
+    for (const card of page.querySelectorAll("ytd-video-renderer")) {
+      const link = card.querySelector('a#video-title, a[href*="/watch?v="]');
+      const id = link && (link.getAttribute("href") || "").match(/[?&]v=([\w-]{6,20})/);
+      const name = card.querySelector("#video-title");
+      const title = name ? (name.getAttribute("title") || name.textContent || "").trim() : "";
+      if (!id || !title || id[1] === but || out.some((r) => r.id === id[1])) continue;
+      const length = [...card.querySelectorAll('[class*="BadgeShapeText"], [class*="badge-shape__text"], ytd-thumbnail-overlay-time-status-renderer')].map((el) => (el.textContent || "").trim());
+      const by = card.querySelector("ytd-channel-name #text, ytd-channel-name a");
+      out.push({ id: id[1], title, channel: by ? (by.textContent || "").trim() : "", duration: length.find((t) => /^\d{1,2}(:\d{2}){1,2}$/.test(t)) || "" });
+    }
+    return out.slice(0, 20);
+  }
+  function sidePicks(trail, q, want) {
+    clearTimeout(picking.timer);
+    picking.want = want;
+    const bar = () => (picking.want === want && onResults() && document.getElementById(TRAIL_ID)) || null;
+    const says = (text) => {
+      const b = bar();
+      if (b) b.querySelector(".byt-side-says").textContent = text;
+    };
+    const place = (parts, state) => {
+      const b = bar();
+      if (!b) return;
+      document.getElementById(PICKS)?.remove();
+      if (parts) b.append(h("div", { id: PICKS, dataset: { state } }, parts));
+    };
+    const show = async (list, first) => {
+      const keys = list.map((r) => BYT_FILTER.scoreKey(r.id));
+      const got = await BYT_ACCOUNT.read(keys).catch(() => ({}));
+      const items = list
+        .map((r, i) => ({ id: r.id, title: r.title, channel: r.channel, durationText: r.duration, verdict: BYT_FILTER.capScore(got[keys[i]] || null) }))
+        .filter((it) => !BYT_LIBRARY.tender(it) && !hiddenByYou(it) && kind(it) !== "junk" && !isMusic(it));
+      says(items.length ? (items.length > 1 ? "These results argue it, going by their titles." : "This result argues it, going by its title.") : "No result here clearly argues it.");
+      // Nothing found: the place that was kept stays, or the results would
+      // jump up under the pointer.
+      if (items.length) place(items.map((it) => nextItem(it, "")), "found");
+      else place(first ? null : [], "none");
+    };
+    const saved = (trail.picks || {})[q];
+    if (saved) return void show(saved, true);
+    says("Sage is reading the results.");
+    place([0, 1, 2].map(() => h("div", { className: "byt-side-empty" })), "wait");
+    let last = "";
+    let ticks = 0;
+    const quiet = () => (says(""), place([], "wait")); // Sage can't: the search is there all the same
+    const tick = async () => {
+      const page = bar() && document.querySelector("ytd-search");
+      if (!page) return;
+      if (++ticks > 170) return quiet(); // two minutes
+      const results = readResults(page, trail.id);
+      const ids = results.map((r) => r.id).join();
+      // Until YouTube has put this search's results there: the same list
+      // twice, and not the one of the search before it.
+      const settled = ids && ids === last && (ids !== picking.before || ticks > 6);
+      last = ids;
+      if (settled) {
+        const answer = await BYT_ACCOUNT.send({ type: "sidePicks", id: trail.id, q, results }).catch(() => ({ coming: true }));
+        if (!bar()) return;
+        if (!(answer && answer.coming)) {
+          picking.before = ids;
+          if (!answer || !answer.picks) return quiet();
+          const list = answer.picks.map((id) => results.find((r) => r.id === id)).filter(Boolean);
+          try {
+            // Kept with the trail: back from one of them, it's there at once.
+            const now = JSON.parse(sessionStorage.getItem(TRAIL) || "null");
+            if (now && now.id === trail.id && now.side) sessionStorage.setItem(TRAIL, JSON.stringify({ ...now, picks: { ...now.picks, [q]: list } }));
+          } catch (e) {
+            // no room: asked again next time
+          }
+          return void show(list, false);
+        }
+      } else if (ticks > 25 && !ids) return quiet(); // no results at all
+      picking.timer = setTimeout(tick, PICKS_TICK);
+    };
+    picking.timer = setTimeout(tick, PICKS_TICK);
   }
 
   // For the other home files.

@@ -83,6 +83,7 @@
       "src/library.js",
       "src/musickind.js",
       "src/deeper.js",
+      "src/other.js",
       "src/background.js",
       "src/backup.js",
       "src/share.js",

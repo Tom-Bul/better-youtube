@@ -33,7 +33,7 @@ function area(store) {
 }
 
 // slow: which step of the full check takes long ("page", "transcript", "model").
-function start({ changed = null, page = PAGE, local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, refuse = null, cardKind = {}, says = null, marked = null, plainFails = false, plainWaits = null, plainMisses = 0, words = "One\nTwo\nThree" } = {}) {
+function start({ changed = null, page = PAGE, local = {}, sync = {}, slow, kind = "light", deepKind = null, tags = null, noLines = false, down = null, saved = null, refuse = null, cardKind = {}, says = null, marked = null, plainFails = false, plainWaits = null, plainMisses = 0, words = "One\nTwo\nThree", side = {} } = {}) {
   const calls = [];
   const formats = [];
   const reviewOrder = [];
@@ -66,6 +66,14 @@ function start({ changed = null, page = PAGE, local = {}, sync = {}, slow, kind 
       if (/Write three YouTube searches/.test(body.messages[0].content)) {
         calls.push(`search-words:${body.model}`);
         return { ok: true, json: async () => ({ message: { content: words } }) };
+      }
+      const asks = body.messages[0].content;
+      const part = /mainly someone arguing/.test(asks) ? "argues" : /^You get a YouTube video/.test(asks) ? "opposite" : /In a public debate/.test(asks) ? "decent" : /what I should type/.test(asks) ? "search" : /argue FOR my view/.test(asks) ? "pick" : /clearly take this view/.test(asks) ? "fits" : null;
+      if (part) {
+        calls.push(`side-${part}`);
+        const content = part in side ? (typeof side[part] === "function" ? side[part](asks) : side[part]) : "no";
+        await sleep(1, init.signal);
+        return { ok: true, json: async () => ({ message: { content } }) };
       }
       const deep = /full check of one video/.test(body.messages[0].content);
       if (body.model === "gemma4:e4b-it-qat") reviewOrder.push(body.messages[1].content.match(/v0: "([^"]*)"/)[1].toLowerCase());
@@ -119,7 +127,7 @@ function start({ changed = null, page = PAGE, local = {}, sync = {}, slow, kind 
       tabs: { sendMessage: async () => {} },
     },
   });
-  for (const f of ["account.js", "filter.js", "library.js", "quick.js", "musickind.js", "deeper.js", "background.js", "backup.js"]) {
+  for (const f of ["account.js", "filter.js", "library.js", "quick.js", "musickind.js", "deeper.js", "other.js", "background.js", "backup.js"]) {
     vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
   }
   const send = (type, ...videos) => listener({ type, videos }, { tab: { id: 1 } });
@@ -1589,6 +1597,60 @@ test("while you look at Go deeper its search words go before Sage's junk checks"
   const [pressed, not] = [await order(true), await order(false)];
   assert.ok(pressed <= 1, `asked for at once, came ${pressed}`); // one check may have started already
   assert.strictEqual(not, 5);
+});
+
+const SIDE = { argues: "Yes", opposite: "question: Is tea better?\nvideo says: yes\nother side: No, coffee wakes you up.\ntitle: Why Coffee Wins", decent: "Yes", search: '"Coffee is better than tea"', fits: "Yes" };
+test("after the search words Sage writes the other side, once, and only the page's own titles are read for it", async () => {
+  const local = watching({}, "Tea Is Better Than Coffee");
+  const app = start({ local, ...withSage, side: { ...SIDE, pick: "[2, 3]", fits: (q) => (/Dull/.test(q) ? "No" : "Yes") } });
+  const ask = (msg) => app.listener({ type: "deeperWords", id: "r", now: true, ...msg }, { tab: { id: 1 } });
+  await ask();
+  await until(() => local["go:r"]);
+  assert.strictEqual((await ask()).sideComing, true);
+  await until(() => local["go:r"].side);
+  const got = JSON.parse(JSON.stringify(await ask()));
+  assert.deepStrictEqual(got, { words: ["One", "Two", "Three"], side: { question: "Is tea better?", view: "No, coffee wakes you up.", searches: ["Coffee is better than tea", "Why Coffee Wins"] } });
+  const results = [{ id: "r", title: "Tea Is Better Than Coffee" }, { id: "a", title: "Tea facts" }, { id: "b", title: "Why coffee wins" }, { id: "c", title: "Dull beans" }];
+  const picks = () => ask({ type: "sidePicks", q: "Coffee is better than tea", results });
+  assert.strictEqual((await picks()).coming, true);
+  let answer;
+  await until(async () => (answer = await picks()).picks);
+  for (let i = 0; i < 50 && !(answer = await picks()).picks; i++) await sleep(10);
+  assert.deepStrictEqual([...answer.picks], ["b"]);
+  assert.strictEqual(app.calls.filter((c) => c === "side-pick").length, 1);
+  // Another search than Sprout's own: not read.
+  assert.strictEqual(JSON.stringify(await ask({ type: "sidePicks", q: "coffee", results })), '{"picks":null}');
+  assert.deepStrictEqual(app.toYouTube, []);
+});
+test("no other side for sensitive subjects, fun, or when Sage says no; and it's asked only once", async () => {
+  const run = async (verdict, title, side) => {
+    const local = watching(verdict, title);
+    const app = start({ local, ...withSage, side });
+    const ask = () => app.listener({ type: "deeperWords", id: "r" }, { tab: { id: 1 } });
+    await ask();
+    await until(() => local["go:r"]);
+    await ask();
+    await sleep(60);
+    const last = await ask();
+    assert.ok(!last.side && !last.sideComing);
+    return app.calls.filter((c) => c.startsWith("side-")).join();
+  };
+  assert.strictEqual(await run({}, "Why Vaccines Are Good", SIDE), "");
+  assert.strictEqual(await run({ themes: ["genocide"] }, "What They Did", SIDE), "");
+  assert.strictEqual(await run({ kind: "light", score: 4 }, "Tea Is Better", SIDE), "");
+  assert.strictEqual(await run({}, "Tea Is Better", { ...SIDE, argues: "No" }), "side-argues");
+  assert.strictEqual(await run({}, "Tea Is Better", { ...SIDE, decent: "No" }), "side-argues,side-opposite,side-decent");
+  assert.strictEqual(await run({}, "Tea Is Better", { ...SIDE, search: "abortion facts" }), "side-argues,side-opposite,side-decent,side-search");
+});
+test("search words saved before the other side existed stay, and get one", async () => {
+  const local = watching({}, "Tea Is Better Than Coffee");
+  local["go:r"] = { words: ["Old"], light: false };
+  const app = start({ local, ...withSage, side: SIDE });
+  const first = await app.listener({ type: "deeperWords", id: "r" }, { tab: { id: 1 } });
+  assert.strictEqual(JSON.stringify(first), '{"words":["Old"],"sideComing":true}');
+  await until(() => local["go:r"].side);
+  assert.deepStrictEqual([...local["go:r"].words], ["Old"]);
+  assert.ok(!app.calls.some((c) => c.startsWith("search-words")));
 });
 
 test("the library is read once, then kept up to date from what changes", async () => {
