@@ -1,4 +1,4 @@
-/* global BYT_ACCOUNT, BYT_FILTER, BYT_QUICK, BYT_LIBRARY, BYT_MUSICKIND, BYT_DEEPER, SURE, backup, backupSoon, browser, importBackup, installInfo */
+/* global BYT_ACCOUNT, BYT_FILTER, BYT_QUICK, BYT_LIBRARY, BYT_MUSICKIND, BYT_DEEPER, BYT_OTHER, SURE, backup, backupSoon, browser, importBackup, installInfo */
 // Talks to Ollama on this computer. Content scripts send batches of videos,
 // we answer with a score for each, and remember scores so a video is only
 // ever rated once.
@@ -10,6 +10,7 @@ const store = BYT_ACCOUNT.store;
 const L = BYT_LIBRARY;
 const MK = BYT_MUSICKIND;
 const D = BYT_DEEPER;
+const O = BYT_OTHER;
 const BATCH = 12;
 const TIMEOUT_MS = 90000;
 // Room for the library: this many videos that may be forgotten. The ones that
@@ -527,7 +528,7 @@ let activity = { state: "idle", since: Date.now() };
 function setActivity(next) {
   activity = { ...next, since: Date.now() };
 }
-const TASK_NAMES = { "scout-vote": "second vote", "art-look": "fun once more", "essay-look": "maybe an essay", "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", "junk-check": "junk check", goals: "goals", "music-kinds": "kinds of music", "search-words": "search words", "second-opinion": "score", neutral: "shared score", "junk-twice": "score" };
+const TASK_NAMES = { "scout-vote": "second vote", "art-look": "fun once more", "essay-look": "maybe an essay", "re-sort": "sort again", "catch-up": "catch up", scored: "score", "full-check": "full check", review: "second look", "junk-check": "junk check", goals: "goals", "music-kinds": "kinds of music", "search-words": "search words", "other-side": "the other side", "other-side-results": "the other side", "second-opinion": "score", neutral: "shared score", "junk-twice": "score" };
 
 async function askOllama(videos, model, opts = {}) {
   try {
@@ -594,7 +595,7 @@ async function scoreNew(batch, model, opts, tabId) {
 async function askOllamaOnce(videos, model, opts = {}) {
   // Kinds of music: a missed line isn't worth a second request, and says
   // nothing about how the model answers the scoring prompt.
-  if (opts.words) return askOllamaRaw(videos, model, { ...opts, partialOk: true });
+  if (opts.words || opts.ask) return askOllamaRaw(videos, model, { ...opts, partialOk: true });
   if (opts.music) return askOllamaRaw(videos, model, { ...opts, json: (lineMisses.get(model) || 0) >= LINE_MISSES_ALLOWED, partialOk: true });
   const json = !!opts.json || (lineMisses.get(model) || 0) >= LINE_MISSES_ALLOWED;
   const verdicts = await askOllamaRaw(videos, model, { ...opts, json, partialOk: !json });
@@ -631,7 +632,9 @@ async function askOllamaRaw(videos, model, opts = {}) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
-        opts.words
+        opts.ask
+          ? opts.ask.body(model)
+          : opts.words
           ? D.buildRequest(videos[0], model, opts.light)
           : opts.music
           ? MK.buildRequest(videos, model, { json: opts.json })
@@ -644,7 +647,7 @@ async function askOllamaRaw(videos, model, opts = {}) {
       throw new Error(`Ollama answered ${res.status} ${detail}`);
     }
     const body = await res.json();
-    const verdicts = opts.words ? D.parseResponse(videos, body, opts.light) : (opts.music ? MK : F).parseResponse(videos, body);
+    const verdicts = opts.ask ? { [videos[0].id]: opts.ask.read(body) } : opts.words ? D.parseResponse(videos, body, opts.light) : (opts.music ? MK : F).parseResponse(videos, body);
     const raw = String((body.message && body.message.content) || "");
     log({
       type: Object.keys(verdicts).length ? kind : "unreadable",
@@ -745,7 +748,8 @@ async function pump() {
   }
   const next = waiting.pop();
   if (!next) {
-    runNextDeep();
+    if (picksWanted) runNextReview(); // you're waiting for it on a search page
+    else runNextDeep();
     return;
   }
   running = true;
@@ -1672,9 +1676,9 @@ async function scoutsIdleJobs() {
   );
 }
 async function runNextReview() {
-  if (running || reviewStarting || waiting.length || deepQueue.size) return;
+  if (running || reviewStarting || waiting.length || (deepQueue.size && !picksWanted)) return;
   const idle = Date.now() - lastFastWork;
-  if (idle < REVIEW_IDLE_MS) {
+  if (idle < REVIEW_IDLE_MS && !picksWanted) {
     setActivity({ state: "waiting", task: "second look", until: Date.now() + REVIEW_IDLE_MS - idle });
     return scheduleReview(REVIEW_IDLE_MS - idle);
   }
@@ -1695,8 +1699,17 @@ async function runNextReview() {
       reviewStarting = false;
     }
   };
+  // Before all of it: which results argue the other side, on the search page
+  // you just opened for it.
+  if (picksWanted) {
+    await sage(nextPicks);
+    if (!item) {
+      picksWanted = null; // Sage can't now
+      return pump();
+    }
+  }
   // Except while you look at "Go deeper": one short answer you wait for.
-  if (wordsNow) await sage(nextWords);
+  if (!item && wordsNow) await sage(nextWords);
   if (!item) await sage(nextJunkCheck);
   // Search words for the video you have open: later they'd be too late.
   if (!item && wordsWanted.size) await sage(nextWords);
@@ -1717,13 +1730,13 @@ async function runNextReview() {
     if (globalThis.BYT_SHARE_IDLE) await globalThis.BYT_SHARE_IDLE();
     return;
   }
-  if (running || waiting.length || deepQueue.size) return pump();
+  if (running || waiting.length || (deepQueue.size && !item.picks)) return pump();
   running = true;
   const abort = new AbortController();
   runningDeep = { abort, item };
   let rest = REVIEW_REST_MS;
   try {
-    await (item.words ? writeWords : item.card ? junkCheck : item.art ? sagesArtLook : item.essay ? essayLook : deepCheck)({ ...item, review }, abort.signal);
+    await (item.picks ? writePicks : item.side ? writeSide : item.words ? writeWords : item.card ? junkCheck : item.art ? sagesArtLook : item.essay ? essayLook : deepCheck)({ ...item, review }, abort.signal);
     reviewsDone++;
   } catch (e) {
     if (abort.signal.aborted) {
@@ -1732,14 +1745,14 @@ async function runNextReview() {
       if (NO_ROOM.test(String(e.message || e))) {
         sageRestsUntil = Date.now() + SAGE_REST_MS;
         notifyTab(null, { [item.video.id]: item.verdict });
-      } else (item.words ? wordsSkip : item.art ? artSkip : item.essay ? essaySkip : reviewSkip).add(item.video.id);
+      } else (item.picks ? picksSkip : item.side ? sideSkip : item.words ? wordsSkip : item.art ? artSkip : item.essay ? essaySkip : reviewSkip).add(item.picks ? item.picks.key : item.video.id);
       log({ type: "error", kind: "review", title: item.video.title, error: String(e.message || e) });
       rest = 60000; // e.g. Ollama gone or out of memory: try again in a minute
     }
   } finally {
     runningDeep = null;
     running = false;
-    if (waiting.length || deepQueue.size) pump();
+    if (waiting.length || deepQueue.size || picksWanted) pump();
     else scheduleReview(rest);
   }
 }
@@ -2153,7 +2166,18 @@ const wordsWanted = new Set(); // videos you have open, latest last
 let wordsNow = false; // you pressed "Go deeper" and see the panel
 const wordsSkip = new Set(); // no answer: not again until the browser restarts
 const deeperOk = (rec, v) => !!rec && !!rec.title && !!v && !v.music && v.kind !== "music" && !L.tender({ ...rec, verdict: v });
+// The other side (other.js) is written after them and kept in the same
+// record: side, or null when this video gets none.
+const sideSkip = new Set(); // no answer, as above
+const asVideo = (id, rec, v) => ({ id, title: rec.title, channel: rec.channel, themes: v.themes || [] });
+const maySide = (id, rec, v) => O.mayAsk(asVideo(id, rec, v), v);
+const wantsSide = (id, rec, v, known) => known.side === undefined && !sideSkip.has(id) && maySide(id, rec, v);
+async function sageCanWrite() {
+  const review = await getReview();
+  return review.on && Date.now() >= sageRestsUntil && review.model !== (await getModel()) && !!(await reviewModelInstalled(review.model));
+}
 // { words } when there are any, else whether Sage is going to write some.
+// side and sideComing: the same for the other side.
 async function deeperWords(id, now) {
   if (!id) return { words: null };
   await memoryLoaded;
@@ -2161,15 +2185,18 @@ async function deeperWords(id, now) {
   const verdict = memory.get(id);
   const known = saved[WORDS + id];
   if (!deeperOk(saved[L.libKey(id)], verdict)) return { words: null };
-  if (known && known.light === D.isLight(verdict)) return { words: known.words };
-  const review = await getReview();
-  if (wordsSkip.has(id) || !review.on || Date.now() < sageRestsUntil || review.model === (await getModel()) || !(await reviewModelInstalled(review.model))) return { words: null };
+  const rec = saved[L.libKey(id)];
+  const ready = known && known.light === D.isLight(verdict) ? { words: known.words } : null;
+  // Asked again each time: the video's themes may have come in since.
+  if (ready && known.side && maySide(id, rec, verdict)) ready.side = known.side;
+  if (ready && !wantsSide(id, rec, verdict, known)) return ready;
+  if ((!ready && wordsSkip.has(id)) || !(await sageCanWrite())) return ready || { words: null };
   wordsWanted.delete(id);
   wordsWanted.add(id);
   while (wordsWanted.size > 3) wordsWanted.delete(wordsWanted.values().next().value);
   if (now) wordsNow = true;
   pump();
-  return { words: null, coming: true };
+  return ready ? { ...ready, sideComing: true } : { words: null, coming: true };
 }
 async function nextWords() {
   wordsNow = false; // the page asks again every few seconds while it waits
@@ -2178,8 +2205,11 @@ async function nextWords() {
     const saved = await store.get([L.libKey(id), WORDS + id]);
     const rec = saved[L.libKey(id)];
     const known = saved[WORDS + id];
-    if (deeperOk(rec, verdict) && !wordsSkip.has(id) && !(known && known.light === D.isLight(verdict))) {
-      return { video: { id, title: rec.title, channel: rec.channel, themes: verdict.themes || [] }, verdict, tabId: null, words: true };
+    if (deeperOk(rec, verdict)) {
+      const item = { video: asVideo(id, rec, verdict), verdict, tabId: null };
+      if (known && known.light === D.isLight(verdict)) {
+        if (wantsSide(id, rec, verdict, known)) return { ...item, side: true };
+      } else if (!wordsSkip.has(id)) return { ...item, words: true };
     }
     wordsWanted.delete(id);
   }
@@ -2192,7 +2222,60 @@ async function writeWords({ video, verdict, review }, signal) {
   const words = ((a && a.searches) || []).filter((w) => !L.tender({ title: w }));
   if (!words.length) throw new Error("no search words in the answer");
   await store.set({ [WORDS + video.id]: { words, light, model: review.model, t: Date.now() } });
+  if (!maySide(video.id, video, verdict)) wordsWanted.delete(video.id); // else its other side is next
+}
+
+// ---------- The other side ----------
+const askSage = (video, model, kind, signal) => async (ask) => {
+  const answer = (await askOllama([video], model, { kind, ask, signal }))[video.id];
+  if (signal.aborted) throw new Error("cancelled");
+  return answer;
+};
+async function writeSide({ video, review }, signal) {
+  const side = await O.write(video, askSage(video, review.model, "other-side", signal));
+  const key = WORDS + video.id;
+  const known = (await store.get([key]))[key];
+  if (known) await store.set({ [key]: { ...known, side } });
+  log({ type: "other-side-result", id: video.id, model: review.model, side });
   wordsWanted.delete(video.id);
+}
+// On the search page you opened for it: which of its results argue the other
+// side. The page sends their titles, as it shows them, and asks again until
+// there's an answer: { picks: [ids] }, or null when Sage can't.
+let picksWanted = null; // { key, video, side, results, at }
+const picksSkip = new Set();
+const picksDone = new Map(); // the last few answers
+const PICKS_FORGOTTEN_MS = 20000; // you left the page
+async function sidePicks({ id, q, results }) {
+  if (!id || !Array.isArray(results)) return { picks: null };
+  await memoryLoaded;
+  const saved = await store.get([L.libKey(id), WORDS + id]);
+  const rec = saved[L.libKey(id)];
+  const verdict = memory.get(id);
+  const side = (saved[WORDS + id] || {}).side;
+  if (!side || !side.searches.includes(q) || !deeperOk(rec, verdict) || !maySide(id, rec, verdict)) return { picks: null };
+  const list = results
+    .filter((r) => r && r.id && r.id !== id && r.title && !L.tender(r))
+    .slice(0, O.READ)
+    .map((r) => ({ id: String(r.id), title: String(r.title), channel: String(r.channel || ""), duration: String(r.duration || "") }));
+  const key = [id, q, ...list.map((r) => r.id)].join("|");
+  if (picksDone.has(key)) return { picks: picksDone.get(key) };
+  if (!list.length || picksSkip.has(key) || !(await sageCanWrite())) return { picks: null };
+  picksWanted = { key, video: asVideo(id, rec, verdict), verdict, side, results: list, at: Date.now() };
+  pump();
+  return { picks: null, coming: true };
+}
+async function nextPicks() {
+  const p = picksWanted;
+  if (!p || picksDone.has(p.key) || picksSkip.has(p.key) || Date.now() - p.at > PICKS_FORGOTTEN_MS) return null;
+  return { video: p.video, verdict: p.verdict, tabId: null, picks: p };
+}
+async function writePicks({ video, picks: p, review }, signal) {
+  const picks = await O.pick(p.side, p.results, askSage(video, review.model, "other-side-results", signal));
+  picksDone.set(p.key, picks);
+  while (picksDone.size > 20) picksDone.delete(picksDone.keys().next().value);
+  if (picksWanted && picksWanted.key === p.key) picksWanted = null;
+  log({ type: "other-side-picks", id: video.id, model: review.model, read: p.results.length, picks: picks.length });
 }
 
 // ---------- Kinds of music ----------
@@ -2610,6 +2693,7 @@ BYT_ACCOUNT.listen((msg, sender) => {
   if (msg && msg.type === "watchVerdict") return watchVerdict(msg.id, msg.score);
   if (msg && msg.type === "library") return library(msg);
   if (msg && msg.type === "deeperWords") return deeperWords(msg.id, msg.now);
+  if (msg && msg.type === "sidePicks") return sidePicks(msg);
   if (msg && msg.type === "themes") return themes();
   if (msg && msg.type === "classify") return classify(msg.videos || [], tabId);
   if (msg && msg.type === "pageError") {

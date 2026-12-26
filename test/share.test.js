@@ -83,7 +83,7 @@ function start({ local = {}, sync = {}, neutral = () => "learn:mid", consent = [
       alarms: { create: (name, info) => (data.alarms[name] = info), onAlarm: { addListener: (f) => (data.alarm = f) } },
     },
   });
-  for (const f of ["account.js", "filter.js", "library.js", "quick.js", "musickind.js", "deeper.js", "background.js", "backup.js", "share.js"]) vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
+  for (const f of ["account.js", "filter.js", "library.js", "quick.js", "musickind.js", "deeper.js", "other.js", "background.js", "backup.js", "share.js"]) vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
   const send = async (type, more) => {
     const answers = listeners.map((l) => l({ type, ...more }, {})).filter((a) => a !== undefined);
     assert.strictEqual(answers.length, 1, `${type} needs exactly one answer`);

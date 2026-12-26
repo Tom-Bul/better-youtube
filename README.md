@@ -178,7 +178,7 @@ Layout, in `extension/`:
 | File | What it does |
 | --- | --- |
 | `src/settings.js`, `src/account.js` | the settings, and one library per YouTube account |
-| `src/filter.js`, `src/quick.js`, `src/musickind.js`, `src/deeper.js` | rules, scoring and the AI's prompts (no browser needed) |
+| `src/filter.js`, `src/quick.js`, `src/musickind.js`, `src/deeper.js`, `src/other.js` | rules, scoring and the AI's prompts (no browser needed) |
 | `src/library.js` | what the library remembers, and how it's sorted |
 | `src/background.js` | talks to Ollama, saves scores, answers the pages |
 | `src/backup.js` | the backup files, saving and restoring (part of the background) |
