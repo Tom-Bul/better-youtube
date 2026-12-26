@@ -59,12 +59,10 @@
         { className: "byt-home-meta byt-home-meta-line", title: meta },
         // A few letters of a long name stay (home.css).
         it.channel ? h("span", { className: it.channel.length > 6 ? "byt-home-chan long" : "byt-home-chan" }, it.channel) : null,
-        h(
-          "span",
-          { className: "byt-home-rest" },
-          it.channel && rest ? ` · ${rest}` : rest,
-          isWatched(it) ? h("span", { className: "byt-home-watched" }, " · watched") : null
-        )
+        h("span", { className: "byt-home-rest" }, it.channel && rest ? ` · ${rest}` : rest),
+        // Never cut off: on narrow cards it went first (the coordinator,
+        // 2026-12-26). The channel gives way first, then views and age.
+        isWatched(it) ? h("span", { className: "byt-home-watched" }, it.channel || rest ? " · watched" : "Watched") : null
       ),
       who ? h("div", { className: "byt-home-meta byt-home-who" }, who) : null
     );
@@ -167,7 +165,8 @@
       if (used > room) break;
       n++;
     }
-    return Math.max(2, n);
+    // One alone in a very narrow window: two ran past the edge at 500 px.
+    return Math.max(1, n);
   }
   let fitN = 0;
   let fitTimer = 0;
