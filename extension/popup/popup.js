@@ -275,17 +275,22 @@ browser.storage.sync.get(BYT.DEFAULTS).then((stored) => {
     }
   });
 
+  // A library that's new since a reinstall gets files of its own at first, and
+  // replaces the main one only on a second click.
+  let newLibrary = false;
   $("backupNow").addEventListener("click", async () => {
     $("backupNow").disabled = true;
     $("backupNow").textContent = "Backing up…";
     let r = null;
     try {
-      r = await browser.runtime.sendMessage({ type: "backup" });
+      r = await browser.runtime.sendMessage({ type: "backup", sure: newLibrary });
     } catch (e) {
       r = null;
     }
     $("backupNow").disabled = false;
     $("backupNow").textContent = r && r.ok ? "Backed up" : "Didn't work";
+    newLibrary = !!(r && r.newStart);
+    if (newLibrary) $("backupNow").textContent = "Make it the main one";
     $("backupInfo").textContent = sayBackup(r);
   });
 
@@ -481,6 +486,7 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 function sayBackup(r) {
+  if (r && r.newStart) return `Saved as a new library: ${r.videos} ${r.videos === 1 ? "video" : "videos"}. Did you have more before? Then restore that backup first, below. If this is all of it, click once more.`;
   if (r && r.ok) return `Just now: ${r.videos} videos and ${r.marks} of your marks.`;
   if (r && r.error === "nothing to back up") return "There's nothing to back up yet.";
   if (r && r.switching) return "Sprout was just changing accounts. Try again in a moment.";

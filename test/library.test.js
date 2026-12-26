@@ -142,3 +142,9 @@ test("only videos that may go count for the limit, the ones seen longest ago fir
   assert.deepStrictEqual(L.overLimit(items, 2).map((i) => i.id), ["a"]);
   assert.deepStrictEqual(L.overLimit(items, 3), []);
 });
+
+test("a search goes through title and channel, before the limit", () => {
+  const items = Array.from({ length: 50 }, (_, i) => ({ id: `v${i}`, title: `Video ${i}`, channel: i === 49 ? "Stone Bridges" : "Other", verdict: { kind: "learn", score: i === 49 ? 1 : 8 } }));
+  assert.deepStrictEqual(L.query(items, { search: "stone b", limit: 5 }).items.map((i) => i.id), ["v49"]);
+  assert.strictEqual(L.query(items, { search: "video 4", limit: 5 }).total, 11);
+});

@@ -1,4 +1,4 @@
-/* global BYT_HOME, BYT_LIBRARY, BYT_MUSICKIND, BYT_UI */
+/* global BYT_ACCOUNT, BYT_HOME, BYT_LIBRARY, BYT_MUSICKIND, BYT_UI */
 // The Sprout page itself: cards, shelves, goals and the library.
 // First read home-base.js: it says how the four home files fit together.
 
@@ -128,7 +128,7 @@
       home.now.item = { ...home.now.item, verdict };
       if (home.onWatch()) home.nextChips(); // its kind may be another one now
     }
-    const it = home.items.find((x) => x.id === id);
+    const it = home.items.find((x) => x.id === id) || found.items.find((x) => x.id === id);
     if (!it || !verdict) return;
     it.verdict = verdict;
     home.mkFor = null; // the kinds of music are worked out again, your pick may have changed them
@@ -914,11 +914,45 @@
       inTime(it) &&
       len.test(seconds(it)) &&
       (musicOnly() || !state.hideWatched || !isWatched(it)) &&
-      (!q || `${it.title || ""} ${it.channel || ""}`.toLowerCase().includes(q));
+      (!q || BYT_LIBRARY.fits(it, q));
+  }
+  // The page has 5,000 videos at most (load in home-base.js). A search looks
+  // through the rest too: the background answers in a moment, and what it
+  // found is added then.
+  let found = { words: "", items: [] };
+  let asking = "";
+  function beyondPage() {
+    const words = state.search.trim().toLowerCase();
+    if (words.length < 2 || everyoneOn() || home.mine.total <= home.mine.items.length) return [];
+    if (found.words !== words && asking !== words) {
+      asking = words;
+      BYT_ACCOUNT.send({ type: "library", search: words, limit: 2000, fair: true })
+        .then((answer) => {
+          if (asking !== words) return; // you typed on
+          const here = new Set(home.mine.items.map((it) => it.id));
+          found = { words, items: ((answer && answer.items) || []).filter((it) => !here.has(it.id)) };
+          if (found.items.length && state.view === "library") renderTyping();
+        })
+        .catch(() => {})
+        .finally(() => asking === words && (asking = ""));
+    }
+    // While you type on, what was found for the first letters is a start.
+    return words.includes(found.words) ? found.items : [];
+  }
+  // Drawn again under your hands: the cursor stays in the search box.
+  function renderTyping() {
+    const box = document.querySelector(".byt-home-search");
+    const typing = !!box && document.activeElement === box;
+    home.render();
+    const again = document.querySelector(".byt-home-search");
+    if (typing && again) {
+      again.focus();
+      again.setSelectionRange(again.value.length, again.value.length);
+    }
   }
   function filtered() {
     const test = libraryTest();
-    const list = home.items.filter((it) => test(it) && onPick(it));
+    const list = [...home.items, ...beyondPage()].filter((it) => test(it) && onPick(it));
     const sorts = {
       score: byBest,
       seen: (a, b) => (b.lastSeen || 0) - (a.lastSeen || 0),
@@ -944,8 +978,7 @@
     const update = (patch) => {
       Object.assign(state, patch, { shown: PAGE });
       saveState();
-      if (Object.keys(patch).length) home.renderTop();
-      else home.render(); // typing in the search box
+      home.renderTop();
     };
     const search = h("input", {
       type: "search",
@@ -956,12 +989,9 @@
         state.search = e.target.value;
         clearTimeout(search.timer);
         search.timer = setTimeout(() => {
-          update({});
-          const again = document.querySelector(".byt-home-search");
-          if (again) {
-            again.focus();
-            again.setSelectionRange(again.value.length, again.value.length);
-          }
+          state.shown = PAGE;
+          saveState();
+          renderTyping();
         }, 250);
       },
     });

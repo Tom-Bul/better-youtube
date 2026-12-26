@@ -1,4 +1,4 @@
-/* global BYT_ACCOUNT, BYT_FILTER, BYT_QUICK, BYT_LIBRARY, BYT_MUSICKIND, BYT_DEEPER, backup, backupSoon, browser, importBackup, installInfo */
+/* global BYT_ACCOUNT, BYT_FILTER, BYT_QUICK, BYT_LIBRARY, BYT_MUSICKIND, BYT_DEEPER, SURE, backup, backupSoon, browser, importBackup, installInfo */
 // Talks to Ollama on this computer. Content scripts send batches of videos,
 // we answer with a score for each, and remember scores so a video is only
 // ever rated once.
@@ -2621,7 +2621,7 @@ BYT_ACCOUNT.listen((msg, sender) => {
   if (msg && msg.type === "status") return status();
   if (msg && msg.type === "clearCache") return rescoreAll();
   if (msg && msg.type === "restoreMarks") return restoreMarks();
-  if (msg && msg.type === "backup") return backup("you asked");
+  if (msg && msg.type === "backup") return backup(msg.sure ? SURE : "you asked");
   if (msg && msg.type === "importBackup") return importBackup(msg.file, msg.sure);
   if (msg && msg.type === "accountInfo") return BYT_ACCOUNT.info();
   if (msg && msg.type === "accountName") return BYT_ACCOUNT.setName(msg.name, msg.byHand).then(BYT_ACCOUNT.info);

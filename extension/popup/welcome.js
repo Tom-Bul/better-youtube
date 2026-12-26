@@ -178,7 +178,8 @@ async function restore(file, sure) {
     restoreAnyway.hidden = false;
     return;
   }
-  restoreResult.textContent = r && r.ok ? restoredText(r) : `That didn't work: ${(r && r.error) || "unknown error"}.`;
+  const more = r && r.newStart ? " This file is from a library that began after a reinstall. If you had more before, restore that one too: the file without new-start in its name." : "";
+  restoreResult.textContent = r && r.ok ? restoredText(r) + more : `That didn't work: ${(r && r.error) || "unknown error"}.`;
   restoreResult.className = r && r.ok ? "note ok" : "note bad";
 }
 if (backupFile && typeof browser !== "undefined") {
@@ -186,7 +187,10 @@ if (backupFile && typeof browser !== "undefined") {
     const file = backupFile.files && backupFile.files[0];
     if (!file) return;
     try {
-      await restore(JSON.parse(await file.text()), false);
+      const backup = JSON.parse(await file.text());
+      // Files from before 0.38 only say it in their name.
+      if (backup && /new-start/.test(file.name)) backup.newStart = true;
+      await restore(backup, false);
     } catch (e) {
       if (globalThis.BYT_REPORT) globalThis.BYT_REPORT(`restore: ${e.message || e}`, e.stack);
       restoreResult.textContent = "That file isn't a Sprout backup, or it's broken. There are more copies in Downloads/better-youtube/backups: one for each of the last seven days and one for each month.";

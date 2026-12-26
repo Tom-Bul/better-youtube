@@ -172,12 +172,17 @@
     return Math.min(1, (w.maxPos || 0) / w.durationSec);
   }
 
+  // Does a video fit what you typed (lowercase, no spaces around it)?
+  const fits = (i, words) => `${i.title || ""} ${i.channel || ""}`.toLowerCase().includes(words);
+
   // Filters and sorts joined items ({ ...lib, verdict, watch }) for the
   // "library" message. opts: kinds, unwatchedOnly, minScore, sort
-  // ("score" | "seen" | "length"), since (ms), limit.
+  // ("score" | "seen" | "length"), since (ms), search (words in the title or
+  // channel), limit.
   function query(items, opts = {}) {
     let out = items;
     if (opts.since) out = out.filter((i) => (i.lastSeen || 0) >= opts.since);
+    if (opts.search) out = out.filter((i) => fits(i, opts.search));
     if (Array.isArray(opts.kinds) && opts.kinds.length) {
       out = out.filter((i) => i.verdict && opts.kinds.includes(i.verdict.music ? "music" : i.verdict.kind));
     }
@@ -310,7 +315,7 @@
   }
 
   const api = {
-    rankThemes, isGood, tender, stays, oldVideos, overLimit,
+    rankThemes, isGood, tender, stays, oldVideos, overLimit, fits,
     LIB, WATCH, libKey, watchKey, whereFromPath, publicPlace, seconds, parseViews, parseAge,
     mergeSeen, lastShown, mergeWatch, isWatched, isAbandoned, watchedFraction, query, day,
   };

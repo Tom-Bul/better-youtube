@@ -811,9 +811,34 @@ test("after a fresh start the good backup file is left alone, even after the bac
   const again = start({ local, saved }); // Firefox wakes the background again
   await sleep(50);
   assert.strictEqual(local.backupMainOk, false); // still waiting for a restore
-  const res = await again.listener({ type: "backup" }, {}); // "Back up now" may replace it
-  assert.ok(res.ok, JSON.stringify(res));
+  const res = await again.listener({ type: "backup" }, {}); // "Back up now": in files of its own at first
+  assert.ok(res.ok && res.newStart, JSON.stringify(res));
+  assert.ok(!saved.includes("better-youtube/backup.json"), saved.join());
+  assert.strictEqual(local.backupMainOk, false);
+  const sure = await again.listener({ type: "backup", sure: true }, {}); // clicked once more
+  assert.ok(sure.ok && !sure.newStart, JSON.stringify(sure));
   assert.ok(saved.includes("better-youtube/backup.json"), saved.join());
+  assert.strictEqual(local.backupMainOk, true);
+});
+
+test("restoring a new library's small backup doesn't let it replace the good main file", async () => {
+  const small = { app: "better-youtube", newStart: true, data: { "lib:n1": { id: "n1", title: "New" } } };
+  const local = {};
+  const saved = [];
+  const app = start({ local, saved });
+  await until(() => "backupMainOk" in local);
+  const res = await app.listener({ type: "importBackup", file: small }, {});
+  assert.ok(res.ok && res.newStart, JSON.stringify(res));
+  await app.listener({ type: "backup" }, {});
+  assert.ok(!saved.includes("better-youtube/backup.json"), saved.join());
+  // The big one after it: from then on the main file is kept up to date again.
+  const big = await app.listener({ type: "importBackup", file: { app: "better-youtube", data: { "lib:a": { id: "a", title: "A" } } } }, {});
+  assert.ok(big.ok && !big.newStart);
+  assert.ok(local["lib:n1"] && local["lib:a"]);
+  const both = await app.listener({ type: "backup" }, {});
+  assert.ok(both.files.includes("better-youtube/backup.json") && !both.newStart);
+  // And where the main file is this library's already, a small one changes nothing.
+  assert.ok(!(await app.listener({ type: "importBackup", file: small }, {})).newStart);
   assert.strictEqual(local.backupMainOk, true);
 });
 

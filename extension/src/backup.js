@@ -49,6 +49,7 @@ if (browser.runtime.onInstalled) {
 // Tom's two backup files was gone afterwards (2026-12-24): Firefox deletes
 // the file a download was to replace when that download fails.
 let backupTurn = Promise.resolve();
+const SURE = "you asked, for this new library"; // it may replace the main file
 function backup(reason = "scheduled") {
   const job = () =>
     makeBackup(reason).catch((e) => {
@@ -93,12 +94,12 @@ async function makeBackup(reason) {
   // Never let a smaller library (after data was lost) overwrite a good
   // backup: then it goes to a separate file.
   // After a fresh start (storage was empty: the add-on was removed), the
-  // main file is left alone until you restore it on the welcome page or
-  // press "Back up now" yourself. (Letting a new library take over once it
-  // grew big could still bury a good backup that was never restored.)
+  // main file is left alone until you restore it on the welcome page, or
+  // press "Back up now" and once more when the panel says that this is a new
+  // library. (Letting a new library take over once it grew big could still
+  // bury a good backup that was never restored.)
   const { lastBackupVideos = 0, backupMainOk = false, monthCopy = null } = await store.get({ lastBackupVideos: 0, backupMainOk: false, monthCopy: null });
-  const fresh = !backupMainOk && reason !== "you asked";
-  const shrunk = fresh || videos < lastBackupVideos * 0.5;
+  const shrunk = reason !== SURE && (!backupMainOk || videos < lastBackupVideos * 0.5);
   const now = new Date();
   const who = await BYT_ACCOUNT.info();
   const names = backupFiles(who.label, now);
@@ -109,7 +110,7 @@ async function makeBackup(reason) {
   // nobody knows if this month's is there already, so that one is left alone.
   const month = `${now.getFullYear()}-${now.getMonth() + 1}`;
   if (!shrunk && monthCopy && monthCopy !== month) files.push(names.month);
-  const body = JSON.stringify({ app: "better-youtube", version: browser.runtime.getManifest().version, at: new Date().toISOString(), ...(who.signedIn ? { account: { key: who.key, label: who.label } } : {}), data });
+  const body = JSON.stringify({ app: "better-youtube", version: browser.runtime.getManifest().version, at: new Date().toISOString(), ...(who.signedIn ? { account: { key: who.key, label: who.label } } : {}), ...(shrunk ? { newStart: true } : {}), data });
   const blob = new Blob([body], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   // Replacing a file can lose the old one (see above), so they're replaced
@@ -139,7 +140,7 @@ async function makeBackup(reason) {
     await store.remove("backupUnfinished");
     log({ type: "backup", reason, videos, marks, bytes: blob.size, files });
     forgetting = forgetOld((id) => L.libKey(id) in data).catch((e) => log({ type: "error", kind: "forget", error: String((e && e.message) || e) }));
-    return { ok: true, videos, marks, files };
+    return { ok: true, videos, marks, files, ...(shrunk ? { newStart: true } : {}) };
   } catch (e) {
     const error = String(e.message || e);
     log({ type: "error", kind: "backup", error, saved });
@@ -215,6 +216,11 @@ if (!globalThis.BYT_REVIEW_TIMING) {
 // saved score only replaces yours when the backup has your mark or Sage's
 // check and yours doesn't; library and watch records are merged.
 //
+// After that the main backup file is this library's again. Not when the file
+// was a "new-start" one, from a library that began after a reinstall: the
+// main file may be the good one from before, and it was replaced within
+// hours (The Tester, 2026-12-25). The welcome page tells you about it.
+//
 // A backup made by another account isn't mixed in without asking: the
 // first answer is { otherAccount: true, from, to }, and the welcome page
 // sends it again with sure: true. Backups from before accounts are the
@@ -233,14 +239,14 @@ async function importBackup(file, sure) {
   if (from && !who.signedIn) await BYT_ACCOUNT.claim(from);
   log({ type: "backup-restore-start", records: Object.keys(data).length, savedAt: file.savedAt || file.at || null });
   try {
-    return await importBackupData(data);
+    return await importBackupData(data, !!file.newStart);
   } catch (e) {
     log({ type: "bug", where: "restore", message: String(e.message || e).slice(0, 300), stack: String(e.stack || "").slice(0, 600) });
     return { ok: false, error: String(e.message || e) };
   }
 }
 
-async function importBackupData(data) {
+async function importBackupData(data, newStart) {
   await memoryLoaded;
   const all = await store.get(null);
   const out = {};
@@ -286,13 +292,15 @@ async function importBackupData(data) {
       count(k, "restored");
     } else count(k, "alreadyHere");
   }
-  out.backupMainOk = true; // restored: the main backup file may be updated again
+  if (!newStart) out.backupMainOk = true; // restored: the main backup file may be updated again
   await store.set(out);
   if (Object.keys(scores).length) await writeCache(scores);
   correctionsMemo = null;
+  const { backupMainOk = false } = await store.get({ backupMainOk: false });
   const restored = {
     ok: true,
     counts,
+    ...(newStart && !backupMainOk ? { newStart: true } : {}),
     // Older fields, as the welcome page read them before.
     scores: Object.keys(scores).length,
     records: Object.keys(out).filter((k) => k !== "backupMainOk").length,
