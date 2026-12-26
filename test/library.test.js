@@ -148,3 +148,11 @@ test("a search goes through title and channel, before the limit", () => {
   assert.deepStrictEqual(L.query(items, { search: "stone b", limit: 5 }).items.map((i) => i.id), ["v49"]);
   assert.strictEqual(L.query(items, { search: "video 4", limit: 5 }).total, 11);
 });
+
+test("a channel's page is known by the page the card is in", () => {
+  const card = (subtype) => ({ closest: () => (subtype ? { getAttribute: () => subtype } : null) });
+  assert.ok(L.onChannelPage(card("channels"), "/@someone/videos"));
+  assert.ok(!L.onChannelPage(card("home"), "/@someone")); // kept by YouTube, hidden, behind the channel
+  for (const p of ["/@someone", "/channel/UC1/videos", "/c/someone", "/user/someone"]) assert.ok(L.onChannelPage(card(), p), p);
+  for (const p of ["/", "/watch", "/results", "/feed/subscriptions"]) assert.ok(!L.onChannelPage(card(), p), p);
+});

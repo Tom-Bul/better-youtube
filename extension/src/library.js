@@ -45,6 +45,13 @@
     return page && SHARED_PAGES[page.getAttribute("page-subtype")] === where ? where : null;
   }
 
+  // A card on someone's channel page. By the page the card is in: YouTube
+  // keeps the home page, hidden, while you look at a channel.
+  function onChannelPage(card, path) {
+    const page = card.closest("ytd-browse[page-subtype]");
+    return page ? page.getAttribute("page-subtype") === "channels" : whereFromPath(path) === "channel";
+  }
+
   function seconds(duration) {
     if (!duration) return null;
     const parts = String(duration).split(":").map(Number);
@@ -316,7 +323,7 @@
 
   const api = {
     rankThemes, isGood, tender, stays, oldVideos, overLimit, fits,
-    LIB, WATCH, libKey, watchKey, whereFromPath, publicPlace, seconds, parseViews, parseAge,
+    LIB, WATCH, libKey, watchKey, whereFromPath, publicPlace, onChannelPage, seconds, parseViews, parseAge,
     mergeSeen, lastShown, mergeWatch, isWatched, isAbandoned, watchedFraction, query, day,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

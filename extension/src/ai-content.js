@@ -103,6 +103,11 @@
       delete card.dataset.bytVerdict;
       return;
     }
+    // Someone's channel stays as YouTube shows it (Tom, 2026-12-26): badges,
+    // but nothing hidden, blurred or swapped, also not by the music switch.
+    const channel = BYT_LIBRARY.onChannelPage(card, location.pathname);
+    if (channel) card.dataset.bytAsIs = "1";
+    else delete card.dataset.bytAsIs;
     const v = verdicts.get(id);
     if (!v) {
       // Not scored yet: a "scoring" badge holds the spot (ui.js).
@@ -116,10 +121,10 @@
     if (card.dataset.bytVerdict === "revealed" && card.dataset.bytId === id) return;
     // Music is up to the switch in the top bar (home.js, hide.css), not
     // to how picky the filter is; only your own "hide" still hides it.
-    const music = !!(v.music || v.kind === "music");
+    const music = !channel && !!(v.music || v.kind === "music");
     // Your own lists (History, Watch later, playlists) show badges but hide
     // nothing: you put those videos there yourself.
-    const junk = ownList() ? false : music ? v.user === "hide" : BYT_FILTER.shouldHide(v, settings.strictness);
+    const junk = ownList() || channel ? false : music ? v.user === "hide" : BYT_FILTER.shouldHide(v, settings.strictness);
     // A video you can see, or have scrolled past, isn't pulled out of the
     // grid when its score arrives (that made the page jump, also when Sage
     // re-scored something above you): it fades into a placeholder that

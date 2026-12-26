@@ -112,7 +112,7 @@ html.byt-comments ytd-engagement-panel-section-list-renderer[target-id="engageme
 /* The music switch in the top bar (home.js): hide music, or show only
    music. Cards not sorted yet wait, hidden, while "only music" is on. */
 html.byt-music-hide [data-byt-music="1"]:not([data-byt-soft="1"]),
-html.byt-music-only [data-byt-verdict]:not([data-byt-music="1"]) {
+html.byt-music-only [data-byt-verdict]:not([data-byt-music="1"]):not([data-byt-as-is="1"]) {
   display: none !important;
 }
 
