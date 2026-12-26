@@ -12,8 +12,10 @@ const MK = BYT_MUSICKIND;
 const D = BYT_DEEPER;
 const BATCH = 12;
 const TIMEOUT_MS = 90000;
-// Room for the home page's library: about 30,000 videos, a few MB.
+// Room for the library: this many videos that may be forgotten. The ones that
+// always stay (L.stays) don't count. A score is much smaller than a video.
 const CACHE_LIMIT = 30000;
+const SCORE_LIMIT = 100000;
 const SCORE_VERSION = F.SCORE_VERSION;
 const cacheKey = F.scoreKey;
 const isScoreKey = (k) => /^(v|s\d+|ch\d*):/.test(k);
@@ -287,6 +289,9 @@ libCache.live = BYT_ACCOUNT.onChanged((changes) => {
   if (libCache.parts) apply();
   else libraryReady.then(apply, () => {});
 });
+// Scores outlive their video (forget), and a job needs its title.
+const inLibrary = (id) => !libCache.live || !libCache.parts || libCache.parts.rec.has(id);
+const scoredVideos = () => [...memory.entries()].filter(([id]) => inLibrary(id));
 async function libraryItems() {
   await libraryWrites;
   await libraryReady.catch(() => {});
@@ -394,19 +399,31 @@ async function recordChannelScores(videos, verdicts, model) {
 
 let lastTrim = 0;
 async function trimCache() {
-  // Reading every stored key is slow with thousands of scores: do it at
-  // most every 10 minutes, not on every request.
   if (Date.now() - lastTrim < 10 * 60 * 1000) return;
   lastTrim = Date.now();
-  // And only when there's something to forget.
   await memoryLoaded;
   await libraryReady;
-  if (!oldScores && memory.size <= CACHE_LIMIT && libCache.parts.rec.size <= CACHE_LIMIT) return;
+  if (oldScores) await dropOldScores();
+  // Old videos go after a backup (forgetOld in backup.js). This is only for
+  // when there are too many all the same.
+  if (libCache.parts.rec.size > CACHE_LIMIT) {
+    const over = L.overLimit(await libraryItems(), CACHE_LIMIT);
+    if (over.length) await forget(over, "no room");
+  }
+  if (memory.size <= SCORE_LIMIT) return;
+  // Scores of videos that are still in the library stay with them.
+  const loose = [...memory.entries()].filter(([id, v]) => !(v && (v.user || v.refined)) && !inLibrary(id));
+  const dropped = loose.sort(([, x], [, y]) => (x.t || 0) - (y.t || 0)).slice(0, Math.max(0, memory.size - SCORE_LIMIT));
+  await store.remove(dropped.map(([id]) => cacheKey(id)));
+  for (const [id] of dropped) memory.delete(id);
+}
+
+// Scores from older versions of the scoring. Your marks and the bigger
+// model's scores outlive a new version.
+async function dropOldScores() {
   oldScores = false;
   const all = await store.get(null);
-  // Drop scores from older prompt versions, then the oldest beyond the limit.
   const stale = Object.keys(all).filter((k) => isScoreKey(k) && !isCurrentKey(k));
-  // Your marks and the bigger model's scores outlive a new prompt version.
   const carried = {};
   for (const k of stale) {
     const m = k.match(/^s\d+:(.+)$/);
@@ -415,20 +432,42 @@ async function trimCache() {
   }
   if (Object.keys(carried).length) await writeCache(carried);
   if (stale.length) await store.remove(stale);
-  const seen = Object.keys(all).filter((k) => k.startsWith(L.LIB));
-  if (seen.length > CACHE_LIMIT) {
-    // Forget the videos seen longest ago, never ones you opened or marked.
-    seen.sort((a, b) => (all[a].lastSeen || 0) - (all[b].lastSeen || 0));
-    const yours = (id) => all[L.watchKey(id)] || all[`fb:${id}`] || (all[cacheKey(id)] || {}).user;
-    const old = seen.slice(0, seen.length - CACHE_LIMIT).filter((k) => !yours(k.slice(L.LIB.length)));
-    await store.remove([...old, ...old.map((k) => WORDS + k.slice(L.LIB.length))]);
+}
+
+// Takes videos out of the library (items: from libraryItems). Their scores
+// stay. Each one is looked at once more just before: seen again, opened,
+// marked or shared since, it stays. Says how many went.
+async function forget(items, why) {
+  let gone = 0;
+  for (let i = 0; i < items.length; i += 500) {
+    await libraryWrite(async () => {
+      const was = new Map(items.slice(i, i + 500).map((it) => [it.id, it]));
+      const read = async (ids) => {
+        const saved = await store.get(ids.flatMap((id) => [L.libKey(id), L.watchKey(id), `fb:${id}`]));
+        return (id) => ({ rec: saved[L.libKey(id)], watch: saved[L.watchKey(id)], marked: saved[`fb:${id}`], verdict: F.capScore(memory.get(id) || null) });
+      };
+      const { shareSent = {}, lastBackupVideos = 0, forgotten } = await store.get({ shareSent: {}, lastBackupVideos: 0, forgotten: null });
+      const now = await read([...was.keys()]);
+      const ids = [...was.keys()].filter((id) => {
+        const it = now(id);
+        return it.rec && it.rec.lastSeen === was.get(id).lastSeen && !L.stays(it) && !(shareSent[id] && shareSent[id] !== "low");
+      });
+      if (!ids.length) return;
+      // A backup with far fewer videos than the last one is taken for a
+      // library that lost its data (makeBackup), so these are taken off first.
+      await store.set({ lastBackupVideos: Math.max(0, lastBackupVideos - ids.length) });
+      const before = Object.fromEntries(ids.map((id) => [L.libKey(id), now(id).rec]));
+      await store.remove(ids.flatMap((id) => [L.libKey(id), WORDS + id, MUSIC_KIND + id]));
+      // Marked at that very moment: back again.
+      const after = await read(ids);
+      const back = ids.filter((id) => L.stays(after(id)) && !after(id).rec);
+      if (back.length) await store.set(Object.fromEntries(back.map((id) => [L.libKey(id), before[L.libKey(id)]])));
+      gone += ids.length - back.length;
+      await store.set({ forgotten: { videos: ((forgotten && forgotten.videos) || 0) + ids.length - back.length, at: Date.now() } });
+    });
   }
-  const keys = Object.keys(all).filter((k) => k.startsWith(`s${SCORE_VERSION}:`) && !(all[k] && (all[k].user || all[k].refined)));
-  if (keys.length <= CACHE_LIMIT) return;
-  keys.sort((a, b) => (all[a].t || 0) - (all[b].t || 0));
-  const dropped = keys.slice(0, keys.length - CACHE_LIMIT);
-  await store.remove(dropped);
-  for (const k of dropped) memory.delete(k.slice(`s${SCORE_VERSION}:`.length));
+  if (gone) log({ type: "forgot", why, videos: gone, left: libCache.parts.rec.size });
+  return gone;
 }
 
 // Up to 10 of the viewer's latest corrections, balanced between keep and
@@ -1538,7 +1577,7 @@ async function nextReview() {
   // What Scout's look at old fun moves up waits until that's done, or the two
   // models would take turns for every few videos.
   const lookingAtFun = artLeft(false).length > 0;
-  const candidates = [...memory.entries()]
+  const candidates = scoredVideos()
     .filter(([id, v]) => wantsReview(v) && !reviewSkip.has(id) && !(lookingAtFun && v.wasFun && !v.refined))
     .map(([id, v]) => [id, F.unjunk(v)])
     .sort(([, a], [, b]) => b.score - a.score || (b.t || 0) - (a.t || 0))
@@ -1744,7 +1783,7 @@ async function recheckOld() {
     // Videos with no saved title are skipped (and remembered as such), so
     // a few rounds find a batch if there is one.
     for (let round = 0; !batch.length && round < 5; round++) {
-      const left = [...memory.entries()].filter(([id]) => !recheckSkip.has(id));
+      const left = scoredVideos().filter(([id]) => !recheckSkip.has(id));
       let old = left.filter(([, v]) => oldScout(v) && RECHECK_KINDS.has(v.kind));
       if (!old.length) old = left.filter(([, v]) => oldMusic(v));
       const ids = old
@@ -1814,7 +1853,7 @@ async function scoutVote(anyCount) {
   voting = true;
   try {
     await memoryLoaded;
-    const ids = [...memory.entries()]
+    const ids = scoredVideos()
       .filter(([id, v]) => needsScoutVote(v) && !voteSkip.has(id))
       .sort(([, a], [, b]) => (b.score || 0) - (a.score || 0))
       .slice(0, 40)
@@ -1881,7 +1920,7 @@ let goalsRunning = false;
 async function backfillGoals() {
   if (running || goalsRunning || waiting.length) return false;
   await memoryLoaded;
-  const ids = [...memory.entries()]
+  const ids = scoredVideos()
     .filter(([id, v]) => v && !v.goals && !v.music && !goalsSkip.has(id))
     .sort(([, a], [, b]) => (b.score || 0) - (a.score || 0))
     .slice(0, 60)
@@ -1940,7 +1979,7 @@ const calledFun = (v) =>
   !!v && F.modernKind(v.kind, v.goals) === "light" && !F.artSettled(v) && !v.user && !v.music && !v.rule && !v.quick &&
   !v.fromChannel && !v.byChannel && !v.checking;
 const artSkip = new Set(); // no title known, or no answer
-const artLeft = (sages) => [...memory.entries()].filter(([id, v]) => calledFun(v) && !!v.refined === sages && !artSkip.has(id));
+const artLeft = (sages) => scoredVideos().filter(([id, v]) => calledFun(v) && !!v.refined === sages && !artSkip.has(id));
 async function artVideos(sages, size) {
   await memoryLoaded;
   const ids = artLeft(sages)
@@ -2057,7 +2096,7 @@ const essaySkip = new Set(); // no answer
 async function nextEssayLook() {
   await memoryLoaded;
   const seen = new Map([...seenNow.keys()].map((id, i) => [id, i + 1]));
-  const left = [...memory.entries()]
+  const left = scoredVideos()
     .filter(([id, v]) => scoutsFun(v) && !notEssay.has(v) && !essaySkip.has(id))
     .sort(([a, x], [b, y]) => (seen.get(b) || 0) - (seen.get(a) || 0) || (y.t || 0) - (x.t || 0));
   for (let i = 0; i < left.length; i += 60) {
@@ -2170,7 +2209,7 @@ async function nameMusic(anyCount) {
     const { myHome } = await browser.storage.sync.get({ myHome: false });
     if (!myHome) return false; // the only place that shows them
     await memoryLoaded;
-    const ids = [...memory.entries()]
+    const ids = scoredVideos()
       .filter(([id, v]) => v && (v.music || v.kind === "music") && !(v.user && v.musicKind) && !nameSkip.has(id))
       .sort(([, a], [, b]) => (b.t || 0) - (a.t || 0))
       .map(([id]) => id);
@@ -2221,8 +2260,8 @@ async function reviewStatus() {
   await memoryLoaded;
   let left = 0;
   let done = 0;
-  for (const v of memory.values()) {
-    if (wantsReview(v)) left++;
+  for (const [id, v] of memory) {
+    if (wantsReview(v)) left += inLibrary(id) ? 1 : 0;
     else if (v && v.refined) done++;
   }
   const before = reviewInstalled.ok;
@@ -2585,9 +2624,11 @@ BYT_ACCOUNT.listen((msg, sender) => {
   if (msg && msg.type === "accountInfo") return BYT_ACCOUNT.info();
   if (msg && msg.type === "accountName") return BYT_ACCOUNT.setName(msg.name, msg.byHand).then(BYT_ACCOUNT.info);
   if (msg && msg.type === "install") {
-    return store.get({ install: null, lastBackup: 0, backupUnfinished: null }).then(({ install, lastBackup, backupUnfinished }) => ({
+    return Promise.all([store.get({ install: null, lastBackup: 0, backupUnfinished: null, forgotten: null }), libraryReady]).then(([{ install, lastBackup, backupUnfinished, forgotten }]) => ({
       ...(install || installInfo),
       lastBackup,
+      videos: libCache.parts.rec.size,
+      forgotten: (forgotten && forgotten.videos) || 0,
       backupFailed: !!(backupUnfinished && backupUnfinished.failed),
     }));
   }

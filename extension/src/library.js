@@ -280,8 +280,37 @@
     );
   }
 
+  // Old videos are forgotten, or the library would grow without end (Tom said
+  // yes, 2026-12-26). What you opened or marked, and what scored 6 or more,
+  // always stays. Junk and news go 30 days after YouTube last showed them,
+  // fun and music after 90. Their scores are kept, so junk stays hidden when
+  // it comes back. Anything else (Learn, Make or Think under 6, or no score
+  // yet) goes only when there's no room.
+  // items: the joined videos of query(), with marked: true for what you
+  // marked in a way the score doesn't show.
+  const DAY_MS = 86400000;
+  const FORGET_AFTER = { junk: 30, news: 30, light: 90, music: 90 };
+  const stays = (i) => !!(i.watch || i.marked || (i.verdict && (i.verdict.user || i.verdict.score >= 6)));
+  const seenAt = (i) => Math.max(i.lastSeen || 0, i.lastShown || 0);
+  function oldVideos(items, now = Date.now()) {
+    // Not when Sprout was hardly used lately. That's a clock that jumped
+    // ahead, or the first days after a long break.
+    const daysUsed = new Set(items.filter((i) => seenAt(i) <= now && now - seenAt(i) < 30 * DAY_MS).map((i) => day(seenAt(i))));
+    if (daysUsed.size < 3) return [];
+    return items.filter((i) => {
+      const v = i.verdict;
+      const after = v && !stays(i) && seenAt(i) && FORGET_AFTER[v.music ? "music" : v.kind];
+      return !!after && now - seenAt(i) > after * DAY_MS;
+    });
+  }
+  // The ones seen longest ago, once there are more than limit that may go.
+  function overLimit(items, limit) {
+    const loose = items.filter((i) => !stays(i)).sort((a, b) => seenAt(a) - seenAt(b));
+    return loose.slice(0, Math.max(0, loose.length - limit));
+  }
+
   const api = {
-    rankThemes, isGood, tender,
+    rankThemes, isGood, tender, stays, oldVideos, overLimit,
     LIB, WATCH, libKey, watchKey, whereFromPath, publicPlace, seconds, parseViews, parseAge,
     mergeSeen, lastShown, mergeWatch, isWatched, isAbandoned, watchedFraction, query, day,
   };

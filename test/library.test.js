@@ -129,3 +129,16 @@ test("a library too big for the page keeps music, what's yours and the latest, n
   assert.deepStrictEqual(count(L.query(items.slice(0, 700), { limit: 650, fair: true }).items), [550, 100, 0]);
   assert.strictEqual(L.query(items, { limit: 2000, fair: true }).items.length, 1300);
 });
+
+test("only videos that may go count for the limit, the ones seen longest ago first", () => {
+  const items = [
+    { id: "good", lastSeen: 1, verdict: { kind: "learn", score: 7 } },
+    { id: "mine", lastSeen: 2, verdict: { kind: "junk", score: 1, user: "down" } },
+    { id: "opened", lastSeen: 3, verdict: null, watch: { opens: 1 } },
+    { id: "b", lastSeen: 5, verdict: { kind: "learn", score: 4 } },
+    { id: "a", lastSeen: 4, verdict: null },
+    { id: "c", lastSeen: 6, verdict: { kind: "junk", score: 1 } },
+  ];
+  assert.deepStrictEqual(L.overLimit(items, 2).map((i) => i.id), ["a"]);
+  assert.deepStrictEqual(L.overLimit(items, 3), []);
+});

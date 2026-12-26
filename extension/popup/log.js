@@ -157,6 +157,7 @@ function details(e) {
   if (e.type === "ai-back") return `Ollama is back after ${sec(e.offMs)}`;
   if (e.type === "caught-up") return `scored ${e.videos} missed while the AI was off${e.left ? `, ${e.left} to go` : ""}`;
   if (e.type === "format-fallback") return `${e.model}: ${e.missed} of ${e.videos} unreadable in the short format, asked again in JSON`;
+  if (e.type === "forgot") return `${e.videos} old videos taken out of the library (${e.why}), ${e.left} left; their scores stay`;
   if (e.type === "installed") return `version ${e.version}${e.reason ? ` (${e.reason})` : ""}${e.temporary ? ", temporary" : ""}`;
   if (e.type === "browser-started") return `browser started, version ${e.version}`;
   if (e.type === "backup-restore-start") return `restoring ${e.records} records${e.savedAt ? ` from a backup of ${new Date(e.savedAt).toLocaleString()}` : ""}`;

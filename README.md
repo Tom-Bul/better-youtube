@@ -123,7 +123,13 @@ watch history) when the add-on is removed, and an add-on loaded as
 2. A backup goes to `Downloads/better-youtube/backup-<account>.json` twice
    a day and a few minutes after you mark a video. Before 0.34.0 the file was
    just `backup.json`; it still loads. Load it back from the
-   welcome page after a fresh install.
+   welcome page after a fresh install. Older copies are in `backups/` there:
+   one for each day of the week and one from the start of each month, written
+   over a week and a year later, so 19 at most per account.
+
+Old videos leave the library right after a backup that has them: junk and
+news 30 days after YouTube last showed them, fun and music after 90. What you
+opened or marked and what scored 6 or more always stays, and so do all scores.
 
 ## More than one YouTube account
 

@@ -484,9 +484,13 @@ function sayBackup(r) {
   if (r && r.ok) return `Just now: ${r.videos} videos and ${r.marks} of your marks.`;
   if (r && r.error === "nothing to back up") return "There's nothing to back up yet.";
   if (r && r.switching) return "Sprout was just changing accounts. Try again in a moment.";
-  // One of the two files can be there when the other isn't.
-  if (r && r.saved && r.saved.length && !r.saved[0].includes("/backups/")) return "Only half worked: the main file is saved, but today's copy in Downloads/better-youtube/backups isn't. Try again in a moment.";
-  if (r && r.saved && r.saved.length) return "Only half worked: today's copy is in Downloads/better-youtube/backups, but the main file couldn't be saved. Try again in a moment.";
+  // One of the files can be there when another isn't.
+  const saved = (r && r.saved) || [];
+  const main = saved.some((f) => !f.includes("/backups/"));
+  const copy = saved.some((f) => f.includes("/backups/"));
+  if (main && copy) return "Your backup is saved. Only this month's extra copy didn't work: Sprout tries again by itself.";
+  if (main) return "Only half worked: the main file is saved, but today's copy in Downloads/better-youtube/backups isn't. Try again in a moment.";
+  if (copy) return "Only half worked: today's copy is in Downloads/better-youtube/backups, but the main file couldn't be saved. Try again in a moment.";
   return "The backup didn't work, so nothing new was saved. Check that your disk isn't full, then try again.";
 }
 
@@ -500,6 +504,10 @@ async function showInstall() {
   }
   if (!info) return;
   $("temporary").hidden = !info.temporary;
+  if (info.videos) {
+    const n = (x) => x.toLocaleString("en");
+    $("libraryInfo").textContent = `${n(info.videos)} ${info.videos === 1 ? "video" : "videos"}. What you opened, marked or that has a 6 or more always stays. Junk and news go after 30 days without being shown, fun and music after 90.${info.forgotten ? ` ${n(info.forgotten)} forgotten so far, their scores stay.` : ""}`;
+  }
   const last = info.lastBackup ? `Last saved ${ago(info.lastBackup)} to Downloads/better-youtube.` : "";
   if (info.backupFailed) $("backupInfo").textContent = `The last backup didn't work. Click "Back up now" to try again. ${last}`.trim();
   else if (last) $("backupInfo").textContent = last;

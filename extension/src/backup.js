@@ -1,4 +1,4 @@
-/* global BYT_ACCOUNT, L, SCORE_VERSION, browser, cacheKey, correctionsMemo:writable, log, memoryLoaded, store, writeCache */
+/* global BYT_ACCOUNT, L, SCORE_VERSION, browser, cacheKey, correctionsMemo:writable, forget, libraryItems, log, memoryLoaded, musicByRule, store, writeCache */
 // Part of the background, loaded right after background.js (one file until
 // 2026-12-26) and sharing what it has: store, log, memoryLoaded.
 //
@@ -13,12 +13,21 @@
 // backup-<account>.json. The backup.json from before accounts isn't
 // written any more once someone has signed in, and can still be restored.
 const BACKUP_DIR = "better-youtube";
-const backupFiles = (label, day) => {
+// Besides the main file there's a copy for each day of the week and one for
+// each month, written over a week and a year later: 19 at most (Tom said yes,
+// 2026-12-26). Before, every day left one more file for good. Those files, with
+// a date in their name, are never touched.
+const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const backupFiles = (label, now) => {
   const who = label ? `-${label}` : "";
-  // The dated copy first, see makeBackup.
+  const copy = (name, of) => `${BACKUP_DIR}/backups/${name}${who}-${of}.json`;
+  const day = DAYS[now.getDay()];
+  // The day's copy first, see makeBackup.
   return {
-    main: [`${BACKUP_DIR}/backups/backup${who}-${day}.json`, `${BACKUP_DIR}/backup${who}.json`],
-    newStart: [`${BACKUP_DIR}/backups/backup-new-start${who}-${day}.json`, `${BACKUP_DIR}/backup-new-start${who}-${day}.json`],
+    main: [copy("backup", day), `${BACKUP_DIR}/backup${who}.json`],
+    month: copy("backup", MONTHS[now.getMonth()]),
+    newStart: [copy("backup-new-start", day), `${BACKUP_DIR}/backup-new-start${who}.json`],
   };
 };
 const BACKUP_EVERY_MS = 12 * 3600 * 1000;
@@ -46,8 +55,11 @@ function backup(reason = "scheduled") {
       log({ type: "error", kind: "backup", error: String((e && e.message) || e) });
       return { ok: false, error: String((e && e.message) || e) };
     });
-  return (backupTurn = backupTurn.then(job));
+  const answer = backupTurn.then(job);
+  backupTurn = answer.then(() => forgetting); // the next one waits for it, you don't
+  return answer;
 }
+let forgetting = Promise.resolve();
 // Switching account restarts the background: let a running backup finish.
 BYT_ACCOUNT.busy = () => backupTurn;
 
@@ -79,18 +91,24 @@ async function makeBackup(reason) {
     return { ok: false, error: "nothing to back up" };
   }
   // Never let a smaller library (after data was lost) overwrite a good
-  // backup: then it goes to a separate file. A dated copy is also kept
-  // for each day.
+  // backup: then it goes to a separate file.
   // After a fresh start (storage was empty: the add-on was removed), the
   // main file is left alone until you restore it on the welcome page or
   // press "Back up now" yourself. (Letting a new library take over once it
   // grew big could still bury a good backup that was never restored.)
-  const { lastBackupVideos = 0, backupMainOk = false } = await store.get({ lastBackupVideos: 0, backupMainOk: false });
+  const { lastBackupVideos = 0, backupMainOk = false, monthCopy = null } = await store.get({ lastBackupVideos: 0, backupMainOk: false, monthCopy: null });
   const fresh = !backupMainOk && reason !== "you asked";
   const shrunk = fresh || videos < lastBackupVideos * 0.5;
-  const day = new Date().toISOString().slice(0, 10);
+  const now = new Date();
   const who = await BYT_ACCOUNT.info();
-  const files = backupFiles(who.label, day)[shrunk ? "newStart" : "main"];
+  const names = backupFiles(who.label, now);
+  const files = shrunk ? names.newStart : names.main;
+  // The month's copy is made once, by the first backup of the month, and then
+  // left alone: the days' copies are all new within a week, so when a library
+  // went wrong unnoticed, this is the one from before. After a reinstall
+  // nobody knows if this month's is there already, so that one is left alone.
+  const month = `${now.getFullYear()}-${now.getMonth() + 1}`;
+  if (!shrunk && monthCopy && monthCopy !== month) files.push(names.month);
   const body = JSON.stringify({ app: "better-youtube", version: browser.runtime.getManifest().version, at: new Date().toISOString(), ...(who.signedIn ? { account: { key: who.key, label: who.label } } : {}), data });
   const blob = new Blob([body], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -98,10 +116,10 @@ async function makeBackup(reason) {
   // one after the other, the second only when the first is there, whole: at
   // every moment one of them is good. Cut off halfway (the browser closed, a
   // new version was loaded), it's made again at the next start.
-  // The file the last one stopped at may be gone or broken, and then the
-  // other is the only good one: so that one waits for its turn.
-  const stoppedAt = all.backupUnfinished && all.backupUnfinished.file;
-  if (stoppedAt === files[1]) files.reverse();
+  // The file the last one stopped at may be gone or broken, so it's made
+  // first, while the others are still good.
+  const stoppedAt = files.indexOf(all.backupUnfinished && all.backupUnfinished.file);
+  if (stoppedAt > 0) files.unshift(...files.splice(stoppedAt, 1));
   const saved = [];
   let writing = null;
   try {
@@ -117,9 +135,10 @@ async function makeBackup(reason) {
       }
       saved.push(filename);
     }
-    await store.set({ lastBackup: Date.now(), ...(shrunk ? {} : { lastBackupVideos: videos, backupMainOk: true }) });
+    await store.set({ lastBackup: Date.now(), ...(shrunk ? {} : { lastBackupVideos: videos, backupMainOk: true, monthCopy: month }) });
     await store.remove("backupUnfinished");
     log({ type: "backup", reason, videos, marks, bytes: blob.size, files });
+    forgetting = forgetOld((id) => L.libKey(id) in data).catch((e) => log({ type: "error", kind: "forget", error: String((e && e.message) || e) }));
     return { ok: true, videos, marks, files };
   } catch (e) {
     const error = String(e.message || e);
@@ -130,6 +149,15 @@ async function makeBackup(reason) {
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), FILE_WAIT_MS);
   }
+}
+
+// Old videos leave the library (which ones: L.oldVideos), and only right after
+// a backup that has them: they can still be brought back from its files.
+async function forgetOld(inBackup) {
+  // Music known by its title or channel has no saved score.
+  const items = (await libraryItems()).map((it) => (it.verdict ? it : { ...it, verdict: musicByRule(it) }));
+  const old = L.oldVideos(items).filter((it) => inBackup(it.id));
+  if (old.length) await forget(old, "not seen for long");
 }
 
 async function backupIfDue() {

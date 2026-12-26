@@ -169,7 +169,7 @@ test("backup files carry the account's name, and another account's isn't restore
   const local = { ...lib, account: { owner: "tomkey1", active: "", at: 1, names: { "": "Tom" } } };
   const app = run(local);
   await app.send("backup");
-  assert.match(app.saved[0], /^better-youtube\/backups\/backup-tom-\d/);
+  assert.match(app.saved[0], /^better-youtube\/backups\/backup-tom-[a-z]+day\.json$/);
   assert.strictEqual(app.saved[1], "better-youtube/backup-tom.json");
   assert.ok(!app.saved.includes("better-youtube/backup.json"));
   const file = app.file;

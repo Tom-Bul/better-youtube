@@ -817,7 +817,8 @@ test("after a fresh start the good backup file is left alone, even after the bac
   assert.strictEqual(local.backupMainOk, true);
 });
 
-const DAY_FILE = () => `better-youtube/backups/backup-${new Date().toISOString().slice(0, 10)}.json`;
+const DAY_FILE = () => `better-youtube/backups/backup-${new Date().toLocaleDateString("en", { weekday: "long" }).toLowerCase()}.json`;
+const MONTH_FILE = () => `better-youtube/backups/backup-${new Date().toLocaleDateString("en", { month: "long" }).toLowerCase()}.json`;
 const MAIN_FILE = "better-youtube/backup.json";
 const withLibrary = () => ({ "lib:a": { id: "a", title: "A" }, backupMainOk: true });
 
@@ -870,6 +871,135 @@ test("after a main file that failed, the good dated copy waits until the main fi
   assert.deepStrictEqual([...(await app.listener({ type: "backup" }, {})).files], [MAIN_FILE, DAY_FILE()]);
   assert.deepStrictEqual([...(await app.listener({ type: "backup" }, {})).files], [DAY_FILE(), MAIN_FILE]);
   assert.ok(!local.backupUnfinished);
+});
+
+test("the month's copy is made once, and never when it isn't known if there is one", async () => {
+  const local = withLibrary();
+  const saved = [];
+  const app = start({ local, saved });
+  const backup = async () => (saved.length = 0, await app.listener({ type: "backup" }, {}), [...saved]);
+  assert.deepStrictEqual(await backup(), [DAY_FILE(), MAIN_FILE]); // new here, or just reinstalled
+  local.monthCopy = "2020-1"; // the last one was made in another month
+  assert.deepStrictEqual(await backup(), [DAY_FILE(), MAIN_FILE, MONTH_FILE()]);
+  assert.deepStrictEqual(await backup(), [DAY_FILE(), MAIN_FILE]);
+  // Cut off at the month's copy: that one first, the others are good.
+  local.monthCopy = "2020-1";
+  local.backupUnfinished = { at: 1, file: MONTH_FILE() };
+  assert.deepStrictEqual(await backup(), [MONTH_FILE(), DAY_FILE(), MAIN_FILE]);
+  // A library that lost most of its videos gets files of its own.
+  Object.assign(local, { monthCopy: "2020-1", lastBackupVideos: 900 });
+  const day = DAY_FILE().replace("backup-", "backup-new-start-");
+  assert.deepStrictEqual(await backup(), [day, "better-youtube/backup-new-start.json"]);
+  assert.strictEqual(local.monthCopy, "2020-1");
+});
+
+// A library with a video of each sort, last seen some days ago.
+const DAYS_AGO = (n) => Date.now() - n * 86400000 - 60000;
+function agedLibrary() {
+  const local = { backupMainOk: true };
+  const put = (id, days, verdict, more = {}) => {
+    local[`lib:${id}`] = { id, title: `Title ${id}`, channel: `Channel ${id}`, firstSeen: DAYS_AGO(days), lastSeen: DAYS_AGO(days) };
+    if (verdict) local[`s6:${id}`] = { model: "gemma4:e2b-it-qat", pv: 3, t: 1, art: 2, goals: ["other"], themes: [], ...verdict };
+    Object.assign(local, more);
+  };
+  for (const d of [1, 2, 3]) put(`new${d}`, d, { kind: "junk", quality: "low", score: 1 });
+  put("junk", 31, { kind: "junk", quality: "low", score: 1 }, { "go:junk": ["x"], "mk:junk": { kind: "jazz" } });
+  put("junk29", 29, { kind: "junk", quality: "low", score: 1 });
+  put("news", 31, { kind: "news", quality: "mid", score: 4 });
+  put("fun89", 89, { kind: "light", quality: "mid", score: 4 });
+  put("fun", 91, { kind: "light", quality: "mid", score: 4 });
+  put("song", 91, { kind: "music", music: true, score: 5 });
+  put("lofi", 91, null); // music by its title: never has a saved score
+  local["lib:lofi"].title = "lofi hip hop mix - beats to relax/study to";
+  put("weak", 400, { kind: "learn", quality: "low", score: 4 });
+  put("unscored", 400, null);
+  put("good", 400, { kind: "learn", quality: "high", score: 8 });
+  put("opened", 400, { kind: "junk", quality: "low", score: 1 }, { "watch:opened": { id: "opened", opens: 1 } });
+  put("marked", 400, { kind: "junk", quality: "low", score: 1, user: "down" });
+  put("oldmark", 400, { kind: "junk", quality: "low", score: 1 }, { "fb:oldmark": { id: "oldmark", vote: "junk" } });
+  put("shared", 400, { kind: "light", quality: "low", score: 3 }, { shareSent: { shared: "abc" } });
+  return local;
+}
+const libraryOf = (local) => Object.keys(local).filter((k) => k.startsWith("lib:")).map((k) => k.slice(4)).sort();
+
+test("old videos are forgotten after a backup that has them, and their scores stay", async () => {
+  const local = agedLibrary();
+  const before = structuredClone(local);
+  const saved = [];
+  const app = start({ local, saved });
+  const res = await app.listener({ type: "backup" }, {});
+  assert.strictEqual(res.videos, libraryOf(before).length); // the file still has them all
+  await until(() => local.forgotten);
+  const gone = libraryOf(before).filter((id) => !libraryOf(local).includes(id));
+  assert.deepStrictEqual(gone, ["fun", "junk", "lofi", "news", "song"]);
+  for (const id of gone) assert.deepStrictEqual(local[`s6:${id}`], before[`s6:${id}`]);
+  assert.ok(!("go:junk" in local) && !("mk:junk" in local));
+  assert.strictEqual(local.forgotten.videos, 5);
+  assert.strictEqual(local.lastBackupVideos, libraryOf(local).length);
+  const again = await app.listener({ type: "backup" }, {});
+  assert.deepStrictEqual([...again.files], [DAY_FILE(), MAIN_FILE]); // not taken for a library that lost its data
+  // Nothing more to forget the second time.
+  await sleep(20);
+  assert.strictEqual(local.forgotten.videos, 5);
+  assert.strictEqual((await app.listener({ type: "install" }, {})).forgotten, 5);
+});
+
+test("most of the library may go at once, and the main backup file is still kept up to date", async () => {
+  const local = { backupMainOk: true };
+  for (const d of [1, 2, 3]) local[`lib:n${d}`] = { id: `n${d}`, title: "New", lastSeen: DAYS_AGO(d) };
+  for (let i = 0; i < 1200; i++) {
+    local[`lib:j${i}`] = { id: `j${i}`, title: "Old", lastSeen: DAYS_AGO(40) };
+    local[`s6:j${i}`] = { kind: "junk", quality: "low", score: 1, model: "gemma4:e2b-it-qat", pv: 3, t: 1 };
+  }
+  const saved = [];
+  const app = start({ local, saved });
+  await app.listener({ type: "backup" }, {});
+  await until(() => libraryOf(local).length === 3 && local.forgotten.videos === 1200);
+  assert.strictEqual(local.lastBackupVideos, 3);
+  assert.deepStrictEqual([...(await app.listener({ type: "backup" }, {})).files], [DAY_FILE(), MAIN_FILE]);
+});
+
+test("nothing is forgotten when the backup fails, or when the clock jumped ahead", async () => {
+  const failed = agedLibrary();
+  const many = libraryOf(failed).length;
+  await start({ local: failed, saved: firefoxDownloads({}, { fails: () => true }) }).listener({ type: "backup" }, {});
+  await sleep(50);
+  assert.strictEqual(libraryOf(failed).length, many);
+  const jumped = agedLibrary();
+  for (const k of Object.keys(jumped)) if (k.startsWith("lib:")) jumped[k].lastSeen -= 365 * 86400000;
+  jumped["lib:new1"].lastSeen = Date.now(); // the first video seen on the wrong day
+  assert.ok((await start({ local: jumped, saved: [] }).listener({ type: "backup" }, {})).ok);
+  await sleep(50);
+  assert.strictEqual(libraryOf(jumped).length, many);
+});
+
+test("a video marked, opened or seen just as it's being forgotten stays", async () => {
+  const v = { id: "junk", title: "Title junk", channel: "Channel junk" };
+  const ways = {
+    mark: { type: "adjust", video: v, action: "nudge", delta: 1 },
+    open: { type: "watch", report: { id: "junk", opened: true, played: 5, title: v.title } },
+    seen: { type: "lookup", videos: [v], where: "home" },
+  };
+  for (const [what, message] of Object.entries(ways)) {
+    const local = agedLibrary();
+    const app = start({ local, saved: [] });
+    await Promise.all([app.listener({ type: "backup" }, {}), app.listener(message, { tab: { id: 1 } })]);
+    await until(() => local.forgotten);
+    assert.ok(local["lib:junk"], what);
+    assert.ok(!local["lib:news"], what);
+  }
+  // Marked after the last look at it, in the very moment it goes.
+  const aged = agedLibrary();
+  const local = new Proxy(aged, {
+    deleteProperty(o, k) {
+      if (k === "lib:junk") o["fb:junk"] = { id: "junk", vote: "good" };
+      return delete o[k];
+    },
+  });
+  await start({ local, saved: [] }).listener({ type: "backup" }, {});
+  await until(() => aged.forgotten);
+  assert.strictEqual(aged["lib:junk"].title, "Title junk");
+  assert.strictEqual(aged.forgotten.videos, 4);
 });
 
 const SCOUT = "gemma4:e2b-it-qat";
