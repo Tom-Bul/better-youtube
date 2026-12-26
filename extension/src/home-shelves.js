@@ -828,7 +828,7 @@
         h(
           "p",
           null,
-          "Every video YouTube shows you gets sorted and saved on your Mac. Scroll the feed below or search for something, and the best ones will appear here."
+          "Every video YouTube shows you gets sorted and saved on this computer. Scroll the feed below or search for something, and the best ones will appear here."
         )
       );
     }

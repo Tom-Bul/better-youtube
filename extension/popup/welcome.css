@@ -173,7 +173,7 @@ a { color: var(--accent); }
 .steps li[data-state="done"]::before { content: "✓"; background: var(--accent); color: #fff; }
 .steps li[data-state="current"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .steps li[data-state="current"]::before { background: var(--accent); color: #fff; }
-.steps li[data-state="done"] :is(.command, #skipSage) { display: none; }
+.steps li[data-state="done"] :is(.command, #skipSage, .help) { display: none; }
 .steps .tag {
   display: inline-block;
   margin-left: 6px;
@@ -191,6 +191,7 @@ a { color: var(--accent); }
   gap: 8px;
   margin-top: 6px;
 }
+.command ~ .note { margin-top: 10px; }
 .command code {
   flex: 1;
   padding: 8px 10px;
