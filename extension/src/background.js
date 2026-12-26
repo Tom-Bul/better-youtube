@@ -2280,7 +2280,7 @@ async function reviewStatus() {
     phase = "waiting";
     if (activity.state === "waiting" && activity.until) startsInMs = Math.max(0, activity.until - Date.now());
   }
-  return { ...review, phase, startsInMs, activity, installed, noRoom: Date.now() < sageRestsUntil, problem: reviewInstalled.problem, found: reviewInstalled.name, tooBig: reviewInstalled.tooBig, done, left, running: !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null) };
+  return { ...review, phase, startsInMs, activity, installed, noRoom: Date.now() < sageRestsUntil, scoutFailed: scoutFailed(), problem: reviewInstalled.problem, found: reviewInstalled.name, tooBig: reviewInstalled.tooBig, done, left, running: !!(runningDeep && runningDeep.item && runningDeep.item.tabId === null) };
 }
 
 // ---------- Your adjustments ----------
@@ -2576,6 +2576,10 @@ async function feedback(video, vote, aiScore) {
   return { verdict };
 }
 
+// Scout's last answer was an error that needs you. (Not one from before it
+// was downloaded or started: YouTube picks it up again by itself.)
+const scoutFailed = () => !!lastError && !/cancelled|not found|can't reach/.test(lastError);
+
 async function status() {
   const model = await getModel();
   try {
@@ -2586,9 +2590,8 @@ async function status() {
     const names = models.map((m) => m.name);
     const has = names.some((n) => n === model || n === `${model}:latest`);
     // Installed, but its last answer was an error: the corner says the AI
-    // is off then, so the panel has to say why. (Not when that was before
-    // it was downloaded or started: YouTube picks it up again by itself.)
-    if (has && lastError && !/cancelled|not found|can't reach/.test(lastError)) {
+    // is off then, so the panel has to say why.
+    if (has && scoutFailed()) {
       return { ok: false, problem: NO_ROOM.test(lastError) ? "memory" : "failing", detail: lastError.slice(0, 160), model, installed: names };
     }
     return { ok: has, problem: has ? null : "model", model, installed: names };

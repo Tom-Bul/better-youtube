@@ -568,6 +568,6 @@ async function showReview() {
   }
   const parts = [`${r.done} checked by Sage`];
   if (r.left) parts.push(`${r.left} to go`);
-  parts.push(r.running ? "working now" : r.left ? "waits until Scout is idle" : "all caught up");
+  parts.push(r.running ? "working now" : r.left ? "waits until Scout is idle" : r.scoutFailed ? "nothing to do until Scout works again (see the top)" : "all caught up");
   line.textContent = parts.join(" · ");
 }

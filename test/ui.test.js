@@ -103,3 +103,17 @@ test("Sage's line in the corner pill", () => {
   assert.strictEqual(UI.sageText({ on: false, installed: false, phase: "off" }), "");
   assert.strictEqual(UI.sageText({ on: true, installed: true, noRoom: true, phase: "waiting", left: 3 }), "Sage is resting: too little free memory");
 });
+
+test("after your − or + the tooltip says who scored it before you", () => {
+  const ai = { score: 7, kind: "learn", model: "m" };
+  const down = { ...ai, score: 6, user: "down", userScore: 6, ai, aiScore: 7 };
+  assert.match(UI.tooltip(down), /^Learn: You lowered this score\.\nScout gave it 7\.\n/);
+  assert.strictEqual(UI.markOf(down), "scout");
+  const sage = { ...down, ai: { ...ai, refined: "big" } };
+  assert.match(UI.tooltip(sage), /Sage gave it 7\./);
+  assert.strictEqual(UI.markOf(sage), "sage");
+  // Known only from the shared list: neither AI has seen it.
+  const shared = { score: 7, kind: "learn", user: "down", userScore: 7, ai: null };
+  assert.doesNotMatch(UI.tooltip(shared), /Scout|Sage/);
+  assert.strictEqual(UI.markOf(shared), "");
+});

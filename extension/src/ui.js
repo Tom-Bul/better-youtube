@@ -124,6 +124,9 @@
   // rule or a channel guess).
   function markOf(v) {
     if (v.quick === "shared") return "shared";
+    // Your − or +: the AI that scored it before you, if any did. (A video
+    // from the shared list had only other people's score.)
+    if ((v.user === "up" || v.user === "down") && "ai" in v) return v.ai ? markOf(v.ai) : "";
     if (v.refined) return "sage";
     if (v.quick || v.rule || v.fromChannel || isHidden(v) || v.user === "kind") return "";
     return "scout";
@@ -223,10 +226,19 @@
     return "";
   }
 
+  // The AI's own score of a video you moved with − or +.
+  function before(v) {
+    const ai = v.ai || (v.aiScore != null ? { score: v.aiScore } : null);
+    const who = ai && !ai.music && typeof ai.score === "number" ? { scout: SCOUT, sage: SAGE }[markOf(ai)] : "";
+    return who ? `\n${who} gave it ${ai.score}.` : "";
+  }
+
   function tooltip(v) {
     const k = kindOf(v);
     const head = k ? cap(KIND_LOOK[k].name) + (v.quick === "shared" ? " (from others)" : v.quick ? " (guess)" : "") : `${v.quick ? "About " : ""}${v.score}/10`;
-    const by = v.refined
+    const by = v.user === "up" || v.user === "down"
+      ? before(v)
+      : v.refined
       ? `\nChecked again by ${SAGE}, the deeper AI.${earlier(v)}`
       : markOf(v) === "scout"
       ? `\nScored by ${SCOUT}, the quick AI${v.deep ? (v.page ? ", with the video page and thumbnail" : v.thumbnail ? ", with the thumbnail" : "") : ""}.`
