@@ -1,4 +1,4 @@
-/* global BYT_ACCOUNT, L, SCORE_VERSION, browser, cacheKey, correctionsMemo:writable, forget, libraryItems, log, memoryLoaded, musicByRule, store, writeCache */
+/* global BYT_ACCOUNT, L, SCORE_VERSION, browser, cacheKey, correctionsMemo:writable, forget, libraryItems, log, memoryLoaded, musicByRule, musicChannel, musicShare, store, writeCache */
 // Part of the background, loaded right after background.js (one file until
 // 2026-12-26) and sharing what it has: store, log, memoryLoaded.
 //
@@ -19,7 +19,7 @@ const BACKUP_DIR = "better-youtube";
 // a date in their name, are never touched.
 const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-const backupFiles = (label, now) => {
+const backupFiles = (label, now, since) => {
   const who = label ? `-${label}` : "";
   const copy = (name, of) => `${BACKUP_DIR}/backups/${name}${who}-${of}.json`;
   const day = DAYS[now.getDay()];
@@ -27,7 +27,7 @@ const backupFiles = (label, now) => {
   return {
     main: [copy("backup", day), `${BACKUP_DIR}/backup${who}.json`],
     month: copy("backup", MONTHS[now.getMonth()]),
-    newStart: [copy("backup-new-start", day), `${BACKUP_DIR}/backup-new-start${who}.json`],
+    newStart: [copy("backup-new-start", day), `${BACKUP_DIR}/backup-new-start${who}-${since}.json`],
   };
 };
 const BACKUP_EVERY_MS = 12 * 3600 * 1000;
@@ -98,11 +98,16 @@ async function makeBackup(reason) {
   // press "Back up now" and once more when the panel says that this is a new
   // library. (Letting a new library take over once it grew big could still
   // bury a good backup that was never restored.)
-  const { lastBackupVideos = 0, backupMainOk = false, monthCopy = null } = await store.get({ lastBackupVideos: 0, backupMainOk: false, monthCopy: null });
+  const { lastBackupVideos = 0, backupMainOk = false, monthCopy = null, newStart = null } = await store.get({ lastBackupVideos: 0, backupMainOk: false, monthCopy: null, newStart: null });
   const shrunk = reason !== SURE && (!backupMainOk || videos < lastBackupVideos * 0.5);
   const now = new Date();
   const who = await BYT_ACCOUNT.info();
-  const names = backupFiles(who.label, now);
+  // Someone who never restored a backup or made theirs the main one has only
+  // new-start files. So the one beside the main file is named after the day
+  // that library's backups began: after a reinstall the next library gets a
+  // file of its own, or a week later nothing would be left of the old one.
+  const since = newStart || now.toISOString().slice(0, 10);
+  const names = backupFiles(who.label, now, since);
   const files = shrunk ? names.newStart : names.main;
   // The month's copy is made once, by the first backup of the month, and then
   // left alone: the days' copies are all new within a week, so when a library
@@ -136,7 +141,7 @@ async function makeBackup(reason) {
       }
       saved.push(filename);
     }
-    await store.set({ lastBackup: Date.now(), ...(shrunk ? {} : { lastBackupVideos: videos, backupMainOk: true, monthCopy: month }) });
+    await store.set({ lastBackup: Date.now(), ...(shrunk ? { newStart: since } : { lastBackupVideos: videos, backupMainOk: true, monthCopy: month, newStart: null }) });
     await store.remove("backupUnfinished");
     log({ type: "backup", reason, videos, marks, bytes: blob.size, files });
     forgetting = forgetOld((id) => L.libKey(id) in data).catch((e) => log({ type: "error", kind: "forget", error: String((e && e.message) || e) }));
@@ -157,8 +162,19 @@ async function makeBackup(reason) {
 async function forgetOld(inBackup) {
   // Music known by its title or channel has no saved score.
   const items = (await libraryItems()).map((it) => (it.verdict ? it : { ...it, verdict: musicByRule(it) }));
-  const old = L.oldVideos(items).filter((it) => inBackup(it.id));
+  const old = keepMixed(items, L.oldVideos(items).filter((it) => inBackup(it.id)));
   if (old.length) await forget(old, "not seen for long");
+}
+
+// A channel with songs and junk: once its junk is forgotten only songs are
+// left, and its next videos would be taken for music without asking Scout
+// (musicChannel). So there everything but the songs stays.
+function keepMixed(items, old) {
+  const name = (it) => String(it.channel || "").trim().toLowerCase();
+  const going = new Set(old.map((it) => it.id));
+  const left = new Map();
+  for (const it of items) if (!going.has(it.id)) musicShare(left, it.channel, it.verdict);
+  return old.filter((it) => it.verdict.music || musicChannel(it.channel) || !musicChannel(it.channel, left.get(name(it))));
 }
 
 async function backupIfDue() {

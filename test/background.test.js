@@ -914,8 +914,15 @@ test("the month's copy is made once, and never when it isn't known if there is o
   // A library that lost most of its videos gets files of its own.
   Object.assign(local, { monthCopy: "2020-1", lastBackupVideos: 900 });
   const day = DAY_FILE().replace("backup-", "backup-new-start-");
-  assert.deepStrictEqual(await backup(), [day, "better-youtube/backup-new-start.json"]);
+  const since = (d) => `better-youtube/backup-new-start-${d}.json`;
+  assert.deepStrictEqual(await backup(), [day, since(new Date().toISOString().slice(0, 10))]);
   assert.strictEqual(local.monthCopy, "2020-1");
+  // One file for as long as it's that library; the next one gets another.
+  local.newStart = "2020-01-05";
+  assert.deepStrictEqual(await backup(), [day, since("2020-01-05")]);
+  local.lastBackupVideos = 0;
+  await backup();
+  assert.strictEqual(local.newStart, null);
 });
 
 // A library with a video of each sort, last seen some days ago.
@@ -967,6 +974,25 @@ test("old videos are forgotten after a backup that has them, and their scores st
   await sleep(20);
   assert.strictEqual(local.forgotten.videos, 5);
   assert.strictEqual((await app.listener({ type: "install" }, {})).forgotten, 5);
+});
+
+test("a channel with songs and junk doesn't become a music channel when its junk is old", async () => {
+  const local = agedLibrary();
+  const put = (id, channel, verdict) => {
+    local[`lib:${id}`] = { id, title: `Title ${id}`, channel, firstSeen: DAYS_AGO(40), lastSeen: DAYS_AGO(40) };
+    local[`s6:${id}`] = { model: "gemma4:e2b-it-qat", pv: 3, t: 1, art: 2, goals: ["other"], themes: [], ...verdict };
+  };
+  const junk = { kind: "junk", quality: "low", score: 1 };
+  const song = { kind: "music", music: true, score: 5 };
+  for (const i of [1, 2]) put(`song${i}`, "Mixed", song);
+  for (const i of [1, 2, 3]) put(`mixed${i}`, "Mixed", junk);
+  put("one", "One song", song);
+  put("alone", "One song", junk);
+  await start({ local, saved: [] }).listener({ type: "backup" }, {});
+  await until(() => local.forgotten);
+  const left = libraryOf(local);
+  assert.ok(["mixed1", "mixed2", "mixed3", "song1", "song2", "one"].every((id) => left.includes(id)));
+  assert.ok(!left.includes("alone") && !left.includes("junk")); // one song isn't a music channel yet
 });
 
 test("most of the library may go at once, and the main backup file is still kept up to date", async () => {

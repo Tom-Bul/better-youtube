@@ -132,16 +132,16 @@ const memoryLoaded = firstRead.then((all) => {
 const channelMusic = new Map(); // lowercase channel -> { music, n }
 const MUSIC_CHANNEL_MIN = 2;
 const MUSIC_CHANNEL_SHARE = 0.8;
-function countChannelMusic(channel, verdict) {
+const countChannelMusic = (channel, verdict) => musicShare(channelMusic, channel, verdict);
+function musicShare(counts, channel, verdict) {
   const name = String(channel || "").trim().toLowerCase();
   if (!name || !verdict || verdict.quick || (verdict.rule && verdict.rule !== "music")) return;
-  const c = channelMusic.get(name) || { music: 0, n: 0 };
+  const c = counts.get(name) || { music: 0, n: 0 };
   c.n++;
   if (verdict.music || verdict.kind === "music") c.music++;
-  channelMusic.set(name, c);
+  counts.set(name, c);
 }
-function musicChannel(channel) {
-  const c = channelMusic.get(String(channel || "").trim().toLowerCase());
+function musicChannel(channel, c = channelMusic.get(String(channel || "").trim().toLowerCase())) {
   return !!c && c.n >= MUSIC_CHANNEL_MIN && c.music / c.n >= MUSIC_CHANNEL_SHARE;
 }
 
