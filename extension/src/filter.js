@@ -334,10 +334,8 @@ Then one more line: themes: topic, topic`;
   }
 
   // What a video's own page says about it: full description, uploader's
-  // tags, YouTube's category, and where its captions are (manual captions
-  // in English first, then any language, then auto-generated).
+  // tags and YouTube's category.
   function parseWatchPage(html) {
-    const captionUrl = pickCaptionUrl(jsonAfter(html, "captionTracks"));
     const tags = jsonAfter(html, "keywords");
     const description = jsonAfter(html, "shortDescription");
     const category = jsonAfter(html, "category");
@@ -345,27 +343,7 @@ Then one more line: themes: topic, topic`;
       description: typeof description === "string" ? description : "",
       category: typeof category === "string" ? category : "",
       tags: Array.isArray(tags) ? tags.filter((t) => typeof t === "string") : [],
-      captionUrl,
     };
-  }
-
-  // Best caption track: manual English, then manual any language, then
-  // auto-generated English, then anything.
-  function pickCaptionUrl(tracks) {
-    if (!Array.isArray(tracks) || !tracks.length) return "";
-    const rank = (t) => (t.kind === "asr" ? 2 : 0) + (/^en/.test(t.languageCode || "") ? 0 : 1);
-    const best = tracks.filter((t) => t && t.baseUrl).sort((a, b) => rank(a) - rank(b))[0];
-    return best ? best.baseUrl : "";
-  }
-
-  // Caption text from YouTube's json3 caption format.
-  function parseTranscript(json) {
-    const events = (json && json.events) || [];
-    return events
-      .flatMap((e) => (e.segs || []).map((s) => s.utf8 || ""))
-      .join("")
-      .replace(/\s+/g, " ")
-      .trim();
   }
 
   // A saved score as it counts for the model in use now: one that another
@@ -703,8 +681,6 @@ Then one more line: themes: topic, topic`;
     normalTheme,
     parseThemes,
     parseWatchPage,
-    parseTranscript,
-    pickCaptionUrl,
     jsonAfter,
     SYSTEM_PROMPT,
     buildRequest,

@@ -127,22 +127,7 @@ test("parseWatchPage reads description, category and tags", () => {
   assert.strictEqual(d.category, "Education");
   assert.strictEqual(d.description, 'Line one\nWe prove "it" works.');
   assert.deepStrictEqual(d.tags, ["math", 'proof "ok"']);
-  assert.deepStrictEqual(F.parseWatchPage("<html></html>"), { description: "", category: "", tags: [], captionUrl: "" });
-});
-
-test("parseWatchPage picks English manual captions over auto ones", () => {
-  const F = require("../extension/src/filter.js");
-  const html =
-    'x {"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[' +
-    '{"baseUrl":"https://www.youtube.com/api/timedtext?v=x\\u0026lang=en\\u0026kind=asr","languageCode":"en","kind":"asr"},' +
-    '{"baseUrl":"https://www.youtube.com/api/timedtext?v=x\\u0026lang=pl","languageCode":"pl"},' +
-    '{"baseUrl":"https://www.youtube.com/api/timedtext?v=x\\u0026lang=en","languageCode":"en","name":{"simpleText":"English [x]"}}' +
-    '],"audioTracks":[]}}}';
-  assert.strictEqual(F.parseWatchPage(html).captionUrl, "https://www.youtube.com/api/timedtext?v=x&lang=en");
-  assert.strictEqual(
-    F.parseTranscript({ events: [{ segs: [{ utf8: "Hello " }, { utf8: "world" }] }, {}, { segs: [{ utf8: "\nagain" }] }] }),
-    "Hello world again"
-  );
+  assert.deepStrictEqual(F.parseWatchPage("<html></html>"), { description: "", category: "", tags: [] });
 });
 
 test("deep requests carry the thumbnail and transcript", () => {

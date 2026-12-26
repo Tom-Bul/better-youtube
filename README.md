@@ -130,7 +130,10 @@ watch history) when the add-on is removed, and an add-on loaded as
    just `backup.json`; it still loads. Load it back from the
    welcome page after a fresh install. Older copies are in `backups/` there:
    one for each day of the week and one from the start of each month, written
-   over a week and a year later, so 19 at most per account.
+   over a week and a year later, so 19 at most per account. A library that
+   began after a reinstall gets files with `new-start` in the name, so it
+   can't replace the good ones; **Back up now**, clicked twice, makes it the
+   main one.
 
 Old videos leave the library right after a backup that has them: junk and
 news 30 days after YouTube last showed them, fun and music after 90. What you

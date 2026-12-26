@@ -918,35 +918,36 @@
   // The page has 5,000 videos at most (load in home-base.js). A search looks
   // through the rest too: the background answers in a moment, and what it
   // found is added then.
-  let found = { words: "", items: [] };
+  let found = { words: "", items: [], page: null };
   let asking = "";
   function beyondPage() {
     const words = state.search.trim().toLowerCase();
-    if (words.length < 2 || everyoneOn() || home.mine.total <= home.mine.items.length) return [];
-    if (found.words !== words && asking !== words) {
+    const page = home.mine.items;
+    if (words.length < 2 || everyoneOn() || home.mine.total <= page.length) return [];
+    if ((found.words !== words || found.page !== page) && asking !== words) {
       asking = words;
       BYT_ACCOUNT.send({ type: "library", search: words, limit: 2000, fair: true })
         .then((answer) => {
           if (asking !== words) return; // you typed on
-          const here = new Set(home.mine.items.map((it) => it.id));
-          found = { words, items: ((answer && answer.items) || []).filter((it) => !here.has(it.id)) };
+          const here = new Set(page.map((it) => it.id));
+          found = { words, items: ((answer && answer.items) || []).filter((it) => !here.has(it.id)), page };
           if (found.items.length && state.view === "library") renderTyping();
         })
         .catch(() => {})
         .finally(() => asking === words && (asking = ""));
     }
     // While you type on, what was found for the first letters is a start.
-    return words.includes(found.words) ? found.items : [];
+    return found.page === page && words.includes(found.words) ? found.items : [];
   }
-  // Drawn again under your hands: the cursor stays in the search box.
+  // Drawn again under your hands: the cursor stays where it is in the search box.
   function renderTyping() {
     const box = document.querySelector(".byt-home-search");
-    const typing = !!box && document.activeElement === box;
+    const at = box && document.activeElement === box ? [box.selectionStart, box.selectionEnd] : null;
     home.render();
     const again = document.querySelector(".byt-home-search");
-    if (typing && again) {
+    if (at && again) {
       again.focus();
-      again.setSelectionRange(again.value.length, again.value.length);
+      again.setSelectionRange(...at);
     }
   }
   function filtered() {
