@@ -13,9 +13,11 @@ const D = BYT_DEEPER;
 const BATCH = 12;
 const TIMEOUT_MS = 90000;
 // Room for the library: this many videos that may be forgotten. The ones that
-// always stay (L.stays) don't count. A score is much smaller than a video.
+// always stay (L.stays) don't count. Scores outlive their video, but not
+// without end: 40,000 of them make Sprout's page open in 9 s instead of 5
+// (orphans.py in the tests, 2026-12-26). At 160 videos a day that's a year.
 const CACHE_LIMIT = 30000;
-const SCORE_LIMIT = 100000;
+const SCORE_LIMIT = 60000;
 const SCORE_VERSION = F.SCORE_VERSION;
 const cacheKey = F.scoreKey;
 const isScoreKey = (k) => /^(v|s\d+|ch\d*):/.test(k);
