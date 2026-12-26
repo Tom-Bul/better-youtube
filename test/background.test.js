@@ -119,7 +119,7 @@ function start({ changed = null, page = PAGE, local = {}, sync = {}, slow, kind 
       tabs: { sendMessage: async () => {} },
     },
   });
-  for (const f of ["account.js", "filter.js", "library.js", "quick.js", "musickind.js", "deeper.js", "background.js"]) {
+  for (const f of ["account.js", "filter.js", "library.js", "quick.js", "musickind.js", "deeper.js", "background.js", "backup.js"]) {
     vm.runInContext(fs.readFileSync(path.join(SRC, f), "utf8"), context);
   }
   const send = (type, ...videos) => listener({ type, videos }, { tab: { id: 1 } });
